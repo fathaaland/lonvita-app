@@ -1,13 +1,22 @@
 import { randomUUID } from 'node:crypto'
 
+import { sql } from '@payloadcms/db-postgres'
+
 import { afterCommit } from '@/lib/after-commit'
 import { logger, serializeError } from '@/lib/logger'
 import { getCorrelationId } from '@/lib/logger/correlation'
 import { JOB_NAMES } from '@/lib/queue/contracts'
-import { enqueueEmail, enqueueEventCancelled, enqueueEventUpdated, enqueueSms } from '@/lib/queue/queues'
+import {
+  chunked,
+  enqueueEmail,
+  enqueueEmailBatches,
+  enqueueEventCancelled,
+  enqueueEventUpdated,
+  enqueueSms,
+} from '@/lib/queue/queues'
 
 import type { Payload, PayloadRequest } from 'payload'
-import type { QueueJobEnvelope } from '@/lib/queue/contracts'
+import type { EmailBatchJobData, QueueJobEnvelope } from '@/lib/queue/contracts'
 import type { EnqueueOptions } from '@/lib/queue/queues'
 
 /**
@@ -23,7 +32,7 @@ import type { EnqueueOptions } from '@/lib/queue/queues'
  */
 export type OutboxEnvelope = Extract<
   QueueJobEnvelope,
-  { jobType: 'send-email' | 'send-sms' | 'event-updated' | 'event-cancelled' }
+  { jobType: 'send-email' | 'send-email-batch' | 'send-sms' | 'event-updated' | 'event-cancelled' }
 >
 
 export type OutboxJob = {
@@ -57,6 +66,8 @@ const enqueue = (job: OutboxEnvelope, options: EnqueueOptions) => {
   switch (job.jobType) {
     case JOB_NAMES.SEND_EMAIL:
       return enqueueEmail(job.payload, options)
+    case JOB_NAMES.SEND_EMAIL_BATCH:
+      return enqueueEmailBatches([{ data: job.payload, options }])
     case JOB_NAMES.SEND_SMS:
       return enqueueSms(job.payload, options)
     case JOB_NAMES.EVENT_UPDATED:
@@ -165,4 +176,72 @@ export async function enqueueOrPark(payload: Payload, input: OutboxJob): Promise
     })
     return 'parked'
   }
+}
+
+/**
+ * `enqueueOrPark` for a broadcast of e-mails that must not be missed (an event's whole registrant
+ * list hears it's cancelled), already sliced into batch jobs (planEmailBatches): one bulk add per
+ * ENQUEUE_BATCH_SIZE jobs, and whatever the queue doesn't take goes into the outbox as one INSERT
+ * instead of one per job. Never throws: what neither the queue nor the database takes is logged and
+ * counted as lost, and the rest still go out. Counts are recipients, not jobs.
+ */
+export async function enqueueEmailsOrPark(
+  payload: Payload,
+  batches: { data: EmailBatchJobData; jobId?: string }[],
+): Promise<{ queued: number; parked: number; lost: number }> {
+  const result = { queued: 0, parked: 0, lost: 0 }
+  for (const slice of chunked(batches)) {
+    const rows = slice.map(({ data, jobId }) =>
+      toRowData({ job: { jobType: JOB_NAMES.SEND_EMAIL_BATCH, payload: data }, jobId }),
+    )
+    const recipients = slice.reduce((sum, { data }) => sum + data.recipients.length, 0)
+    try {
+      await enqueueEmailBatches(
+        rows.map((row) => ({
+          data: row.job.payload as EmailBatchJobData,
+          options: { jobId: row.jobId, correlationId: row.job.correlationId },
+        })),
+      )
+      result.queued += recipients
+    } catch (error) {
+      try {
+        await parkRows(payload, rows, errorMessage(error))
+        result.parked += recipients
+        logger.warn('Queue unavailable — e-mail batches parked in the outbox', {
+          event: 'outbox.parked',
+          jobType: JOB_NAMES.SEND_EMAIL_BATCH,
+          jobs: rows.length,
+          recipients,
+          ...serializeError(error),
+        })
+      } catch (parkError) {
+        result.lost += recipients
+        logger.error('E-mail batches neither queued nor parked', {
+          event: 'outbox.park_failed',
+          recipients,
+          jobIds: rows.map((row) => row.jobId),
+          ...serializeError(parkError),
+        })
+      }
+    }
+  }
+  return result
+}
+
+/** One INSERT for the whole batch — a Redis outage during a broadcast is exactly when the database
+ * should not get a write per recipient. */
+const parkRows = async (payload: Payload, rows: ReturnType<typeof toRowData>[], lastError: string) => {
+  const records = rows.map((row) => ({
+    job_type: row.jobType,
+    job_id: row.jobId,
+    job: row.job,
+    run_at: row.runAt,
+    last_error: lastError,
+  }))
+  await payload.db.drizzle.execute(sql`
+    INSERT INTO "outbox" ("job_type", "job_id", "job", "run_at", "attempts", "last_error")
+    SELECT x.job_type, x.job_id, x.job, x.run_at, 1, x.last_error
+    FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb)
+      AS x(job_type varchar, job_id varchar, job jsonb, run_at timestamptz, last_error varchar)
+  `)
 }

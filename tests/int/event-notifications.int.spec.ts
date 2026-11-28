@@ -11,6 +11,7 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
   enqueueEventUpdated: vi.fn(async () => undefined),
   enqueueEventCancelled: vi.fn(async () => undefined),
   enqueueEmail: vi.fn(async () => undefined),
+  enqueueEmailBatches: vi.fn(async () => []),
   enqueueSms: vi.fn(async () => undefined),
 }))
 vi.mock('@/collections/shared/reminders', async (importOriginal) => ({
@@ -23,10 +24,19 @@ import { clearSmsReservations } from '@/lib/billing/sms-reservations'
 import { cancelEventReminders, rescheduleEventReminders } from '@/collections/shared/reminders'
 import {
   enqueueEmail,
+  enqueueEmailBatches,
   enqueueEventCancelled,
   enqueueEventUpdated,
   enqueueSms,
 } from '@/lib/queue/queues'
+
+/** Every e-mail queued — one at a time, or each person in a broadcast's batch job (with their key). */
+const emailed = () => [
+  ...vi.mocked(enqueueEmail).mock.calls.map(([data, options]) => ({ to: data.to, key: options?.jobId })),
+  ...vi
+    .mocked(enqueueEmailBatches)
+    .mock.calls.flatMap(([items]) => items.flatMap(({ data }) => data.recipients.map(({ to, key }) => ({ to, key })))),
+]
 
 import type { EventCancelledJobData, EventUpdatedJobData } from '@/lib/queue/contracts'
 
@@ -224,7 +234,7 @@ describe('Event edit/cancel notifications fanned out by the worker', () => {
         before: { locationText: '"Náves"' },
       })
       expect(await notificationsFor(approved, 'Akce byla upravena')).toHaveLength(0)
-      expect(vi.mocked(enqueueEmail)).not.toHaveBeenCalled()
+      expect(emailed()).toHaveLength(0)
     })
 
     it('queues nothing for fields participants never see', async () => {
@@ -249,14 +259,11 @@ describe('Event edit/cancel notifications fanned out by the worker', () => {
       expect(await notificationsFor(rejected, 'Akce byla upravena')).toHaveLength(0)
       expect(await notificationsFor(organizer, 'Akce byla upravena')).toHaveLength(0)
 
-      const emailed = vi
-        .mocked(enqueueEmail)
-        .mock.calls.map(([data, options]) => ({ to: data.to, jobId: options?.jobId }))
-      expect(emailed).toHaveLength(2)
-      expect(emailed).toEqual(
+      expect(emailed()).toHaveLength(2)
+      expect(emailed()).toEqual(
         expect.arrayContaining([
-          { to: approved.email, jobId: `event-updated-${event.id}-42-email-${approved.id}` },
-          { to: pending.email, jobId: `event-updated-${event.id}-42-email-${pending.id}` },
+          { to: approved.email, key: `event-updated-${event.id}-42-email-${approved.id}` },
+          { to: pending.email, key: `event-updated-${event.id}-42-email-${pending.id}` },
         ]),
       )
 
@@ -287,7 +294,7 @@ describe('Event edit/cancel notifications fanned out by the worker', () => {
 
       expect(await processEventUpdatedJob(job)).toEqual({ notified: 0, skipped: 'no_changes' })
       expect(await notificationsFor(approved, 'Akce byla upravena')).toHaveLength(0)
-      expect(vi.mocked(enqueueEmail)).not.toHaveBeenCalled()
+      expect(emailed()).toHaveLength(0)
     })
 
     it('leaves a since-cancelled event to the cancellation job', async () => {
@@ -316,7 +323,7 @@ describe('Event edit/cancel notifications fanned out by the worker', () => {
       expect(vi.mocked(cancelEventReminders)).toHaveBeenCalledWith(event.id, job.registrationIds)
       const [notification] = await notificationsFor(approved, 'Akce byla zrušena')
       expect(notification.message).toContain(event.title)
-      expect(vi.mocked(enqueueEmail)).toHaveBeenCalledTimes(2)
+      expect(emailed()).toHaveLength(2)
       expect(vi.mocked(enqueueSms).mock.calls[0][0]).toMatchObject({
         message: `Lonvita: akce "${event.title}" byla zrusena.`,
       })
@@ -338,7 +345,7 @@ describe('Event edit/cancel notifications fanned out by the worker', () => {
         expect(await processEventCancelledJob(job, { jobId: '9' })).toEqual({ notified: 2 })
         expect(vi.mocked(enqueueSms)).not.toHaveBeenCalled()
         // E-mail and in-app go out all the same.
-        expect(vi.mocked(enqueueEmail)).toHaveBeenCalledTimes(2)
+        expect(emailed()).toHaveLength(2)
 
         // Suspended for not paying — no SMS whatever the package.
         vi.clearAllMocks()
@@ -445,7 +452,7 @@ describe('Event edit/cancel notifications fanned out by the worker', () => {
           notified: 2,
         })
         expect(vi.mocked(enqueueSms)).not.toHaveBeenCalled()
-        expect(vi.mocked(enqueueEmail)).toHaveBeenCalledTimes(2)
+        expect(emailed()).toHaveLength(2)
       }
     })
 

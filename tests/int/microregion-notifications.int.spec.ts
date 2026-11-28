@@ -8,9 +8,24 @@ import { describe, it, beforeAll, afterAll, beforeEach, expect, vi } from 'vites
 vi.mock('@/lib/queue/queues', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/queue/queues')>()),
   enqueueEmail: vi.fn(async () => undefined),
+  enqueueEmailBatches: vi.fn(async () => []),
 }))
 
-import { enqueueEmail } from '@/lib/queue/queues'
+import { enqueueEmail, enqueueEmailBatches } from '@/lib/queue/queues'
+
+/** Every e-mail handed to the queue, one at a time or in a broadcast's batch. */
+const sentMails = () => [
+  ...vi.mocked(enqueueEmail).mock.calls.map(([job]) => job),
+  ...vi
+    .mocked(enqueueEmailBatches)
+    .mock.calls.flatMap(([items]) =>
+      items.flatMap(({ data }) => data.recipients.map(({ to }) => ({ to, subject: data.subject, body: data.body }))),
+    ),
+]
+const clearMails = () => {
+  vi.mocked(enqueueEmail).mockClear()
+  vi.mocked(enqueueEmailBatches).mockClear()
+}
 
 // Whenever a mikroregion's membership changes, every obec it touches hears about it — in the app
 // and by e-mail — with the obce it now shares with.
@@ -91,9 +106,7 @@ describe('Mikroregion: notifications to obec admins', () => {
     ).docs.map((n) => ({ title: n.title, message: n.message, link: n.link }))
 
   const mails = () =>
-    vi
-      .mocked(enqueueEmail)
-      .mock.calls.map(([job]) => job as { to: string; subject: string; body: string })
+    sentMails() as { to: string; subject: string; body: string }[]
   const mailTo = (user: TestUser) => mails().filter((m) => m.to === user.email)
 
   const clearInboxes = () =>
@@ -125,7 +138,7 @@ describe('Mikroregion: notifications to obec admins', () => {
   })
 
   beforeEach(async () => {
-    vi.mocked(enqueueEmail).mockClear()
+    clearMails()
     await clearInboxes()
   })
 

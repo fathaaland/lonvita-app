@@ -6,12 +6,28 @@ import { describe, it, beforeAll, afterAll, expect, vi } from 'vitest'
 vi.mock('@/lib/queue/queues', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/queue/queues')>()),
   enqueueEmail: vi.fn(async () => undefined),
+  enqueueEmailBatches: vi.fn(async () => []),
 }))
 
-import { enqueueEmail } from '@/lib/queue/queues'
+import { enqueueEmail, enqueueEmailBatches } from '@/lib/queue/queues'
+
 import { digestEmail, REGISTRATION_DIGEST_WINDOW_MS, windowStartOf } from '@/lib/notifications/registration-digest'
 
 import { processRegistrationDigestJob } from '../../worker/src/processors/registration-digest.processor'
+
+/** Every e-mail queued — one at a time, or each person in a broadcast's batch job. */
+const sentMails = () => [
+  ...vi.mocked(enqueueEmail).mock.calls.map(([data]) => data),
+  ...vi
+    .mocked(enqueueEmailBatches)
+    .mock.calls.flatMap(([items]) =>
+      items.flatMap(({ data }) => data.recipients.map(({ to }) => ({ to, subject: data.subject, body: data.body }))),
+    ),
+]
+const clearMails = () => {
+  vi.mocked(enqueueEmail).mockClear()
+  vi.mocked(enqueueEmailBatches).mockClear()
+}
 
 let payload: Payload
 const STAMP = Date.now()
@@ -100,7 +116,7 @@ describe('Registration digest — one e-mail per window to the team, not one per
   })
 
   it('sign-ups notify in-app at once, and the window sends the organizer one e-mail without those who left', async () => {
-    vi.mocked(enqueueEmail).mockClear()
+    clearMails()
     const registrations = []
     for (const participant of participants) {
       registrations.push(
@@ -124,7 +140,7 @@ describe('Registration digest — one e-mail per window to the team, not one per
     })
     expect(inApp.totalDocs).toBe(3)
     // No organizer e-mail yet — only the participants' own confirmations.
-    const toOrganizer = () => vi.mocked(enqueueEmail).mock.calls.filter(([data]) => data.to === organizer.email)
+    const toOrganizer = () => sentMails().filter((data) => data.to === organizer.email)
     expect(toOrganizer()).toHaveLength(0)
 
     // One of them changes their mind before the window closes.
@@ -143,14 +159,14 @@ describe('Registration digest — one e-mail per window to the team, not one per
     }
     const mails = toOrganizer()
     expect(mails.length).toBeGreaterThanOrEqual(1)
-    const bodies = mails.map(([data]) => data.body).join('\n')
+    const bodies = mails.map((data) => data.body).join('\n')
     expect(bodies).toContain('Digest a')
     expect(bodies).toContain('Digest b')
     expect(bodies).not.toContain('Digest c')
     expect(results.reduce((n, r) => n + r.emails, 0)).toBe(mails.length)
 
     // A retry finds the window already sent.
-    vi.mocked(enqueueEmail).mockClear()
+    clearMails()
     await processRegistrationDigestJob({ eventId, windowStart: windowEnd })
     expect(toOrganizer()).toHaveLength(0)
   })

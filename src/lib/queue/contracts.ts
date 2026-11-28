@@ -12,6 +12,7 @@ export const HEAVY_QUEUE_NAME = 'lonvita-heavy' as const
 
 export const JOB_NAMES = {
   SEND_EMAIL: 'send-email',
+  SEND_EMAIL_BATCH: 'send-email-batch',
   SEND_SMS: 'send-sms',
   CLEANUP_NOTIFICATIONS: 'cleanup-notifications',
   FEEDBACK_REQUEST: 'feedback-request',
@@ -50,6 +51,26 @@ export type EmailJobResult = {
   messageId: string
   accepted: string[]
 }
+
+/** Most recipients Resend takes in one batch request. */
+export const EMAIL_BATCH_MAX = 100
+
+/**
+ * One e-mail to many — the same subject and body for each recipient, sent as one request to Resend's
+ * batch endpoint (up to EMAIL_BATCH_MAX). For broadcasts only: at the provider's 2 requests a second,
+ * a circle of 10 000 is about a minute instead of over an hour. Each recipient gets their own message
+ * (nobody sees the others' addresses). `key` names that person's copy across reruns of the same
+ * broadcast (lib/queue/email-sent-marker); without one, only the job id protects against a resend.
+ */
+export type EmailBatchJobData = {
+  subject: string
+  body: string
+  replyTo?: string
+  from?: string
+  recipients: { to: string; key?: string }[]
+}
+
+export type EmailBatchJobResult = { sent: number; skipped: number; rejected: number }
 
 /**
  * Brief §8 "Webová aplikace, tudíž oznámení o změně/zrušení musí jít přes SMS/mail" — sent via
@@ -398,6 +419,7 @@ type Traced = { correlationId?: string }
 
 export type QueueJobEnvelope =
   | ({ jobType: typeof JOB_NAMES.SEND_EMAIL; payload: EmailJobData } & Traced)
+  | ({ jobType: typeof JOB_NAMES.SEND_EMAIL_BATCH; payload: EmailBatchJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.SEND_SMS; payload: SmsJobData } & Traced)
   | ({
       jobType: typeof JOB_NAMES.CLEANUP_NOTIFICATIONS
