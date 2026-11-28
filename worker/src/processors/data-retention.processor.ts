@@ -3,7 +3,7 @@ import { commitTransaction, createLocalReq, initTransaction, killTransaction } f
 
 import { recordAuditLog, type WriteAuditLogInput } from '@/collections/shared/auditLog'
 import { logger, serializeError } from '@/lib/logger'
-import { daysBefore, hoursBefore, monthsBefore, retentionMode, type RetentionMode } from '@/lib/retention/policy'
+import { daysBefore, hoursBefore, monthsBefore, retentionEnforcedSteps, retentionMode, type RetentionMode } from '@/lib/retention/policy'
 import { getRetention, type Retention } from '@/lib/retention/settings'
 
 import { BATCH_SIZE, MAX_BATCHES } from '../runtime/batches'
@@ -401,34 +401,43 @@ async function runStep(payload: Payload, step: Step, cutoffs: Cutoffs, mode: Ret
 
 export const processDataRetentionJob = async ({
   mode = retentionMode(),
+  enforceSteps = retentionEnforcedSteps(),
   now = new Date(),
-}: { mode?: RetentionMode; now?: Date } = {}): Promise<DataRetentionJobResult> => {
+}: { mode?: RetentionMode; enforceSteps?: Set<string>; now?: Date } = {}): Promise<DataRetentionJobResult> => {
   const payload = await getWorkerPayload()
   const retention = await getRetention(payload)
   const cutoffs = cutoffsFor(now, retention)
   const steps: DataRetentionJobResult['steps'] = {}
   const failed: string[] = []
 
+  const all = stepsFor(retention)
+  const unknown = [...enforceSteps].filter((name) => !all.some((step) => step.name === name))
+  if (unknown.length > 0) {
+    logger.warn('DATA_RETENTION_ENFORCE_STEPS names steps that do not exist', { event: 'retention.unknown_steps', unknown })
+  }
+  const modeOf = (name: string): RetentionMode => (mode === 'enforce' || enforceSteps.has(name) ? 'enforce' : 'dry-run')
+
   // Each rule on its own: one that fails (a constraint nobody foresaw) doesn't keep the rest from running.
-  for (const step of stepsFor(retention)) {
+  for (const step of all) {
     try {
-      steps[step.name] = await runStep(payload, step, cutoffs, mode)
+      steps[step.name] = await runStep(payload, step, cutoffs, modeOf(step.name))
     } catch (error) {
       failed.push(step.name)
       logger.error('Data retention step failed', { event: 'retention.step_failed', step: step.name, mode, ...serializeError(error) })
     }
   }
 
-  if (mode === 'enforce') {
+  const enforced = all.filter((step) => modeOf(step.name) === 'enforce').map((step) => step.name)
+  if (enforced.length > 0) {
     // That the rules were applied at all, and when — also on a night nothing was due.
     await recordAuditLog(payload, {
       action: 'data-retention.run',
       targetCollection: 'audit-log',
       targetId: cutoffs.now,
-      metadata: { steps, failed, cutoffs },
+      metadata: { steps, failed, cutoffs, ...(mode === 'enforce' ? {} : { enforced }) },
     }).catch((error) => logger.error('Data retention run not recorded', { event: 'retention.run_record_failed', ...serializeError(error) }))
   }
 
-  logger[failed.length > 0 ? 'error' : 'info']('Data retention finished', { event: 'retention.finished', mode, steps, failed })
+  logger[failed.length > 0 ? 'error' : 'info']('Data retention finished', { event: 'retention.finished', mode, enforced, steps, failed })
   return { mode, steps, failed }
 }
