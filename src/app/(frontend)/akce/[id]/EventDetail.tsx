@@ -63,7 +63,7 @@ function EventDetailContent() {
   const id = params.id;
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, profile, isSuperAdmin, organizerMunicipalityIds } = useAuth();
+  const { user, profile, isSuperAdmin, organizerMunicipalityIds, loading: authLoading } = useAuth();
   const [event, setEvent] = useState<Awaited<ReturnType<typeof getEvent>>>(null);
   const [eventCategories, setEventCategories] = useState<CategoryRow[]>([]);
   const [organizerName, setOrganizerName] = useState<string | null>(null);
@@ -106,7 +106,7 @@ function EventDetailContent() {
     setLoading(true);
     setNotFound(false);
 
-    const ev = await getEvent(id);
+    const ev = await getEvent(id, { anonymous: !user });
     if (!ev) {
       setNotFound(true);
       setLoading(false);
@@ -132,9 +132,12 @@ function EventDetailContent() {
   };
 
   useEffect(() => {
+    // Once it's known who is looking: a signed-out visitor reads the CDN copy, and a signed-in one
+    // isn't first shown the public view (and "not found" for their own draft) a moment before theirs.
+    if (authLoading) return;
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, user?.id]);
+  }, [id, user?.id, authLoading]);
 
   // Brief §8 live "Přihlásit se"/"Akce je plná" button. Polled, not streamed: an open stream holds a
   // serverless invocation per viewer, which at thousands of viewers on one event is both the bill
