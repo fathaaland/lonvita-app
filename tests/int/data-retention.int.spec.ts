@@ -341,6 +341,20 @@ describe('Data retention', () => {
     expect(await exists('media', f.orphanOld)).toBe(true)
   })
 
+  it('a dry run still removes the steps named in DATA_RETENTION_ENFORCE_STEPS, and only those', async () => {
+    const { rows } = await db().execute<{ id: number }>(sql`
+      INSERT INTO system_logs (level, message, service, created_at, updated_at)
+      VALUES ('warn'::enum_system_logs_level, ${`retention-log-${STAMP}`}, 'test', now() - interval '100 days', now() - interval '100 days')
+      RETURNING id`)
+    const result = await processDataRetentionJob({ mode: 'dry-run', enforceSteps: new Set(['old-system-logs']) })
+    expect(result.failed).toEqual([])
+    expect(result.steps['old-system-logs'].deleted).toBeGreaterThanOrEqual(1)
+    expect(await exists('system-logs', rows[0].id)).toBe(false)
+    // Everything else only counted.
+    expect(result.steps['stale-registrations'].deleted).toBe(0)
+    expect(await exists('registrations', f.oldPending)).toBe(true)
+  })
+
   describe('enforced', () => {
     beforeAll(async () => {
       const result = await processDataRetentionJob({ mode: 'enforce' })

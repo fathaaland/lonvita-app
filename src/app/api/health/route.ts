@@ -3,11 +3,15 @@ import config from '@payload-config'
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 
-import { HEARTBEAT_STALE_MS, pingRedis, readWorkerHeartbeat } from '@/lib/health/heartbeat'
+import { HEARTBEAT_STALE_MS, pingRedis, readWorkerHeartbeats } from '@/lib/health/heartbeat'
 import { logger, serializeError } from '@/lib/logger'
 import { OUTBOX_GIVE_UP_AFTER_MS, OUTBOX_STUCK_AFTER_MS } from '@/lib/outbox'
+import { EMAIL_QUEUE_NAME, HEAVY_QUEUE_NAME, QUEUE_NAME, SMS_QUEUE_NAME } from '@/lib/queue/contracts'
 import { emailBacklogAlertThreshold } from '@/lib/queue/options'
 import { getEmailQueue } from '@/lib/queue/queues'
+
+/** Every queue some worker must be consuming. */
+const WORKER_QUEUES = [QUEUE_NAME, EMAIL_QUEUE_NAME, SMS_QUEUE_NAME, HEAVY_QUEUE_NAME]
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -31,24 +35,53 @@ const check = async (name: string, run: () => Promise<unknown>): Promise<boolean
   }
 }
 
+async function coreHealth() {
+  const [database, redis] = await Promise.all([
+    check('database', async () => {
+      const payload = await getPayload({ config })
+      await (payload.db as unknown as PostgresAdapter).drizzle.execute(sql`SELECT 1`)
+    }),
+    check('redis', pingRedis),
+  ])
+  const ok = database && redis
+  return NextResponse.json(
+    { status: ok ? 'ok' : 'down', database, redis },
+    { status: ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
+  )
+}
+
 /**
  * For an uptime monitor (Sentry Uptime, BetterStack…), polled every minute: 200 when the database,
  * Redis and the worker are all there, the e-mails aren't piling up (EMAIL_BACKLOG_ALERT) and no
  * announcement is stuck in the outbox; 503 otherwise — the worker by its heartbeat, since it has no
  * public address of its own. Says which part is down and how many e-mails wait, nothing else.
+ *
+ * `?scope=core` answers only "can people use the app": the database and Redis, nothing the worker
+ * does. For the monitor that wakes someone up — the full check also turns 503 while a big
+ * announcement drains (e-mail backlog) or the worker redeploys, which is worth a message, not a call.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  if (new URL(request.url).searchParams.get('scope') === 'core') return coreHealth()
+
   const database = await check('database', async () => {
     const payload = await getPayload({ config })
     await (payload.db as unknown as PostgresAdapter).drizzle.execute(sql`SELECT 1`)
   })
 
-  let heartbeatAt: number | null = null
+  // One heartbeat per queue — the queues may be consumed by different worker services (WORKER_QUEUES).
+  let heartbeats: Record<string, number | null> = {}
   const redis = await check('redis', async () => {
     await pingRedis()
-    heartbeatAt = await readWorkerHeartbeat()
+    heartbeats = await readWorkerHeartbeats(WORKER_QUEUES)
   })
-  const worker = heartbeatAt !== null && Date.now() - heartbeatAt < HEARTBEAT_STALE_MS
+  const now = Date.now()
+  const workerQueues = Object.fromEntries(
+    WORKER_QUEUES.map((queue) => {
+      const at = heartbeats[queue]
+      return [queue, at != null && now - at < HEARTBEAT_STALE_MS]
+    }),
+  )
+  const worker = redis && Object.values(workerQueues).every(Boolean)
 
   let emailsWaiting: number | null = null
   if (redis) {
@@ -64,7 +97,6 @@ export async function GET() {
   if (database) {
     await check('outbox', async () => {
       const payload = await getPayload({ config })
-      const now = Date.now()
       const { rows } = await (payload.db as unknown as PostgresAdapter).drizzle.execute(sql`
         SELECT count(*)::int AS stuck FROM outbox
         WHERE dispatched_at IS NULL
@@ -76,7 +108,7 @@ export async function GET() {
 
   const ok = database && redis && worker && !emailBacklog && !outboxStuck
   return NextResponse.json(
-    { status: ok ? 'ok' : 'degraded', database, redis, worker, emailsWaiting, emailBacklog, outboxStuck },
+    { status: ok ? 'ok' : 'degraded', database, redis, worker, workerQueues, emailsWaiting, emailBacklog, outboxStuck },
     { status: ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
   )
 }
