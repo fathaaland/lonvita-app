@@ -7,6 +7,9 @@ import { getPayload } from 'payload'
 
 import type { NextRequest } from 'next/server'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Usage aggregates across the platform. */
+export const maxDuration = 60
+
 const DEFAULT_RANGE_DAYS = 30
 
 const parseDate = (value: string | null): Date | null => {

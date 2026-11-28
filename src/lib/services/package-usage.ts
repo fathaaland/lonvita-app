@@ -4,6 +4,7 @@ import type { Payload } from 'payload'
 import { licencePeriodOf } from '@/lib/billing/period'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
 import { relationNumber } from '@/lib/relations'
+import { reportDb } from '@/lib/db/report-db'
 
 /**
  * Who of the obec used how much of the packages it bought for the licence year — SMS parts, the AI
@@ -55,7 +56,8 @@ export async function getPackageUsage(payload: Payload, municipalityId: number, 
   const period = licencePeriodOf(municipality, now)
   const from = period.start.toISOString()
   const to = period.end.toISOString()
-  const db = payload.db.drizzle
+  // Only shown to the obec — the read replica when there is one (lib/db/report-db).
+  const db = reportDb(payload)
 
   // Summed in the database — a year of an obec's SMS and AI calls is thousands of rows.
   const [sms, ai, sources] = await Promise.all([

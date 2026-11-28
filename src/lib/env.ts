@@ -86,6 +86,12 @@ const ENV_VARS: EnvVar[] = [
     required: false,
   },
   {
+    key: 'DATABASE_URI_READ',
+    description:
+      'Read replica for overviews (usage dashboard, an obec\'s package usage) — unset, they read the main database',
+    required: false,
+  },
+  {
     key: 'DATA_RETENTION_MODE',
     description:
       'Worker data retention — "enforce" deletes what is due; unset, it only reports (dry run)',

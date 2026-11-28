@@ -5,6 +5,9 @@ import config from '@payload-config'
 import { approveCandidate } from '@/lib/import/approve'
 import { logger, serializeError } from '@/lib/logger'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Takes over up to 50 imported events in one request. */
+export const maxDuration = 60
+
 const MAX_PER_REQUEST = 50
 
 /**

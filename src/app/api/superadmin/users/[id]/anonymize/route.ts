@@ -4,6 +4,9 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { deleteAccount } from '@/collections/shared/anonymizeUser'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Anonymizes an account across every table it touches. */
+export const maxDuration = 60
+
 /**
  * The superadmin panel's "Smazat účet" — the same anonymization someone deleting their own account
  * gets (shared/anonymizeUser), so the overviews keep their history whoever deletes it. A hard delete

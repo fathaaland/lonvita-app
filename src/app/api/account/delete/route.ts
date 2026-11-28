@@ -9,6 +9,9 @@ import {
 } from '@/collections/shared/anonymizeUser'
 import { ACCOUNT_DELETION_CONFIRMATION } from '@/lib/accountDeletion'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Anonymizes an account across every table it touches. */
+export const maxDuration = 60
+
 /**
  * What stands between the signed-in user and deleting their account — the events ahead they still
  * run or co-organize, and the obce they're the only admin of. The profile's "Smazat účet" dialog

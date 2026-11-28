@@ -6,6 +6,9 @@ import { consumeRateLimit, getClientIp } from '@/lib/security/rate-limit'
 import { renderEventShareImage } from '@/lib/share/eventShareImage'
 import { loadShareEvent } from '@/lib/share/loadShareEvent'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Renders the share image. */
+export const maxDuration = 60
+
 /**
  * The event's generated share image — the link preview Facebook & co. show (og:image on the event
  * detail), an Instagram post or a story — for the "Sdílet" dialog. Public, like the event itself:

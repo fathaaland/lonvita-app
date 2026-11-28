@@ -1,6 +1,8 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 
 import type { SQL } from '@payloadcms/db-postgres/drizzle'
+
+import { reportDb } from '@/lib/db/report-db'
 import type { Payload } from 'payload'
 
 export type UsageDashboardFilters = {
@@ -119,7 +121,8 @@ export async function getUsageDashboardData(
   payload: Payload,
   filters: UsageDashboardFilters,
 ): Promise<UsageDashboardData> {
-  const db = (payload.db as unknown as PostgresAdapter).drizzle
+  // Only shown — the read replica when there is one (lib/db/report-db).
+  const db = reportDb(payload)
   const where = buildWhereClause(filters)
 
   const [summaryResult, timeSeriesResult, byModelResult, byOperationTypeResult, importRunsResult] =

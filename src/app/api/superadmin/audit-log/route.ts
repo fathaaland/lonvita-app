@@ -5,6 +5,9 @@ import config from '@payload-config'
 import { auditCsv, parseAuditFilters, queryAuditLog } from '@/lib/compliance/audit-query'
 import { logger, serializeError } from '@/lib/logger'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Searches the audit log. */
+export const maxDuration = 60
+
 /** The CSV takes at most this many entries — a narrower filter for more. */
 const CSV_MAX_ROWS = 10_000
 
