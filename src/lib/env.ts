@@ -10,7 +10,8 @@ type EnvVar = {
 const ENV_VARS: EnvVar[] = [
   {
     key: 'DATABASE_URI',
-    aliases: ['DATABASE_URI_DATABASE_URL'],
+    // A preview's own Neon branch arrives as DATABASE_URL (lib/db/connection-string).
+    aliases: ['DATABASE_URI_DATABASE_URL', ...(process.env.VERCEL_ENV === 'preview' ? ['DATABASE_URL'] : [])],
     description: 'PostgreSQL connection string',
     required: true,
   },
