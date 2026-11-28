@@ -106,7 +106,10 @@ export async function setMunicipalityRulesForCreation(
 
 /** How long one page keeps the reference lists before asking again — the CDN holds them longer. */
 const REFERENCE_TTL_MS = 5 * 60 * 1000
-let reference: { at: number; data: Promise<ReferenceData> } | null = null
+type ReferenceMemo = { at: number; data: Promise<ReferenceData> } | null
+/** Kept on globalThis: a bundle may load this module more than once on a page (the layout's chunk
+ * and the page's), and one answer should serve them all. */
+const memo = globalThis as typeof globalThis & { __lonvitaReference?: ReferenceMemo }
 
 /**
  * The obce, categories and mikroregiony from /api/reference: one request a page load, answered by
@@ -114,12 +117,13 @@ let reference: { at: number; data: Promise<ReferenceData> } | null = null
  * that change these lists (superadmin, the obec's admin) pass `fresh` and read them directly.
  */
 function getReferenceData(): Promise<ReferenceData> {
-  if (reference && Date.now() - reference.at < REFERENCE_TTL_MS) return reference.data
+  const cached = memo.__lonvitaReference
+  if (cached && Date.now() - cached.at < REFERENCE_TTL_MS) return cached.data
   const data = get<ReferenceData>('/reference')
-  reference = { at: Date.now(), data }
+  memo.__lonvitaReference = { at: Date.now(), data }
   // A failed request isn't remembered — the next caller tries again.
   data.catch(() => {
-    if (reference?.data === data) reference = null
+    if (memo.__lonvitaReference?.data === data) memo.__lonvitaReference = null
   })
   return data
 }

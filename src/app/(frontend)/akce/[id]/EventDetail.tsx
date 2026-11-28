@@ -116,7 +116,11 @@ function EventDetailContent() {
 
     const [cats, orgName, adminIds] = await Promise.all([
       ev.category_ids.length > 0 ? getEventCategories() : Promise.resolve([]),
-      ev.organizer_id ? getOrganizerName(ev.organizer_id).catch(() => null) : Promise.resolve(null),
+      // The person's name only when the event isn't run as an organization, and only for someone
+      // signed in — profiles aren't public, so a signed-out visitor's request would just be refused.
+      ev.organizer_id && !ev.organization?.name && user
+        ? getOrganizerName(ev.organizer_id).catch(() => null)
+        : Promise.resolve(null),
       user ? getMyAdministeredMunicipalityIds(String(user.id)).catch(() => []) : Promise.resolve([]),
       refreshRegistrations(ev.id),
       refreshVolunteerRequest(ev.id),
