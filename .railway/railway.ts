@@ -43,6 +43,7 @@ export default defineRailway(() => {
       BULKGATE_SENDER_ID_VALUE: preserve(),
       DATABASE_URI: preserve(),
       DATA_RETENTION_MODE: preserve(),
+      DATA_RETENTION_ENFORCE_STEPS: preserve(),
       GOOGLE_CLIENT_ID: preserve(),
       NEXT_PUBLIC_APP_URL: preserve(),
       NODE_ENV: preserve(),
