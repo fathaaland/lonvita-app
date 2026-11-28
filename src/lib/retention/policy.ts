@@ -62,6 +62,20 @@ export type RetentionMode = 'enforce' | 'dry-run'
 export const retentionMode = (): RetentionMode =>
   process.env.DATA_RETENTION_MODE?.trim().toLowerCase() === 'enforce' ? 'enforce' : 'dry-run'
 
+/**
+ * Rules that remove even while DATA_RETENTION_MODE is still a dry run — one rule can be switched on
+ * after its own dry runs looked right, without switching on all the others with it (the system logs
+ * first: diagnostics, nobody's data). A comma-separated list of step names of the nightly
+ * data-retention job, e.g. `DATA_RETENTION_ENFORCE_STEPS=old-system-logs`.
+ */
+export const retentionEnforcedSteps = (): Set<string> =>
+  new Set(
+    (process.env.DATA_RETENTION_ENFORCE_STEPS ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean),
+  )
+
 export const monthsBefore = (now: Date, months: number): Date => {
   const date = new Date(now)
   date.setMonth(date.getMonth() - months)

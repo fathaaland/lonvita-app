@@ -92,6 +92,18 @@ const ENV_VARS: EnvVar[] = [
       'Worker data retention — "enforce" deletes what is due; unset, it only reports (dry run)',
     required: false,
   },
+  {
+    key: 'DATA_RETENTION_ENFORCE_STEPS',
+    description:
+      'Worker data retention — retention steps that delete even during a dry run, comma-separated (e.g. old-system-logs)',
+    required: false,
+  },
+  {
+    key: 'SYSTEM_LOG_DB_LEVEL',
+    description:
+      'Lowest level of system log written to the database (info|warn|error|off); default warn in production — the rest only goes to the log drain',
+    required: false,
+  },
 ]
 
 export type EnvValidationResult = {
