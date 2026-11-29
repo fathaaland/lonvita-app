@@ -11,11 +11,12 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
   enqueueEventUpdated: vi.fn(async () => undefined),
   enqueueEventCancelled: vi.fn(async () => undefined),
   enqueueEmail: vi.fn(async () => undefined),
+  enqueueEmailBatches: vi.fn(async () => []),
   enqueueSms: vi.fn(async () => undefined),
 }))
 
-import { enqueueEmail, enqueueEventCancelled, getEmailQueue } from '@/lib/queue/queues'
-import { enqueueOrPark, enqueueThroughOutbox, OUTBOX_RELAY_GRACE_MS } from '@/lib/outbox'
+import { enqueueEmail, enqueueEmailBatches, enqueueEventCancelled, getEmailQueue } from '@/lib/queue/queues'
+import { enqueueEmailsOrPark, enqueueOrPark, enqueueThroughOutbox, OUTBOX_RELAY_GRACE_MS } from '@/lib/outbox'
 import { JOB_NAMES } from '@/lib/queue/contracts'
 
 import { processOutboxRelayJob } from '../../worker/src/processors/outbox-relay.processor'
@@ -152,5 +153,28 @@ describe('Transactional outbox (lib/outbox) and its relay', () => {
     const [row] = await rowsFor(parkedId)
     expect(row.dispatchedAt).toBeFalsy()
     expect(row.jobType).toBe(JOB_NAMES.SEND_EMAIL)
+  })
+
+  it('enqueueEmailsOrPark: a broadcast batch the queue refuses is parked whole, one row per batch job', async () => {
+    // Three batch jobs of two people each.
+    const items = [1, 2, 3].map((n) => ({
+      data: {
+        subject: 'Akce zrušena',
+        body: '<p>…</p>',
+        recipients: [1, 2].map((m) => ({ to: `outbox-bulk-${n}-${m}-${STAMP}@test.local`, key: `bulk-${n}-${m}-${STAMP}` })),
+      },
+      jobId: `send-email-batch-${n}-${STAMP}`,
+    }))
+    expect(await enqueueEmailsOrPark(payload, items)).toEqual({ queued: 6, parked: 0, lost: 0 })
+    expect(await rowsFor(items[0].jobId)).toHaveLength(0)
+
+    vi.mocked(enqueueEmailBatches).mockRejectedValueOnce(new Error('Queue unavailable'))
+    expect(await enqueueEmailsOrPark(payload, items)).toEqual({ queued: 0, parked: 6, lost: 0 })
+    for (const item of items) {
+      const [row] = await rowsFor(item.jobId)
+      expect(row.dispatchedAt).toBeFalsy()
+      expect(row.jobType).toBe(JOB_NAMES.SEND_EMAIL_BATCH)
+      expect((row.job as OutboxEnvelope).payload).toEqual(item.data)
+    }
   })
 })

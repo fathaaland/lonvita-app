@@ -10,7 +10,8 @@ type EnvVar = {
 const ENV_VARS: EnvVar[] = [
   {
     key: 'DATABASE_URI',
-    aliases: ['DATABASE_URI_DATABASE_URL'],
+    // A preview's own Neon branch arrives as DATABASE_URL (lib/db/connection-string).
+    aliases: ['DATABASE_URI_DATABASE_URL', ...(process.env.VERCEL_ENV === 'preview' ? ['DATABASE_URL'] : [])],
     description: 'PostgreSQL connection string',
     required: true,
   },
@@ -95,6 +96,18 @@ const ENV_VARS: EnvVar[] = [
     key: 'DATA_RETENTION_MODE',
     description:
       'Worker data retention — "enforce" deletes what is due; unset, it only reports (dry run)',
+    required: false,
+  },
+  {
+    key: 'DATA_RETENTION_ENFORCE_STEPS',
+    description:
+      'Worker data retention — retention steps that delete even during a dry run, comma-separated (e.g. old-system-logs)',
+    required: false,
+  },
+  {
+    key: 'SYSTEM_LOG_DB_LEVEL',
+    description:
+      'Lowest level of system log written to the database (info|warn|error|off); default warn in production — the rest only goes to the log drain',
     required: false,
   },
 ]

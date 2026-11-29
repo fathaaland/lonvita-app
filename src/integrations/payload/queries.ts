@@ -29,6 +29,7 @@ import {
 import type { ReliabilityRecord } from '@/lib/reliability'
 import { relationId } from '@/lib/relations'
 import { fullNamesByUserIds } from './profile-names'
+import type { ReferenceData } from '@/lib/reference-data'
 
 // --- Municipalities ---------------------------------------------------------------------
 
@@ -101,9 +102,41 @@ export async function setMunicipalityRulesForCreation(
   await patch(`/municipalities/${municipalityId}`, { rulesForCreation: rules })
 }
 
-export async function listMunicipalities(): Promise<
-  Pick<MunicipalityRow, 'id' | 'name' | 'lat' | 'lng'>[]
-> {
+// --- Reference data (obce, categories, mikroregiony) ---------------------------------------
+
+/** How long one page keeps the reference lists before asking again — the CDN holds them longer. */
+const REFERENCE_TTL_MS = 5 * 60 * 1000
+type ReferenceMemo = { at: number; data: Promise<ReferenceData> } | null
+/** Kept on globalThis: a bundle may load this module more than once on a page (the layout's chunk
+ * and the page's), and one answer should serve them all. */
+const memo = globalThis as typeof globalThis & { __lonvitaReference?: ReferenceMemo }
+
+/**
+ * The obce, categories and mikroregiony from /api/reference: one request a page load, answered by
+ * the CDN, instead of a database query per list per visit. Up to a few minutes behind — the screens
+ * that change these lists (superadmin, the obec's admin) pass `fresh` and read them directly.
+ */
+function getReferenceData(): Promise<ReferenceData> {
+  const cached = memo.__lonvitaReference
+  if (cached && Date.now() - cached.at < REFERENCE_TTL_MS) return cached.data
+  const data = get<ReferenceData>('/reference')
+  memo.__lonvitaReference = { at: Date.now(), data }
+  // A failed request isn't remembered — the next caller tries again.
+  data.catch(() => {
+    if (memo.__lonvitaReference?.data === data) memo.__lonvitaReference = null
+  })
+  return data
+}
+
+export type FreshOption = { fresh?: boolean }
+
+export async function listMunicipalities(
+  options?: FreshOption,
+): Promise<Pick<MunicipalityRow, 'id' | 'name' | 'lat' | 'lng'>[]> {
+  if (!options?.fresh) {
+    const { municipalities } = await getReferenceData()
+    return municipalities.map((m) => ({ id: String(m.id), name: m.name, lat: m.lat, lng: m.lng }))
+  }
   const query = buildQuery({ sort: 'name', limit: 200 })
   const result = await get<PayloadListResponse<PayloadMunicipality>>(`/municipalities?${query}`)
   return result.docs.map((m) => ({ id: String(m.id), name: m.name, lat: m.lat, lng: m.lng }))
@@ -115,7 +148,11 @@ export type CategoryRow = { id: string; name: string; icon: string; color: strin
 
 type PayloadCategory = { id: number; name: string; icon?: string | null; color?: string | null }
 
-export async function getEventCategories(): Promise<CategoryRow[]> {
+export async function getEventCategories(options?: FreshOption): Promise<CategoryRow[]> {
+  if (!options?.fresh) {
+    const { categories } = await getReferenceData()
+    return categories.map((c) => ({ id: String(c.id), name: c.name, icon: c.icon, color: c.color }))
+  }
   const query = buildQuery({ sort: 'name', limit: 200 })
   const result = await get<PayloadListResponse<PayloadCategory>>(`/event-categories?${query}`)
   return result.docs.map((c) => ({
@@ -301,13 +338,9 @@ const mapEvent = (e: PayloadEvent): EventRow => ({
 /** The obce that share one view with `municipalityId` — its mikroregion (Microregions), itself
  * included; just itself when it has none. */
 export async function getRegionMunicipalityIds(municipalityId: string): Promise<string[]> {
-  const where = buildWhereParams({ municipalities: { in: [municipalityId] } })
-  const result = await get<PayloadListResponse<{ municipalities?: (number | { id: number })[] }>>(
-    `/microregions?${where}&depth=0&limit=1`,
-  )
-  const ids = (result.docs[0]?.municipalities ?? []).map((m) =>
-    String(typeof m === 'object' ? m.id : m),
-  )
+  const { microregions } = await getReferenceData()
+  const region = microregions.find((r) => r.municipalities.some((id) => String(id) === municipalityId))
+  const ids = (region?.municipalities ?? []).map(String)
   return ids.includes(municipalityId) ? ids : [municipalityId]
 }
 
@@ -323,25 +356,18 @@ export type MunicipalityRegion = {
 export async function getMunicipalityRegion(
   municipalityId: string,
 ): Promise<MunicipalityRegion | null> {
-  const where = buildWhereParams({ municipalities: { in: [municipalityId] } })
-  const result = await get<
-    PayloadListResponse<{
-      id: number
-      name: string
-      mainMunicipality?: number | { id: number } | null
-      municipalities?: (number | { id: number; name: string })[]
-    }>
-  >(`/microregions?${where}&depth=1&limit=1`)
-  const doc = result.docs[0]
-  if (!doc) return null
-  const mainId = relationId(doc.mainMunicipality)
-  const municipalities = (doc.municipalities ?? [])
-    .filter((m): m is { id: number; name: string } => typeof m === 'object')
-    .map((m) => ({ id: String(m.id), name: m.name }))
+  const { microregions, municipalities: allMunicipalities } = await getReferenceData()
+  const region = microregions.find((r) => r.municipalities.some((id) => String(id) === municipalityId))
+  if (!region) return null
+  const nameOf = new Map(allMunicipalities.map((m) => [m.id, m.name]))
+  const mainId = region.mainMunicipality === null ? null : String(region.mainMunicipality)
+  const municipalities = region.municipalities
+    .filter((id) => nameOf.has(id))
+    .map((id) => ({ id: String(id), name: nameOf.get(id)! }))
     .sort((a, b) =>
       a.id === mainId ? -1 : b.id === mainId ? 1 : a.name.localeCompare(b.name, 'cs'),
     )
-  return { id: String(doc.id), name: doc.name, main_municipality_id: mainId, municipalities }
+  return { id: String(region.id), name: region.name, main_municipality_id: mainId, municipalities }
 }
 
 /** Upcoming (not cancelled) events for some municipalities — an obec and its mikroregion — or, with
@@ -390,9 +416,11 @@ export async function getMyOrganizedEvents(
   return result.docs.map(mapEvent)
 }
 
-export async function getEvent(id: string): Promise<EventRow | null> {
+/** `anonymous`: the caller is signed out — read the CDN-cached public copy (/api/events/:id/public),
+ * which is all a signed-out visitor may see anyway. */
+export async function getEvent(id: string, options?: { anonymous?: boolean }): Promise<EventRow | null> {
   try {
-    const doc = await get<PayloadEvent>(`/events/${id}?depth=1`)
+    const doc = await get<PayloadEvent>(options?.anonymous ? `/events/${id}/public` : `/events/${id}?depth=1`)
     return mapEvent(doc)
   } catch {
     return null

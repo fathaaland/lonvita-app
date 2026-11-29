@@ -5,7 +5,7 @@ import { processComplianceCheckJob } from '../processors/compliance-check.proces
 import { processCleanupExportsJob } from '../processors/cleanup-exports.processor'
 import { processCleanupNotificationsJob } from '../processors/cleanup-notifications.processor'
 import { processDataRetentionJob } from '../processors/data-retention.processor'
-import { processEmailJob } from '../processors/email.processor'
+import { processEmailBatchJob, processEmailJob } from '../processors/email.processor'
 import { processEventCancelledJob } from '../processors/event-cancelled.processor'
 import { processEventUpdatedJob } from '../processors/event-updated.processor'
 import { processExportAuditTrailJob } from '../processors/export-audit-trail.processor'
@@ -30,6 +30,7 @@ import type {
   CleanupNotificationsJobResult,
   ComplianceCheckJobResult,
   DataRetentionJobResult,
+  EmailBatchJobResult,
   EmailJobResult,
   EventCancelledJobResult,
   EventUpdatedJobResult,
@@ -58,6 +59,7 @@ type DispatchContext = {
 
 type JobResult =
   | EmailJobResult
+  | EmailBatchJobResult
   | CleanupNotificationsJobResult
   | FeedbackRequestJobResult
   | GenerateExportJobResult
@@ -88,6 +90,9 @@ export const dispatchJobByType = async (
   switch (job.jobType) {
     case JOB_NAMES.SEND_EMAIL:
       return processEmailJob(job.payload, context)
+
+    case JOB_NAMES.SEND_EMAIL_BATCH:
+      return processEmailBatchJob(job.payload, context)
 
     case JOB_NAMES.SEND_SMS:
       return processSmsJob(job.payload, context)

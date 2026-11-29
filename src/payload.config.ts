@@ -50,6 +50,7 @@ import { s3ClientConfig } from './lib/s3/client'
 import { logger, serializeError, setLogSink } from './lib/logger'
 import { logLoginFailure } from '@/lib/logger/auth-logger'
 import { createDatabaseLogSink } from './lib/logger/db-sink'
+import { databaseConnectionString } from './lib/db/connection-string'
 import { correlationIdFromHeaders } from './lib/logger/correlation'
 import { withCrudLogging } from './lib/logger/collection-logger'
 import { runSeed } from './lib/seed/run'
@@ -255,7 +256,7 @@ export default buildConfig({
   },
   db: postgresAdapter({
     pool: {
-      connectionString: process.env.DATABASE_URI || process.env.DATABASE_URI_DATABASE_URL || '',
+      connectionString: databaseConnectionString(),
       // Every serverless instance holds its own pool, so the database sees max × instances
       // connections — keep it small there (and point DATABASE_URI at Neon's pooled "-pooler" host).
       // A request that can't get a connection fails after connectionTimeoutMillis instead of hanging

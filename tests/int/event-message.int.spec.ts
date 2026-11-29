@@ -9,12 +9,23 @@ import { describe, it, beforeAll, afterAll, expect, vi } from 'vitest'
 vi.mock('@/lib/queue/queues', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/queue/queues')>()),
   enqueueEmail: vi.fn(async () => undefined),
+  enqueueEmailBatches: vi.fn(async () => []),
   enqueueSms: vi.fn(async () => undefined),
 }))
 
-import { enqueueEmail, enqueueSms } from '@/lib/queue/queues'
+import { enqueueEmail, enqueueEmailBatches, enqueueSms } from '@/lib/queue/queues'
 
 import { POST as sendMessage } from '@/app/api/events/[id]/message/route'
+
+/** Every e-mail handed to the queue, one at a time or in a broadcast's batch. */
+const sentMails = () => [
+  ...vi.mocked(enqueueEmail).mock.calls.map(([job]) => job),
+  ...vi
+    .mocked(enqueueEmailBatches)
+    .mock.calls.flatMap(([items]) =>
+      items.flatMap(({ data }) => data.recipients.map(({ to }) => ({ to, subject: data.subject, body: data.body }))),
+    ),
+]
 
 let payload: Payload
 
@@ -132,7 +143,7 @@ describe("The event's team writes to everyone signed up — even in the last 3 h
     expect(notice.link).toBe(`/akce/${event.id}`)
     expect(await noticesFor(pending)).toHaveLength(1)
     expect(await noticesFor(cancelled)).toHaveLength(0)
-    expect(vi.mocked(enqueueEmail)).toHaveBeenCalledTimes(2)
+    expect(sentMails()).toHaveLength(2)
     expect(vi.mocked(enqueueSms)).not.toHaveBeenCalled()
   })
 
