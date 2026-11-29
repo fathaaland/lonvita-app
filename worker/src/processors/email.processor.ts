@@ -4,10 +4,12 @@ import { UnrecoverableError } from 'bullmq'
 import { Resend } from 'resend'
 
 import { logger } from '@/lib/logger'
+import { EMAIL_BATCH_MAX } from '@/lib/queue/contracts'
+import { emailsAlreadySent, markEmailsSent } from '@/lib/queue/email-sent-marker'
 
 import { ProviderRateLimitedError, withTimeout } from '../runtime/provider-errors'
 
-import type { EmailJobData, EmailJobResult } from '@/lib/queue/contracts'
+import type { EmailBatchJobData, EmailBatchJobResult, EmailJobData, EmailJobResult } from '@/lib/queue/contracts'
 
 type QueueJobContext = {
   jobId?: string
@@ -150,4 +152,105 @@ export const processEmailJob = async (
     messageId: data.id,
     accepted: recipients,
   }
+}
+
+/**
+ * A broadcast's batch (EmailBatchJobData) in one request to Resend's batch endpoint. Who already got
+ * this broadcast (an earlier run, sliced differently) is left out by their key; the rest go out in
+ * one request whose idempotency key covers exactly them, so a retry after a lost answer is answered
+ * with the first send. Permissive validation: an address Resend refuses (a reserved test domain, a
+ * malformed one) drops out of the batch on its own instead of failing everyone else's e-mail with it.
+ */
+export const processEmailBatchJob = async (
+  payload: EmailBatchJobData,
+  context?: QueueJobContext,
+): Promise<EmailBatchJobResult> => {
+  const { subject, body, replyTo, from, recipients } = payload
+  if (recipients.length > EMAIL_BATCH_MAX) {
+    throw new UnrecoverableError(`Batch of ${recipients.length} e-mails, Resend takes at most ${EMAIL_BATCH_MAX}`)
+  }
+  const fromAddress = getFromAddress(from)
+
+  const sentBefore = await emailsAlreadySent(recipients.flatMap((r) => (r.key ? [r.key] : [])))
+  const pending = recipients.filter((r) => !(r.key && sentBefore.has(r.key)))
+  const skipped = recipients.length - pending.length
+  if (pending.length === 0) return { sent: 0, skipped, rejected: 0 }
+
+  logger.info('E-mail batch send started', {
+    event: 'email.batch_started',
+    jobId: context?.jobId,
+    subject,
+    recipients: pending.length,
+    skipped,
+    attempt: (context?.attemptsMade ?? 0) + 1,
+  })
+
+  const resend = getResendClient()
+  const { data, error } = await withTimeout(
+    resend.batch.send(
+      pending.map((r) => ({
+        from: fromAddress,
+        to: [r.to],
+        subject,
+        html: body,
+        ...(replyTo ? { replyTo } : {}),
+      })),
+      {
+        batchValidation: 'permissive',
+        ...(context?.jobId
+          ? {
+              idempotencyKey: idempotencyKeyFor(context.jobId, [
+                fromAddress,
+                pending.map((r) => r.to).join(','),
+                subject,
+                body,
+                replyTo,
+              ]),
+            }
+          : {}),
+      },
+    ),
+    SEND_TIMEOUT_MS,
+    'Resend',
+  )
+
+  if (error?.name === 'rate_limit_exceeded') {
+    logger.warn('E-mail batch throttled by Resend', { event: 'email.rate_limited', jobId: context?.jobId })
+    throw new ProviderRateLimitedError(`Resend error: ${error.message}`, 2_000)
+  }
+  if (error || !data) {
+    logger.error('E-mail batch rejected', {
+      event: 'email.batch_rejected',
+      jobId: context?.jobId,
+      subject,
+      recipients: pending.length,
+      from: fromAddress,
+      providerError: error?.message,
+      providerErrorName: error?.name,
+    })
+    if (error?.name === 'validation_error') throw new UnrecoverableError(`Resend error: ${error.message}`)
+    throw new Error(`Resend error: ${error?.message ?? 'no response data'}`)
+  }
+
+  const rejected = data.errors ?? []
+  if (rejected.length > 0) {
+    logger.error('E-mail batch: some addresses refused', {
+      event: 'email.batch_partially_rejected',
+      jobId: context?.jobId,
+      subject,
+      from: fromAddress,
+      refused: rejected.map((e) => ({ to: pending[e.index]?.to, providerError: e.message })),
+    })
+  }
+  // Refused ones are marked too — they would be refused again on every rerun.
+  await markEmailsSent(pending.flatMap((r) => (r.key ? [r.key] : [])))
+
+  logger.info('E-mail batch send succeeded', {
+    event: 'email.batch_succeeded',
+    jobId: context?.jobId,
+    subject,
+    sent: pending.length - rejected.length,
+    rejected: rejected.length,
+  })
+  return { sent: pending.length - rejected.length, skipped, rejected: rejected.length }
 }

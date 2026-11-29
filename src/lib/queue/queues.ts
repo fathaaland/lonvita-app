@@ -1,13 +1,16 @@
+import { createHash } from 'node:crypto'
+
 import { Queue } from 'bullmq'
 
 import { getCorrelationId } from '@/lib/logger/correlation'
 
-import { EMAIL_QUEUE_NAME, HEAVY_QUEUE_NAME, JOB_NAMES, QUEUE_NAME, SMS_QUEUE_NAME } from './contracts'
+import { EMAIL_BATCH_MAX, EMAIL_QUEUE_NAME, HEAVY_QUEUE_NAME, JOB_NAMES, QUEUE_NAME, SMS_QUEUE_NAME } from './contracts'
 import { deliveryJobOptions, queueOptions } from './options'
 
 import type { DeduplicationOptions, DefaultJobOptions } from 'bullmq'
 import type {
   AttendanceReminderJobData,
+  EmailBatchJobData,
   EmailJobData,
   EventCancelledJobData,
   EventUpdatedJobData,
@@ -93,6 +96,73 @@ const enqueueJob = (job: QueueJobEnvelope, options?: EnqueueOptions, queue: AppQ
 
 export async function enqueueEmail(data: EmailJobData, options?: EnqueueOptions) {
   return enqueueJob({ jobType: JOB_NAMES.SEND_EMAIL, payload: data }, options, getEmailQueue())
+}
+
+/**
+ * The most jobs one bulk add carries. Each round trip to Redis then holds a bounded command, and a
+ * whole circle's announcement (thousands) is a handful of round trips instead of one per person.
+ */
+export const ENQUEUE_BATCH_SIZE = 500
+
+export type EmailBatchItem = {
+  data: EmailBatchJobData
+  options?: Pick<EnqueueOptions, 'jobId' | 'priority' | 'correlationId'>
+}
+
+/**
+ * Many broadcast batches (each one Resend request for up to EMAIL_BATCH_MAX people) in one round trip
+ * to Redis (`addBulk`). All or nothing: it throws when Redis doesn't take them, and the caller decides
+ * what happens then (the outbox, a log line). Job ids still dedupe one by one. Callers split into
+ * ENQUEUE_BATCH_SIZE jobs themselves; a longer list is refused rather than sent as one.
+ */
+export async function enqueueEmailBatches(items: EmailBatchItem[]) {
+  if (items.length === 0) return []
+  if (items.length > ENQUEUE_BATCH_SIZE) {
+    throw new Error(`enqueueEmailBatches: ${items.length} jobs in one add, at most ${ENQUEUE_BATCH_SIZE}`)
+  }
+  const correlationId = getCorrelationId()
+  return withTimeout(
+    getEmailQueue().addBulk(
+      items.map(({ data, options }) => ({
+        name: JOB_NAMES.SEND_EMAIL_BATCH,
+        data: { jobType: JOB_NAMES.SEND_EMAIL_BATCH, payload: data, correlationId: options?.correlationId ?? correlationId },
+        opts: {
+          ...(options?.jobId ? { jobId: options.jobId } : {}),
+          ...(options?.priority ? { priority: options.priority } : {}),
+        },
+      })),
+    ),
+    ENQUEUE_TIMEOUT_MS,
+  )
+}
+
+/** The job id of a broadcast batch — the same recipients under the same prefix make the same id, so
+ * a rerun that slices identically is swallowed by the queue (and one that doesn't, by the markers). */
+export const emailBatchJobId = (prefix: string, keys: string[]) =>
+  `${prefix}-emails-${createHash('sha256').update(keys.join(',')).digest('hex').slice(0, 20)}`
+
+/**
+ * One broadcast's recipients sliced into batch jobs of EMAIL_BATCH_MAX. With a prefix, each person's
+ * key is `<prefix>-email-<recipientId>` (as their single job id was) and each batch gets a stable id.
+ */
+export const planEmailBatches = (
+  recipients: { id: string; to: string }[],
+  content: Omit<EmailBatchJobData, 'recipients'>,
+  jobIdPrefix?: string,
+): { data: EmailBatchJobData; jobId?: string }[] =>
+  chunked(recipients, EMAIL_BATCH_MAX).map((slice) => {
+    const batch = slice.map(({ id, to }) => ({ to, ...(jobIdPrefix ? { key: `${jobIdPrefix}-email-${id}` } : {}) }))
+    return {
+      data: { ...content, recipients: batch },
+      ...(jobIdPrefix ? { jobId: emailBatchJobId(jobIdPrefix, batch.map((r) => r.key!)) } : {}),
+    }
+  })
+
+/** `list` in consecutive slices of at most `size`. */
+export const chunked = <T>(list: T[], size = ENQUEUE_BATCH_SIZE): T[][] => {
+  const chunks: T[][] = []
+  for (let i = 0; i < list.length; i += size) chunks.push(list.slice(i, i + size))
+  return chunks
 }
 
 export async function enqueueSms(data: SmsJobData, options?: EnqueueOptions) {

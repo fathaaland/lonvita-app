@@ -1,11 +1,12 @@
+import { sql } from '@payloadcms/db-postgres'
 import type { Payload, PayloadRequest } from 'payload'
 
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
 import { isMutableCategory, type NotificationCategory } from '@/lib/notifications/categories'
 import { toE164 } from '@/lib/phone'
-import { enqueueOrPark } from '@/lib/outbox'
+import { enqueueEmailsOrPark, enqueueOrPark } from '@/lib/outbox'
 import { JOB_NAMES } from '@/lib/queue/contracts'
-import { BULK_PRIORITY, enqueueEmail } from '@/lib/queue/queues'
+import { BULK_PRIORITY, chunked, enqueueEmailBatches, planEmailBatches } from '@/lib/queue/queues'
 import {
   CANCELLATION_SMS_PREFIX,
   cancellationSmsText,
@@ -206,14 +207,6 @@ export async function sendNotification(
   await sendNotificationToMany(payload, [userId], content)
 }
 
-/** Payload reports a unique field clash as a ValidationError on that field; the driver's own
- * error (code 23505) can surface instead when the clash comes from a concurrent insert. */
-const isUniqueViolation = (error: unknown): boolean => {
-  const e = error as { name?: string; code?: string; cause?: { code?: string }; data?: { errors?: { path?: string }[] } }
-  if (e?.code === '23505' || e?.cause?.code === '23505') return true
-  return e?.name === 'ValidationError' && Boolean(e.data?.errors?.some((err) => err.path === 'dedupKey'))
-}
-
 /** No profile yet (mid-onboarding) — e-mail on, like the defaults. A locked circle ignores what was muted. */
 const wantsEmail = (
   profile: { notifyEmail?: boolean | null; emailMuted?: string[] | null } | undefined,
@@ -223,8 +216,40 @@ const wantsEmail = (
   return !isMutableCategory(category) || !(profile?.emailMuted ?? []).includes(category)
 }
 
-/** In-app writes in flight at once — enough to be quick, few enough not to hog the DB pool. */
-const NOTIFICATION_WRITE_CONCURRENCY = 10
+/**
+ * The in-app copies of a broadcast, one INSERT per ENQUEUE_BATCH_SIZE recipients instead of one
+ * Payload create each (the collection has no hooks to run). A recipient whose copy is already there
+ * (same dedupKey — an earlier run of the same broadcast) or whose account is gone is skipped.
+ * Returns how many were written; a failed batch is logged and the next one still goes.
+ */
+const writeInAppNotifications = async (
+  payload: Payload,
+  ids: string[],
+  content: NotificationContent,
+  jobIdPrefix?: string,
+): Promise<number> => {
+  let written = 0
+  for (const batch of chunked(ids)) {
+    const recipients = batch.map((id) => ({
+      user_id: Number(id),
+      dedup_key: jobIdPrefix ? `${jobIdPrefix}-inapp-${id}` : null,
+    }))
+    try {
+      const { rows } = await payload.db.drizzle.execute(sql`
+        INSERT INTO "notifications" ("user_id", "title", "message", "link", "dedup_key")
+        SELECT x.user_id, ${content.title}, ${content.message}, ${content.link ?? null}, x.dedup_key
+        FROM jsonb_to_recordset(${JSON.stringify(recipients)}::jsonb) AS x(user_id integer, dedup_key varchar)
+        JOIN "users" u ON u.id = x.user_id
+        ON CONFLICT DO NOTHING
+        RETURNING "id"
+      `)
+      written += rows.length
+    } catch (error) {
+      payload.logger.error({ err: error, users: batch }, 'Failed to write notifications')
+    }
+  }
+  return written
+}
 
 /**
  * `sendNotification` for a whole audience (e.g. an event's registrants) — the same message and
@@ -267,54 +292,34 @@ export async function sendNotificationToMany(
 
     // Everything reaches the app — only the e-mail is the user's choice, per circle (Profiles.emailMuted).
     // `inApp: false` — the in-app copy already went out on its own (e.g. registration digests).
-    const inAppIds = options?.inApp === false ? [] : ids
-    for (let i = 0; i < inAppIds.length; i += NOTIFICATION_WRITE_CONCURRENCY) {
-      await Promise.all(
-        inAppIds.slice(i, i + NOTIFICATION_WRITE_CONCURRENCY).map(async (id) => {
-          const dedupKey = options?.jobIdPrefix ? `${options.jobIdPrefix}-inapp-${id}` : undefined
-          try {
-            await payload.create({
-              collection: 'notifications',
-              data: {
-                user: Number(id),
-                title: content.title,
-                message: content.message,
-                link: content.link,
-                dedupKey,
-              },
-              overrideAccess: true,
-            })
-            sent.inApp++
-          } catch (error) {
-            // Written by the earlier run of the same broadcast — that's the point of the key.
-            if (dedupKey && isUniqueViolation(error)) return
-            payload.logger.error({ err: error, user: id }, 'Failed to write notification')
-          }
-        }),
-      )
-    }
+    if (options?.inApp !== false) sent.inApp = await writeInAppNotifications(payload, ids, content, options?.jobIdPrefix)
 
     if (content.email) {
-      const { subject, body } = content.email
-      await Promise.all(
-        ids.map(async (id) => {
-          const to = emailByUser.get(id)
-          if (!to || !(content.critical || wantsEmail(profileByUser.get(id), content.category))) return
-          const jobId = options?.jobIdPrefix ? `${options.jobIdPrefix}-email-${id}` : undefined
+      const recipients = ids.flatMap((id) => {
+        const to = emailByUser.get(id)
+        if (!to || !(content.critical || wantsEmail(profileByUser.get(id), content.category))) return []
+        return [{ id, to }]
+      })
+      // Each batch is one request to Resend for up to a hundred people (EmailBatchJobData).
+      const batches = planEmailBatches(recipients, content.email, options?.jobIdPrefix)
+      if (content.critical) {
+        // One that must not be missed waits in the outbox while the queue is down (lib/outbox).
+        const { queued, parked } = await enqueueEmailsOrPark(payload, batches)
+        sent.emails += queued + parked
+      } else {
+        // To a whole circle at once: behind the e-mails meant for one person (BULK_PRIORITY).
+        for (const slice of chunked(batches)) {
+          const count = slice.reduce((sum, { data }) => sum + data.recipients.length, 0)
           try {
-            // One that must not be missed waits in the outbox while the queue is down (lib/outbox).
-            if (content.critical) {
-              await enqueueOrPark(payload, { job: { jobType: JOB_NAMES.SEND_EMAIL, payload: { to, subject, body } }, jobId })
-            } else {
-              // To a whole circle at once: behind the e-mails meant for one person (BULK_PRIORITY).
-              await enqueueEmail({ to, subject, body }, { ...(jobId ? { jobId } : {}), priority: BULK_PRIORITY })
-            }
-            sent.emails++
+            await enqueueEmailBatches(
+              slice.map(({ data, jobId }) => ({ data, options: { ...(jobId ? { jobId } : {}), priority: BULK_PRIORITY } })),
+            )
+            sent.emails += count
           } catch (error) {
-            payload.logger.error({ err: error, user: id }, 'Failed to enqueue notification e-mail')
+            payload.logger.error({ err: error, count }, 'Failed to enqueue notification e-mails')
           }
-        }),
-      )
+        }
+      }
     }
   } catch (error) {
     payload.logger.error({ err: error, users: ids }, 'Failed to send notification')
