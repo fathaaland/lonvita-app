@@ -111,7 +111,7 @@ function AdminContent() {
       setMuniOptions([]);
       return;
     }
-    listMunicipalities().then((all) =>
+    listMunicipalities({ fresh: true }).then((all) =>
       setMuniOptions(
         all
           .filter((m) => administeredMunicipalityIds.includes(m.id))

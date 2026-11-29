@@ -269,9 +269,9 @@ function SuperAdminContent() {
     const [munis, points, us, cats, evs, orgs, orgReqs, coOrgReqs, complaints, comp] =
       await Promise.all([
         listMunicipalitiesForSuperAdmin(),
-        listMunicipalities(),
+        listMunicipalities({ fresh: true }),
         listAllUsersForSuperAdmin(),
-        getEventCategories(),
+        getEventCategories({ fresh: true }),
         listAllEventsForSuperAdmin(),
         listOrganizationsForSuperAdmin(),
         getAllOrganizerRequestsForSuperAdmin(),
