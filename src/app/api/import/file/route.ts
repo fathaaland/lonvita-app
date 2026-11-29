@@ -10,6 +10,9 @@ import { importFileKey, uploadImportFile } from '@/lib/import/storage'
 import { logger, serializeError } from '@/lib/logger'
 import { enqueueImportEvents } from '@/lib/queue/queues'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Stores an uploaded program (a PDF, a photo) for the worker. */
+export const maxDuration = 60
+
 /**
  * A program as a file — a PDF of the zpravodaj, a photo of a poster. Stored for the worker (S3, until
  * it's read), which reads it with the AI; whoever sent it is notified once its events wait in their Import.

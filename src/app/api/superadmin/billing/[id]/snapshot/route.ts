@@ -6,6 +6,9 @@ import { writeAuditLog } from '@/collections/shared/auditLog'
 import { takeActiveUserSnapshot } from '@/lib/billing/active-users'
 import { logger, serializeError } from '@/lib/logger'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Billing aggregates over the whole licence year. */
+export const maxDuration = 60
+
 /**
  * The superadmin counts the obec's users now and keeps it as this month's snapshot (over the monthly
  * job's) — Balíčky služeb: "Superadmin každý měsíc uloží snímek počtu".

@@ -11,6 +11,9 @@ import {
   REST_PUT,
 } from '@payloadcms/next/routes'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Payload's REST API, uploads included: a phone uploading a photo that is then resized (Media sizes). */
+export const maxDuration = 60
+
 export const GET = REST_GET(config)
 export const POST = REST_POST(config)
 export const DELETE = REST_DELETE(config)

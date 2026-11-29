@@ -6,6 +6,9 @@ import { billingCsv, billingRowsFor, isMonthKey } from '@/lib/billing/report'
 import { pragueMonthKey } from '@/lib/billing/period'
 import { logger, serializeError } from '@/lib/logger'
 
+/** Longer than the project's default (Vercel → Settings → Functions): Billing aggregates for every obec. */
+export const maxDuration = 60
+
 /**
  * Every obec's licence band, packages and use for a month — the superadmin's billing overview, and
  * with `format=csv` its export (Balíčky služeb: "měsíční CSV po obcích"). Platform admins only.
