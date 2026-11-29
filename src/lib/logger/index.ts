@@ -93,10 +93,31 @@ const UNSTORED_EVENT =
   /^(crud\.|payload\.(?!unhandled_error|request_error)|audit\.entry$|logger\.|import\.ai_call$)/
 
 /**
+ * The lowest level of system log that is written into the database. Every line goes to the console
+ * anyway, and from there to the log drain (Vercel → Axiom/Better Stack; Railway's own log view) —
+ * the table is the copy the superadmin can search inside the app, and every row of it is a write to
+ * the same Postgres the app runs on, often just when that is under strain (an incident logs an error
+ * per request). So by default production keeps warnings and errors there and leaves the info lines
+ * (an e-mail sent, a job done) to the drain. SYSTEM_LOG_DB_LEVEL=info|warn|error|off sets another;
+ * security events are not affected.
+ */
+const resolveDbLevel = (): LogLevel | 'off' => {
+  const configured = process.env.SYSTEM_LOG_DB_LEVEL?.trim().toLowerCase()
+  if (configured === 'off' || configured === 'info' || configured === 'warn' || configured === 'error') {
+    return configured
+  }
+  return process.env.NODE_ENV === 'production' ? 'warn' : 'info'
+}
+
+const dbLevel = resolveDbLevel()
+const dbLevelWeight = dbLevel === 'off' ? Infinity : LEVEL_WEIGHT[dbLevel]
+
+/**
  * What goes into a table, and which one. Sign-ins and everything else under `auth.`/`security.`
  * (or written through logger.audit) is a security event, whatever its level; the rest is a system
  * log — every warning and error, and the info lines that name an `event` (an e-mail sent, an
- * import finished, a job done). Debug lines and anonymous info lines stay on the console.
+ * import finished, a job done), as far as SYSTEM_LOG_DB_LEVEL lets them. Debug lines and anonymous
+ * info lines stay on the console.
  */
 const classify = (
   level: LogLevel,
@@ -105,10 +126,46 @@ const classify = (
 ): StoredLogEntry['kind'] | null => {
   if (event && UNSTORED_EVENT.test(event)) return null
   if (audit || (event && /^(auth|security)\./.test(event))) return 'security'
+  if (LEVEL_WEIGHT[level] < dbLevelWeight) return null
   if (level === 'warn' || level === 'error') return 'system'
   if (level === 'info' && event) return 'system'
   return null
 }
+
+/** Within this long of a stored line, the same line again (level, event, message) is not stored. */
+export const REPEAT_WINDOW_MS = 60_000
+const MAX_TRACKED_REPEATS = 500
+const repeats = new Map<string, { until: number; suppressed: number }>()
+
+/**
+ * An outage repeats itself: Redis down, and every request logs the same error. One row a minute
+ * says as much as a thousand, so the rest are counted instead of written — the next stored copy
+ * carries `repeated` (how many were left out before it). Per process, so each instance keeps its
+ * own row a minute. The console still prints every one. Applies to system logs and to the
+ * security lines about a backend being unavailable; a sign-in or an audit entry is never thinned.
+ */
+const repeatedTooSoon = (entry: StoredLogEntry, audit: boolean): { skip: boolean; repeated: number } => {
+  const thinnable =
+    !audit && (entry.kind === 'system' || (entry.event !== null && /^security\..*_unavailable$/.test(entry.event)))
+  if (!thinnable) return { skip: false, repeated: 0 }
+
+  const key = `${entry.kind}|${entry.level}|${entry.event ?? ''}|${entry.message}`
+  const now = Date.now()
+  const seen = repeats.get(key)
+  if (seen && now < seen.until) {
+    seen.suppressed++
+    return { skip: true, repeated: 0 }
+  }
+  if (repeats.size >= MAX_TRACKED_REPEATS) {
+    for (const [k, v] of repeats) if (now >= v.until) repeats.delete(k)
+    if (repeats.size >= MAX_TRACKED_REPEATS) repeats.clear()
+  }
+  repeats.set(key, { until: now + REPEAT_WINDOW_MS, suppressed: 0 })
+  return { skip: false, repeated: seen?.suppressed ?? 0 }
+}
+
+/** For tests: forget which lines were stored recently. */
+export const resetLogRepeats = (): void => repeats.clear()
 
 const pending = new Set<Promise<unknown>>()
 
@@ -191,7 +248,7 @@ const log = (level: LogLevel, message: string, context?: LogContext, audit = fal
   const kind =
     event === 'audit.entry' && fields.stored === false ? 'system' : classify(level, event, audit)
   if (!kind) return
-  store({
+  const entry: StoredLogEntry = {
     kind,
     level: fields.severity === 'fatal' ? 'fatal' : level,
     message,
@@ -200,7 +257,10 @@ const log = (level: LogLevel, message: string, context?: LogContext, audit = fal
     environment,
     timestamp,
     fields,
-  })
+  }
+  const { skip, repeated } = repeatedTooSoon(entry, audit)
+  if (skip) return
+  store(repeated > 0 ? { ...entry, fields: { ...fields, repeated } } : entry)
 }
 
 export const logger = {

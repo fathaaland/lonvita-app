@@ -11,6 +11,29 @@
 #   3. the migrations — a migration that fails fails the deployment, the previous release stays live.
 set -eu
 
+# A preview with the Neon integration gets its own database branch as DATABASE_URL (pooled) and
+# DATABASE_URL_UNPOOLED (direct) — used when DATABASE_URI is left out of the Preview environment, the
+# same way the deployed app picks it up (src/lib/db/connection-string.ts).
+if [ "${VERCEL_ENV:-}" = "preview" ] && [ -z "${DATABASE_URI:-}" ] && [ -n "${DATABASE_URL:-}" ]; then
+  export DATABASE_URI="$DATABASE_URL"
+  if [ -z "${DATABASE_URI_MIGRATE:-}" ] && [ -n "${DATABASE_URL_UNPOOLED:-}" ]; then
+    export DATABASE_URI_MIGRATE="$DATABASE_URL_UNPOOLED"
+  fi
+  echo "vercel-build: preview uses the database branch from the Neon integration"
+fi
+
+# A preview migrates only its own branch: MIGRATE_ON_BUILD=true with DATABASE_URI (or
+# DATABASE_URI_MIGRATE) still set in the Preview environment would run unreleased migrations against
+# whatever that is — production, unless someone changed it.
+if [ "${VERCEL_ENV:-}" = "preview" ] && [ "${MIGRATE_ON_BUILD:-}" = "true" ]; then
+  migrate_target="${DATABASE_URI_MIGRATE:-${DATABASE_URI:-}}"
+  if [ -z "${DATABASE_URL:-}" ] || { [ "$migrate_target" != "$DATABASE_URL" ] && [ "$migrate_target" != "${DATABASE_URL_UNPOOLED:-}" ]; }; then
+    echo "vercel-build: refusing to migrate a preview — its database is not the branch the Neon integration made." >&2
+    echo "vercel-build: remove DATABASE_URI and DATABASE_URI_MIGRATE from the Preview environment, or unset MIGRATE_ON_BUILD." >&2
+    exit 1
+  fi
+fi
+
 if [ "${VERCEL_ENV:-}" = "production" ] || [ "${MIGRATE_ON_BUILD:-}" = "true" ]; then
   if [ "${VERCEL_ENV:-}" = "production" ]; then
     node scripts/wait-for-ci.mjs
@@ -27,7 +50,7 @@ if [ "${VERCEL_ENV:-}" = "production" ] || [ "${MIGRATE_ON_BUILD:-}" = "true" ];
   # Prints the shape and warns about a missing pooler or TLS; DB_URL_STRICT=1 turns the warnings into a
   # failed build (before any migration ran). A crash of the script itself never blocks the deploy.
   node scripts/db-url-shape.mjs || [ "${DB_URL_STRICT:-}" != "1" ]
-  DATABASE_URI="${DATABASE_URI_MIGRATE:-$DATABASE_URI}" pnpm payload migrate
+  DATABASE_URI="${DATABASE_URI_MIGRATE:-${DATABASE_URI:-}}" pnpm payload migrate
 else
   echo "vercel-build: skipping migrations (VERCEL_ENV=${VERCEL_ENV:-unset}, MIGRATE_ON_BUILD not set)"
   pnpm run build
