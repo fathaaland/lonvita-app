@@ -42,6 +42,14 @@ const SHARED_ENV = [
   'S3_REGION',
   'S3_SECRET_ACCESS_KEY',
   'SENTRY_DSN',
+  // Optional — unset on the main worker, they arrive empty and the code takes its default. Imports run
+  // here: the geocoding provider, the AI model, and what goes to the database from the logs.
+  'IMPORT_AI_MODEL',
+  'LOG_LEVEL',
+  'NOMINATIM_API_KEY',
+  'NOMINATIM_BASE_URL',
+  'NOMINATIM_RATE_PER_SECOND',
+  'SYSTEM_LOG_DB_LEVEL',
 ] as const
 
 export default defineRailway(() => {
@@ -97,6 +105,16 @@ export default defineRailway(() => {
       S3_SECRET_ACCESS_KEY: preserve(),
       SENTRY_DSN: preserve(),
       WORKER_QUEUE_CONCURRENCY: preserve(),
+      // Optional settings the code reads — listed so a value set on Railway survives an apply.
+      EMAIL_BACKLOG_ALERT: preserve(),
+      EMAIL_RATE_PER_SECOND: preserve(),
+      IMPORT_AI_MODEL: preserve(),
+      LOG_LEVEL: preserve(),
+      NOMINATIM_API_KEY: preserve(),
+      NOMINATIM_BASE_URL: preserve(),
+      NOMINATIM_RATE_PER_SECOND: preserve(),
+      SMS_RATE_PER_SECOND: preserve(),
+      SYSTEM_LOG_DB_LEVEL: preserve(),
       WORKER_QUEUES: 'main,email,sms',
     },
   })
