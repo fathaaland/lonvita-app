@@ -6,7 +6,7 @@ import { APP_TIME_ZONE } from '@/lib/date'
 import { logger } from '@/lib/logger'
 import { JOB_NAMES } from '@/lib/queue/contracts'
 import { emailRatePerSecond, smsRatePerSecond } from '@/lib/queue/options'
-import { getQueue } from '@/lib/queue/queues'
+import { getHeavyQueue, getQueue } from '@/lib/queue/queues'
 import { retentionMode } from '@/lib/retention/policy'
 
 import type { QueueJobEnvelope } from '@/lib/queue/contracts'
@@ -42,7 +42,7 @@ await awaitMigrations()
 // scheduler id, so any number of replicas update the one schedule instead of stacking duplicates.
 if (selected.includes('main')) {
   for (const schedule of WORKER_SCHEDULES) {
-    await getQueue().upsertJobScheduler(
+    await (schedule.heavy ? getHeavyQueue() : getQueue()).upsertJobScheduler(
       schedule.jobType,
       { pattern: schedule.pattern, tz: APP_TIME_ZONE },
       {

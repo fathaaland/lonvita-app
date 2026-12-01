@@ -416,6 +416,16 @@ export interface Profile {
    * The number organizers call — separate from `phone`, which event cancellation SMS go to.
    */
   volunteerContactPhone?: string | null;
+  lastTipsSentAt?: string | null;
+  lastTipsEventIds?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   /**
    * Soft-delete marker — preserves history for reporting. Set by admin action, not user-facing delete.
    */
@@ -1718,6 +1728,8 @@ export interface ProfilesSelect<T extends boolean = true> {
   volunteerContactEmail?: T;
   volunteerAllowPhone?: T;
   volunteerContactPhone?: T;
+  lastTipsSentAt?: T;
+  lastTipsEventIds?: T;
   deletedAt?: T;
   updatedAt?: T;
   createdAt?: T;

@@ -11,6 +11,7 @@ import type { DeduplicationOptions, DefaultJobOptions } from 'bullmq'
 import type {
   AttendanceReminderJobData,
   EmailBatchJobData,
+  EmailBatchRecipient,
   EmailJobData,
   EventCancelledJobData,
   EventUpdatedJobData,
@@ -144,14 +145,15 @@ export const emailBatchJobId = (prefix: string, keys: string[]) =>
 /**
  * One broadcast's recipients sliced into batch jobs of EMAIL_BATCH_MAX. With a prefix, each person's
  * key is `<prefix>-email-<recipientId>` (as their single job id was) and each batch gets a stable id.
+ * A recipient's own subject, body or headers (EmailBatchRecipient) ride along with them.
  */
 export const planEmailBatches = (
-  recipients: { id: string; to: string }[],
+  recipients: ({ id: string } & Omit<EmailBatchRecipient, 'key'>)[],
   content: Omit<EmailBatchJobData, 'recipients'>,
   jobIdPrefix?: string,
 ): { data: EmailBatchJobData; jobId?: string }[] =>
   chunked(recipients, EMAIL_BATCH_MAX).map((slice) => {
-    const batch = slice.map(({ id, to }) => ({ to, ...(jobIdPrefix ? { key: `${jobIdPrefix}-email-${id}` } : {}) }))
+    const batch = slice.map(({ id, ...own }) => ({ ...own, ...(jobIdPrefix ? { key: `${jobIdPrefix}-email-${id}` } : {}) }))
     return {
       data: { ...content, recipients: batch },
       ...(jobIdPrefix ? { jobId: emailBatchJobId(jobIdPrefix, batch.map((r) => r.key!)) } : {}),
@@ -225,6 +227,16 @@ export async function enqueueComplianceCheck(options?: EnqueueOptions) {
 
 export async function enqueueRegistrationDigest(data: RegistrationDigestJobData, options?: EnqueueOptions) {
   return enqueueJob({ jobType: JOB_NAMES.REGISTRATION_DIGEST, payload: data }, options)
+}
+
+/** "Novinky a tipy na akce" now, not on Thursday (scripts/event-tips.ts --send). Still one per person
+ * per 14 days and per week (lib/notifications/event-tips). */
+export async function enqueueEventTipsDigest(options?: EnqueueOptions) {
+  return enqueueJob(
+    { jobType: JOB_NAMES.EVENT_TIPS_DIGEST, payload: {} },
+    { jobId: `event-tips-manual-${Date.now()}`, ...options },
+    getHeavyQueue(),
+  )
 }
 
 export async function enqueueImportEvents(data: ImportEventsJobData, options?: EnqueueOptions) {
