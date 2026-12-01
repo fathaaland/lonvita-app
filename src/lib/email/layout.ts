@@ -36,10 +36,30 @@ export type EmailBlock =
   | { quote: string }
   /** The one thing to do. A path into the app; left out when the app's address isn't configured. */
   | { button: [label: string, path: string] }
+  /** Event cards (the tips digest): the date on the left, then title, categories, place. */
+  | { events: EmailEventCard[]; heading?: string }
+
+export type EmailEventCard = {
+  /** "čt" */
+  weekday: string
+  /** "4. 12." */
+  day: string
+  /** "18:00" */
+  time: string
+  title: string
+  /** A path into the app (`/akce/<id>`). */
+  path: string
+  categories: { name: string; color?: string | null }[]
+  place?: string | null
+  /** Shown only when it matters ("Zbývají 2 místa", "Bez omezení počtu míst"). */
+  spots?: string | null
+}
 
 export type EmailFooter =
   /** Can be switched off in the profile. `obec` names whose platform it is, when known. */
   | { kind: 'settings'; obec?: string | null }
+  /** A newsletter they opted into (the marketing consent) — why it comes and how to stop it. */
+  | { kind: 'marketing'; obec?: string | null; unsubscribeUrl: string }
   /** About an event the reader signed up for — sent whatever their settings say. */
   | { kind: 'critical' }
   | { kind: 'password' }
@@ -60,6 +80,34 @@ const boxHtml = (inner: string) =>
 
 const quoteHtml = `<blockquote style="margin:4px 0 20px;padding:12px 18px;border-left:4px solid ${C.orchid};background:${C.ivory};font-family:${FONT};font-size:17px;line-height:1.6;color:${C.text};">`
 
+/** A category's tag; its own colour when it has a valid one, the orchid otherwise. */
+const tagHtml = ({ name, color }: { name: string; color?: string | null }) => {
+  const bg = color && /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : C.orchid
+  return `<span style="display:inline-block;margin:0 4px 4px 0;padding:2px 9px;border-radius:10px;background:${bg};font-family:${FONT};font-size:13px;line-height:1.5;font-weight:700;color:#ffffff;">${escapeEmailHtml(name)}</span>`
+}
+
+const eventCardHtml = (card: EmailEventCard) => {
+  const href = appUrl() ? `${appUrl()}${card.path}` : ''
+  const title = escapeEmailHtml(card.title)
+  const linked = href ? `<a href="${escapeEmailHtml(href)}" style="color:${C.text};text-decoration:none;">${title}</a>` : title
+  const muted = `font-family:${FONT};font-size:15px;line-height:1.5;color:${C.muted};`
+  return (
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;border:1px solid ${C.rule};border-radius:8px;"><tr>` +
+    // The date, where the eye looks first.
+    `<td width="76" valign="top" bgcolor="${C.ivory}" style="width:76px;background:${C.ivory};border-right:4px solid ${C.orchid};padding:12px 6px;text-align:center;font-family:${FONT};color:${C.text};">` +
+    `<div style="font-size:13px;text-transform:uppercase;letter-spacing:0.5px;color:${C.muted};">${escapeEmailHtml(card.weekday)}</div>` +
+    `<div style="font-size:20px;font-weight:700;line-height:1.3;">${escapeEmailHtml(card.day)}</div>` +
+    `<div style="font-size:14px;color:${C.muted};">${escapeEmailHtml(card.time)}</div></td>` +
+    `<td valign="top" style="padding:12px 16px;">` +
+    `<div style="margin:0 0 6px;font-family:${FONT};font-size:18px;line-height:1.35;font-weight:700;color:${C.text};">${linked}</div>` +
+    (card.categories.length > 0 ? `<div style="margin:0 0 2px;">${card.categories.map(tagHtml).join('')}</div>` : '') +
+    (card.place ? `<div style="${muted}">${escapeEmailHtml(card.place)}</div>` : '') +
+    (card.spots ? `<div style="${muted}font-weight:700;color:${C.plum};">${escapeEmailHtml(card.spots)}</div>` : '') +
+    (href ? `<div style="margin-top:6px;font-family:${FONT};font-size:15px;"><a href="${escapeEmailHtml(href)}" style="color:${C.plum};">Detail akce</a></div>` : '') +
+    `</td></tr></table>`
+  )
+}
+
 const multiline = (text: string) => escapeEmailHtml(text).replace(/\n/g, '<br/>')
 
 export function blockHtml(block: EmailBlock): string {
@@ -76,6 +124,13 @@ export function blockHtml(block: EmailBlock): string {
       : ''
   }
   if ('quote' in block) return `${quoteHtml}${multiline(block.quote)}</blockquote>`
+  if ('events' in block) {
+    if (block.events.length === 0) return ''
+    const heading = block.heading
+      ? `<h2 style="margin:24px 0 12px;font-family:${FONT};font-size:19px;line-height:1.4;color:${C.text};">${escapeEmailHtml(block.heading)}</h2>`
+      : ''
+    return `${heading}<div style="margin:0 0 20px;">${block.events.map(eventCardHtml).join('')}</div>`
+  }
   const [label, path] = block.button
   if (/^https?:/.test(path)) return buttonHtml(escapeEmailHtml(path), escapeEmailHtml(label))
   return appUrl() ? buttonHtml(`${appUrl()}${path}`, escapeEmailHtml(label)) : ''
@@ -87,6 +142,14 @@ function footerHtml(footer: EmailFooter): string {
     const profile = appUrl() ? `<a href="${appUrl()}/profil" style="color:${C.plum};">Profilu</a>` : 'Profilu'
     const whose = footer.obec ? `, komunitní platforma obce ${escapeEmailHtml(footer.obec)}` : ''
     lines.push(`Tento e-mail vám posílá Lonvita${whose}. Které e-maily vám chodí, si nastavíte v aplikaci v ${profile}, část Notifikace.`)
+  }
+  if (footer.kind === 'marketing') {
+    const whose = footer.obec ? ` z obce ${escapeEmailHtml(footer.obec)}` : ''
+    const profile = appUrl() ? `<a href="${appUrl()}/profil" style="color:${C.plum};">Profilu</a>` : 'Profilu'
+    lines.push(
+      `Tento e-mail s tipy na akce${whose} dostáváte, protože jste si v Lonvitě zapnuli „Novinky a tipy na akce e-mailem“. Posíláme ho nejvýš jednou za 14 dní. ` +
+        `Nechcete ho? <a href="${escapeEmailHtml(footer.unsubscribeUrl)}" style="color:${C.plum};">Odhlásit jedním kliknutím</a>, nebo si ho vypněte v ${profile}.`,
+    )
   }
   if (footer.kind === 'critical') {
     lines.push('Tento e-mail posíláme vždy, protože se týká akce, na kterou jste přihlášeni. V nastavení ho vypnout nejde.')

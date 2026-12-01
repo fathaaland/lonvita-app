@@ -7,6 +7,7 @@ import { processCleanupNotificationsJob } from '../processors/cleanup-notificati
 import { processDataRetentionJob } from '../processors/data-retention.processor'
 import { processEmailBatchJob, processEmailJob } from '../processors/email.processor'
 import { processEventCancelledJob } from '../processors/event-cancelled.processor'
+import { processEventTipsDigestJob } from '../processors/event-tips-digest.processor'
 import { processEventUpdatedJob } from '../processors/event-updated.processor'
 import { processExportAuditTrailJob } from '../processors/export-audit-trail.processor'
 import { processExportReadyJob } from '../processors/export-ready.processor'
@@ -33,6 +34,7 @@ import type {
   EmailBatchJobResult,
   EmailJobResult,
   EventCancelledJobResult,
+  EventTipsDigestJobResult,
   EventUpdatedJobResult,
   ExportAuditTrailJobResult,
   ExportReadyJobResult,
@@ -81,6 +83,7 @@ type JobResult =
   | OutboxRelayJobResult
   | RestoreRemindersJobResult
   | RegistrationDigestJobResult
+  | EventTipsDigestJobResult
   | void
 
 export const dispatchJobByType = async (
@@ -158,6 +161,9 @@ export const dispatchJobByType = async (
 
     case JOB_NAMES.RESTORE_REMINDERS:
       return processRestoreRemindersJob()
+
+    case JOB_NAMES.EVENT_TIPS_DIGEST:
+      return processEventTipsDigestJob()
 
     default:
       throw new Error(`Unsupported job type: ${(job as QueueJobEnvelope).jobType}`)
