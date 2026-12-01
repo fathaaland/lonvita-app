@@ -253,6 +253,17 @@ describe('"Novinky a tipy na akce" — the e-mail digest of the home obec', () =
     expect(titlesIn(mailTo('plain')!.body!)).toEqual(['zdr3', 'kult', 'sport1', 'sportKult', 'registered', 'zdr2'])
   })
 
+  it('a dry run (scripts/event-tips.ts) lists who would get what, and neither sends nor remembers anything', async () => {
+    await makeDue('cultured')
+    vi.mocked(enqueueEmailBatches).mockClear()
+    const { planned } = await sendEventTipsDigest(payload, NOW, { dryRun: true })
+    expect(vi.mocked(enqueueEmailBatches)).not.toHaveBeenCalled()
+    const mine = planned.find((p) => p.to === users.cultured.email)!
+    expect(mine.events).toEqual(['sportKult', 'kult', 'sport1', 'registered', 'own'].map(title))
+    const profile = await payload.find({ collection: 'profiles', where: { user: { equals: users.cultured.id } }, depth: 0, overrideAccess: true })
+    expect(new Date(profile.docs[0].lastTipsSentAt!).getTime()).toBeLessThan(NOW.getTime() - 13 * DAY)
+  })
+
   it('no events in the obec, no e-mail', async () => {
     expect(mailTo('lonely')).toBeUndefined()
     const empty = pickTips([], { userId: '1', interests: [], lastEventIds: [], registeredEventIds: new Set() })

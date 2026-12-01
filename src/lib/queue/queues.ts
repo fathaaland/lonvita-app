@@ -229,6 +229,16 @@ export async function enqueueRegistrationDigest(data: RegistrationDigestJobData,
   return enqueueJob({ jobType: JOB_NAMES.REGISTRATION_DIGEST, payload: data }, options)
 }
 
+/** "Novinky a tipy na akce" now, not on Thursday (scripts/event-tips.ts --send). Still one per person
+ * per 14 days and per week (lib/notifications/event-tips). */
+export async function enqueueEventTipsDigest(options?: EnqueueOptions) {
+  return enqueueJob(
+    { jobType: JOB_NAMES.EVENT_TIPS_DIGEST, payload: {} },
+    { jobId: `event-tips-manual-${Date.now()}`, ...options },
+    getHeavyQueue(),
+  )
+}
+
 export async function enqueueImportEvents(data: ImportEventsJobData, options?: EnqueueOptions) {
   return enqueueJob({ jobType: JOB_NAMES.IMPORT_EVENTS, payload: data }, options, getHeavyQueue())
 }

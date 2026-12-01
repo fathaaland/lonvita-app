@@ -320,8 +320,20 @@ async function registrationsOf(payload: Payload, userIds: string[], eventIds: st
  * sent-markers), so a rerun of the same week sends nobody a second one; what was sent is written to
  * the profiles only once it is queued.
  */
-export async function sendEventTipsDigest(payload: Payload, now: Date = new Date()): Promise<EventTipsDigestJobResult> {
-  const result: EventTipsDigestJobResult = { candidates: 0, emails: 0, nothingToSend: 0, obecInactive: 0 }
+export type PlannedTip = { to: string; obec: string; subject: string; events: string[] }
+
+export async function sendEventTipsDigest(
+  payload: Payload,
+  now: Date = new Date(),
+  { dryRun = false }: { dryRun?: boolean } = {},
+): Promise<EventTipsDigestJobResult & { planned: PlannedTip[] }> {
+  const result: EventTipsDigestJobResult & { planned: PlannedTip[] } = {
+    candidates: 0,
+    emails: 0,
+    nothingToSend: 0,
+    obecInactive: 0,
+    planned: [],
+  }
   const recipients = await dueRecipients(payload, now)
   result.candidates = recipients.length
   if (recipients.length === 0) return result
@@ -362,7 +374,15 @@ export async function sendEventTipsDigest(payload: Payload, now: Date = new Date
       events.map((e) => e.id),
     )
 
-    const outgoing: { id: string; to: string; subject: string; body: string; headers: Record<string, string>; eventIds: string[] }[] = []
+    const outgoing: {
+      id: string
+      to: string
+      subject: string
+      body: string
+      headers: Record<string, string>
+      eventIds: string[]
+      titles: string[]
+    }[] = []
     for (const reader of readers) {
       const selection = pickTips(events, {
         userId: reader.userId,
@@ -380,9 +400,16 @@ export async function sendEventTipsDigest(payload: Payload, now: Date = new Date
         to: reader.email,
         ...email,
         eventIds: [...selection.main, ...selection.more].map((e) => e.id),
+        titles: [...selection.main, ...selection.more].map((e) => e.title),
       })
     }
     if (outgoing.length === 0) continue
+    // A dry run (scripts/event-tips.ts) only says who would get what: nothing queued, nothing remembered.
+    if (dryRun) {
+      result.emails += outgoing.length
+      result.planned.push(...outgoing.map(({ to, subject, titles }) => ({ to, obec: obec.name, subject, events: titles })))
+      continue
+    }
 
     const batches = planEmailBatches(
       outgoing.map(({ id, to, subject, body, headers }) => ({ id, to, subject, body, headers })),
@@ -409,7 +436,12 @@ export async function sendEventTipsDigest(payload: Payload, now: Date = new Date
     }
   }
 
-  logger.info('Event tips digest sent', { event: 'notifications.event_tips_sent', week: tipsWeekKey(now), ...result })
+  const { planned: _planned, ...counts } = result
+  logger.info(dryRun ? 'Event tips digest dry run' : 'Event tips digest sent', {
+    event: dryRun ? 'notifications.event_tips_dry_run' : 'notifications.event_tips_sent',
+    week: tipsWeekKey(now),
+    ...counts,
+  })
   return result
 }
 
