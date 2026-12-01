@@ -112,7 +112,8 @@
   },
   "pnpm": {
     "overrides": {
-      "dompurify": "3.4.17"
+      "dompurify": "3.4.17",
+      "cross-spawn": "^7.1.2"
     },
     "onlyBuiltDependencies": [
       "sharp",

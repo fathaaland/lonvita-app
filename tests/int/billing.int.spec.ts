@@ -456,7 +456,9 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
   })
 
   it("puts every obec in the month's overview and its CSV — opened by Czech Excel, no formulas", async () => {
-    const rows = await billingRowsFor(payload, '2026-11', new Date('2026-11-15T10:00:00Z'))
+    // The month the snapshot above was taken in — with the real clock, so not a fixed one.
+    const now = new Date()
+    const rows = await billingRowsFor(payload, pragueMonthKey(now), now)
     const row = rows.find((r) => r.municipalityId === obec.id)
     expect(row).toMatchObject({ snapshotUsers: 2, smsPackage: 'M', scrapingPackage: 'L' })
 
