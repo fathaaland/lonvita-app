@@ -197,9 +197,9 @@ describe('Mikroregion: notifications to obec admins', () => {
     expect(await inbox(adminC)).toEqual([])
 
     expect(mailTo(adminA)).toHaveLength(1)
-    expect(mailTo(adminA)[0].subject).toBe(toA.title)
-    expect(mailTo(adminA)[0].body).toContain(`s obcí ${b.name}.`)
-    expect(mailTo(adminA)[0].body).toContain('/admin-obce">Otevřít přehled obce</a>')
+    expect(mailTo(adminA)[0].subject).toBe(`Obec ${a.name} je v mikroregionu ${REGION}`)
+    expect(mailTo(adminA)[0].body).toContain(`Spolu s vámi v něm jsou: ${b.name}.`)
+    expect(mailTo(adminA)[0].body).toMatch(/\/admin-obce"[^>]*>Otevřít správu obce<\/a>/)
     expect(mailTo(adminB)).toHaveLength(1)
     expect(mailTo(adminC)).toHaveLength(0)
   })

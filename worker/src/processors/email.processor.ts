@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { UnrecoverableError } from 'bullmq'
 import { Resend } from 'resend'
 
+import { renderEmail } from '@/lib/email/layout'
 import { logger } from '@/lib/logger'
 import { EMAIL_BATCH_MAX } from '@/lib/queue/contracts'
 import { emailsAlreadySent, markEmailsSent } from '@/lib/queue/email-sent-marker'
@@ -83,7 +84,7 @@ export const processEmailJob = async (
         from: fromAddress,
         to: recipients,
         subject,
-        html: body,
+        html: renderEmail(subject, body),
         ...(replyTo ? { reply_to: replyTo } : {}),
       },
       // Resend keeps the key a day: a retry after a timeout or a worker restart mid-send — the
@@ -192,7 +193,7 @@ export const processEmailBatchJob = async (
         from: fromAddress,
         to: [r.to],
         subject,
-        html: body,
+        html: renderEmail(subject, body),
         ...(replyTo ? { replyTo } : {}),
       })),
       {

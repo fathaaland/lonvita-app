@@ -2,6 +2,7 @@ import { sendNotificationToMany } from '@/collections/shared/notify'
 import { logger } from '@/lib/logger'
 import {
   clearRegistrationDigest,
+  digestDetails,
   digestEmail,
   readRegistrationDigest,
   registrationDigestJobId,
@@ -28,7 +29,7 @@ export const processRegistrationDigestJob = async ({
   if (recipientIds.length === 0) return result
 
   const event = await payload
-    .findByID({ collection: 'events', id: eventId, depth: 0, overrideAccess: true, select: { title: true, status: true, deletedAt: true } })
+    .findByID({ collection: 'events', id: eventId, depth: 0, overrideAccess: true, select: { title: true, status: true, deletedAt: true, dateTime: true, municipality: true, capacity: true } })
     .catch(() => null)
 
   if (event && !event.deletedAt && event.status !== 'cancelled') {
@@ -50,6 +51,7 @@ export const processRegistrationDigestJob = async ({
     const statusOf = new Map(active.docs.map((r) => [String(r.id), r.status]))
     result.registrations = statusOf.size
 
+    const details = await digestDetails(payload, event)
     for (const [recipientId, entries] of byRecipient) {
       const still = entries
         .filter((e) => statusOf.has(String(e.registrationId)))
@@ -60,7 +62,7 @@ export const processRegistrationDigestJob = async ({
       const sent = await sendNotificationToMany(
         payload,
         [recipientId],
-        { category: 'my_events', title: 'Nové přihlášky na akci', message: '', email: digestEmail(event.title, still) },
+        { category: 'my_events', title: 'Nové přihlášky na akci', message: '', email: digestEmail(event.title, still, details) },
         { inApp: false, jobIdPrefix: registrationDigestJobId(eventId, windowStart) },
       )
       result.emails += sent.emails

@@ -1,3 +1,7 @@
+import type { Payload, PayloadRequest } from 'payload'
+import { isUnlimitedCapacity } from '@/lib/capacity'
+import { loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import { logger, serializeError } from '@/lib/logger'
 import { Redis } from 'ioredis'
 
@@ -120,35 +124,94 @@ export async function clearRegistrationDigest(eventId: number | string, windowSt
   await client.del(recipientsKey(eventId, windowStart), ...recipientIds.map((id) => entriesKey(eventId, windowStart, id)))
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
 /** Listed by name up to this many; the rest as a count. */
 const LISTED = 50
 
 const few = (n: number) => n >= 2 && n <= 4
 
-/** The e-mail for one recipient. One registration reads as it always did. */
-export function digestEmail(eventTitle: string, entries: DigestEntry[]): { subject: string; body: string } {
-  if (entries.length === 1) {
-    const [only] = entries
-    return {
-      subject: `Nová přihláška: ${eventTitle}`,
-      body: `<p>${escapeHtml(only.who)} se přihlásil(a) na vaši akci <strong>${escapeHtml(eventTitle)}</strong>.${only.awaiting ? escapeHtml(only.awaiting) : ''}</p>`,
-    }
-  }
+export type DigestDetails = {
+  eventId: number | string
+  /** "5. 12. 2026, 14:00" — empty when unknown. */
+  when: string
+  obec: string
+  /** Places taken, and how many there are — no capacity for an event without a limit. */
+  taken: number
+  capacity: number | null
+}
+
+/** The e-mail for one recipient — one registration by name, more of them as a list. */
+export function digestEmail(
+  eventTitle: string,
+  entries: DigestEntry[],
+  details: DigestDetails,
+): { subject: string; body: string } {
+  const [only] = entries
+  const single = entries.length === 1
   const listed = entries.slice(0, LISTED)
   const rest = entries.length - listed.length
   const awaiting = entries.filter((e) => e.awaiting).length
-  const items = listed
-    .map((e) => `<li>${escapeHtml(e.who)}${e.awaiting ? ' — <em>čeká na vaše schválení</em>' : ''}</li>`)
-    .join('')
+  const when = details.when ? ` (${details.when})` : ''
+  const occupancy =
+    details.capacity === null
+      ? `Přihlášeno celkem: ${details.taken}.`
+      : `Obsazeno: ${details.taken} z ${details.capacity} míst.`
+  const subject = single
+    ? only.awaiting
+      ? `Přihláška čeká na vaše potvrzení: ${eventTitle}`
+      : `Nová přihláška: ${eventTitle}`
+    : `${entries.length} ${few(entries.length) ? 'nové přihlášky' : 'nových přihlášek'}: ${eventTitle}`
+  return composeEmail(subject, {
+    preheader: single
+      ? `${only.who} se přihlásil(a).`
+      : `Na akci ${few(entries.length) ? 'přibyly' : 'přibylo'} ${entries.length} ${few(entries.length) ? 'přihlášky' : 'přihlášek'}.`,
+    footer: { kind: 'settings', obec: details.obec },
+    blocks: single
+      ? [
+          only.awaiting
+            ? `na akci ${eventTitle}${when} se přihlásil(a) účastník a přihláška čeká na vaše rozhodnutí:`
+            : `na akci ${eventTitle}${when} se přihlásil(a):`,
+          only.who,
+          occupancy,
+          only.awaiting && only.awaiting.trim(),
+          only.awaiting && 'Rozhodněte prosím co nejdřív, nejpozději do konce akce.',
+          { button: [only.awaiting ? 'Rozhodnout o přihlášce' : 'Zobrazit přihlášené', `/spravovat/${details.eventId}`] },
+        ]
+      : [
+          `na akci ${eventTitle}${when} se za posledních ${REGISTRATION_DIGEST_WINDOW_MS / 60_000} minut ${few(entries.length) ? `přihlásili ${entries.length} lidé` : `přihlásilo ${entries.length} lidí`}:`,
+          { list: listed.map((e) => (e.awaiting ? `${e.who} — čeká na vaše potvrzení` : e.who)) },
+          rest > 0 && `…a dalších ${rest}.`,
+          awaiting > 0 && `${awaiting} z nich čeká na vaše potvrzení. Rozhodněte prosím co nejdřív, nejpozději do konce akce.`,
+          occupancy,
+          { button: ['Zobrazit přihlášené', `/spravovat/${details.eventId}`] },
+        ],
+  })
+}
+
+/** What the digest says about the event itself, read as it goes out. */
+export async function digestDetails(
+  payload: Payload,
+  event: { id: number | string; title: string; dateTime?: string | null; municipality?: unknown; capacity?: number | null },
+  req?: PayloadRequest,
+): Promise<DigestDetails> {
+  const mail = await loadEmailEvent(payload, event, req)
+  const taken = await payload.count({
+    collection: 'registrations',
+    where: {
+      and: [
+        { event: { equals: event.id } },
+        { status: { equals: 'approved' } },
+        { role: { not_equals: 'volunteer' } },
+        { deletedAt: { exists: false } },
+      ],
+    },
+    overrideAccess: true,
+    req,
+  })
   return {
-    subject: `${entries.length} ${few(entries.length) ? 'nové přihlášky' : 'nových přihlášek'}: ${eventTitle}`,
-    body:
-      `<p>Na vaši akci <strong>${escapeHtml(eventTitle)}</strong> se za posledních ${REGISTRATION_DIGEST_WINDOW_MS / 60_000} minut ${few(entries.length) ? `přihlásili ${entries.length} lidé` : `přihlásilo ${entries.length} lidí`}:</p>` +
-      `<ul>${items}</ul>` +
-      (rest > 0 ? `<p>…a dalších ${rest}.</p>` : '') +
-      (awaiting > 0 ? `<p>${awaiting} z nich čeká na vaše schválení.</p>` : ''),
+    eventId: event.id,
+    when: [mail.date, mail.time].filter(Boolean).join(', '),
+    obec: mail.obec,
+    taken: taken.totalDocs,
+    capacity: event.capacity == null || isUnlimitedCapacity(event.capacity) ? null : event.capacity,
   }
 }

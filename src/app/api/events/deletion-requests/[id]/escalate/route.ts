@@ -1,3 +1,5 @@
+import { eventBox, inBrackets, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import { NextResponse } from 'next/server'
 import { createLocalReq, getPayload } from 'payload'
 
@@ -6,7 +8,6 @@ import { eventOrganizerIds, neighbourObceOf } from '@/collections/Events'
 import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
 import { OPEN_STATUSES } from '@/collections/EventDeletionRequests'
 import {
-  escapeHtml,
   getMunicipalityAdminUserIds,
   getObecDeciders,
   sendNotification,
@@ -110,9 +111,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const name = profile.docs[0]?.fullName || 'Spolupořadatel'
   const who = requesterMunicipality ? `${name} za obec ${requesterMunicipality.name}` : name
   const until = formatPragueDateTime(event.dateTime)
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''
   const municipalityId = relationId(event.municipality)
   const obec = municipalityId ? await getObecDeciders(payload, municipalityId) : { userIds: [], requestsLink: '' }
+  const mail = await loadEmailEvent(payload, event)
   for (const adminId of obec.userIds) {
     sendNotification(payload, {
       userId: adminId,
@@ -120,13 +121,16 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       title: 'Žádost o zrušení spolupořadatelství',
       link: obec.requestsLink,
       message: `${who} chce přestat pořádat akci „${event.title}“, ${refused ? 'ale spolupořadatel nesouhlasí' : 'a na jeho žádost nikdo neodpověděl'}. Rozhodněte do ${until}.`,
-      email: {
-        subject: `Žádost o zrušení spolupořadatelství: ${event.title}`,
-        body:
-          `<p><strong>${escapeHtml(who)}</strong> chce přestat pořádat akci <strong>${escapeHtml(event.title)}</strong>. ${refused ? 'Spolupořadatel nesouhlasil se smazáním akce ani s jeho odchodem.' : 'Na jeho žádost o smazání akce nikdo včas neodpověděl.'}</p>` +
-          `<p>Obec ho z akce může odebrat i bez souhlasu spolupořadatele — akce pak zůstane ostatním. Rozhodnout můžete do ${until}.</p>` +
-          `<p><a href="${appUrl}${obec.requestsLink}">Otevřít žádosti obce</a></p>`,
-      },
+      email: composeEmail(`Rozhodněte o spolupořádání akce ${event.title}`, {
+        preheader: 'Pořadatelé se neshodli. Rozhodnutí je na obci.',
+        footer: { kind: 'settings', obec: mail.obec },
+        blocks: [
+          `${who} chce přestat pořádat akci ${event.title}, kterou pořádá společně s dalšími. ${refused ? 'Ostatní pořadatelé nesouhlasili' : 'Ostatní pořadatelé neodpověděli'}, a tak žadatel požádal o rozhodnutí obec.`,
+          eventBox(mail),
+          `Obec ho z akce může odebrat i bez jejich souhlasu — akce pak zůstane ostatním. Rozhodnout můžete do ${until}, tedy do začátku akce. Potom žádost propadne.`,
+          { button: ['Rozhodnout za obec', obec.requestsLink] },
+        ],
+      }),
     })
   }
   // Whoever refused — or everyone still on the event who left it unanswered.
@@ -147,6 +151,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     message: requesterMunicipality
       ? `${who} požádal(a) obec, kde se akce koná, aby obec ${requesterMunicipality.name} z akce „${event.title}“ odebrala i bez vašeho souhlasu.`
       : `${who} požádal(a) obec, aby ho z akce „${event.title}“ odebrala i bez vašeho souhlasu.`,
+    email: composeEmail(`Žádost o akci ${event.title} posoudí obec`, {
+      preheader: 'Rozhodnutí je teď na obci.',
+      footer: { kind: 'settings', obec: mail.obec },
+      blocks: [
+        `${who} požádal(a) obec${mail.obec ? ` ${mail.obec}` : ''}, aby rozhodla o akci ${event.title}${inBrackets(mail.date)}. Rozhodnutí obce uvidíte v aplikaci.`,
+        { button: ['Zobrazit akci', `/akce/${event.id}`] },
+      ],
+    }),
   })
   writeAuditLog(payload, {
     source: request,

@@ -99,20 +99,23 @@ describe('Registration digest — one e-mail per window to the team, not one per
     await payload.delete({ collection: 'events', id: eventId, overrideAccess: true }).catch(() => {})
   })
 
-  it('reads one registration as before, several as a list with what waits for approval', () => {
-    expect(digestEmail('Výlet', [{ registrationId: 1, who: 'Jana', awaiting: ' Přihláška čeká na vaše schválení.' }])).toEqual({
-      subject: 'Nová přihláška: Výlet',
-      body: '<p>Jana se přihlásil(a) na vaši akci <strong>Výlet</strong>. Přihláška čeká na vaše schválení.</p>',
-    })
+  it('reads one registration by name, several as a list with what waits for approval', () => {
+    const details = { eventId: 1, when: '5. 12. 2026, 14:00', obec: 'Testov', taken: 3, capacity: 20 }
+    const one = digestEmail('Výlet', [{ registrationId: 1, who: 'Jana', awaiting: ' Přihláška čeká na vaše schválení.' }], details)
+    expect(one.subject).toBe('Přihláška čeká na vaše potvrzení: Výlet')
+    expect(one.body).toContain('Jana')
+    expect(one.body).toContain('Obsazeno: 3 z 20 míst.')
+    expect(one.body).toContain('komunitní platforma obce Testov')
+    expect(digestEmail('Výlet', [{ registrationId: 1, who: 'Jana' }], { ...details, capacity: null }).body).toContain('Přihlášeno celkem: 3.')
     const many = digestEmail('Výlet <b>', [
       { registrationId: 1, who: 'Jana', awaiting: 'x' },
       { registrationId: 2, who: 'Petr' },
       { registrationId: 3, who: 'Eva' },
-    ])
+    ], details)
     expect(many.subject).toBe('3 nové přihlášky: Výlet <b>')
     expect(many.body).toContain('přihlásili 3 lidé')
     expect(many.body).toContain('Výlet &lt;b&gt;')
-    expect(many.body).toContain('1 z nich čeká na vaše schválení.')
+    expect(many.body).toContain('1 z nich čeká na vaše potvrzení.')
   })
 
   it('sign-ups notify in-app at once, and the window sends the organizer one e-mail without those who left', async () => {

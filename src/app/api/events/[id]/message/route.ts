@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 
+import { inBrackets, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import config from '@payload-config'
 import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
 import { eventOrganizerIds } from '@/collections/Events'
-import { escapeHtml, getEventTeamUserIds, sendNotificationToMany } from '@/collections/shared/notify'
+import { getEventTeamUserIds, sendNotificationToMany } from '@/collections/shared/notify'
 import { hasEventEnded } from '@/lib/eventEnded'
 import { EVENT_MESSAGE_MAX_LENGTH } from '@/lib/eventMessage'
 import { logger } from '@/lib/logger'
@@ -76,6 +78,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const recipients = [...new Set(registrations.docs.map((r) => relationKey(r.user)))].filter((uid) => !team.has(uid))
 
   const title = `Zpráva od pořadatele: ${event.title}`
+  const mail = await loadEmailEvent(payload, event)
   const announcementId = `event-message-${event.id}-${Date.now()}`
   await sendNotificationToMany(
     payload,
@@ -85,10 +88,16 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       title,
       message,
       link: `/akce/${event.id}`,
-      email: {
-        subject: title,
-        body: `<p>Pořadatel akce <strong>${escapeHtml(event.title)}</strong> vzkazuje:</p><blockquote>${escapeHtml(message).replace(/\n/g, '<br/>')}</blockquote>`,
-      },
+      email: composeEmail(title, {
+        preheader: message.slice(0, 90),
+        footer: { kind: 'critical' },
+        blocks: [
+          `pořadatel akce ${event.title}${inBrackets(mail.date, mail.time)} posílá zprávu všem přihlášeným:`,
+          { quote: message },
+          'Na tento e-mail prosím neodpovídejte, pořadateli by se odpověď nedoručila. Kontakt na něj najdete v detailu akce.',
+          { button: ['Zobrazit akci', `/akce/${event.id}`] },
+        ],
+      }),
       critical: true,
     },
     { jobIdPrefix: announcementId },

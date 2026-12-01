@@ -1,6 +1,7 @@
 import { sql } from '@payloadcms/db-postgres'
 import type { Payload, PayloadRequest } from 'payload'
 
+import { APP_TIME_ZONE } from '@/lib/date'
 import type { Municipality } from '@/payload-types'
 
 import { getBillingCatalog, isPackageKey, type BillingCatalog } from './catalog'
@@ -11,6 +12,8 @@ import { servicesHeld } from './status'
  * SMS go out without diacritics (decided 2. 11. 2026): a part then holds 160 characters instead of
  * 70, so the same message costs a half to a third. Czech letters lose their marks, typographic
  * quotes and dashes become plain ones, and anything else the GSM alphabet can't carry becomes "?".
+ * Characters of GSM's extension table ([ ] { } \ | ^ ~ €) take two places of the 160 each, and "`"
+ * isn't in GSM at all — they're swapped too, so a part really holds what smsPartsOf counts.
  */
 export function toSmsText(text: string): string {
   return text
@@ -20,6 +23,12 @@ export function toSmsText(text: string): string {
     .replace(/[‚‘’′]/g, "'")
     .replace(/[–—]/g, '-')
     .replace(/…/g, '...')
+    .replace(/€/g, 'EUR')
+    .replace(/[[{]/g, '(')
+    .replace(/[\]}]/g, ')')
+    .replace(/[\\|]/g, '/')
+    .replace(/~/g, '-')
+    .replace(/[`^]/g, "'")
     .replace(/ /g, ' ')
     .replace(/[^\x20-\x7e\n]/g, '?')
 }
@@ -46,16 +55,33 @@ export const announcementOfSms = (requestId: string): string => requestId.replac
 const LINKS =
   /(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:cz|sk|com|net|org|eu|info|io|me|app|link|ly|to|gl|co|online|site|xyz|biz|de|at|pl|ru|ua|shop|club|top)\b(?:\/\S*)?/gi
 
-const PREFIX = 'Lonvita: akce "'
-const SUFFIX = '" byla zrusena.'
+const PREFIX = 'Lonvita: zrusena akce '
 
-/** "Lonvita: akce „…“ byla zrušena." — without diacritics or links, the title cut so the whole SMS is
+/** "5.12. 14:00" in the obec's time — tells apart the runs of a repeating event. */
+function smsDateOf(iso: string | null | undefined): string {
+  const date = iso ? new Date(iso) : null
+  if (!date || Number.isNaN(date.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('cs-CZ', {
+    timeZone: APP_TIME_ZONE,
+    day: 'numeric',
+    month: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).formatToParts(date)
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${get('day')}.${get('month')}. ${get('hour')}:${get('minute')}`
+}
+
+/** "Lonvita: zrusena akce Bingo 5.12. 14:00" — as short as it gets while still saying who writes,
+ * what happened and to which event; without diacritics or links, the title cut so the whole SMS is
  * always one part, whatever the pořadatel named the event. */
-export function cancellationSmsText(title: string): string {
+export function cancellationSmsText(title: string, startsAt?: string | null): string {
   const clean = toSmsText(title).replace(LINKS, ' ').replace(/["\n]/g, ' ').replace(/\s+/g, ' ').trim() || 'bez nazvu'
-  const room = 160 - PREFIX.length - SUFFIX.length
+  const date = smsDateOf(startsAt)
+  const suffix = date ? ` ${date}` : ''
+  const room = 160 - PREFIX.length - suffix.length
   const cut = clean.length > room ? `${clean.slice(0, room - 3).trimEnd()}...` : clean
-  return `${PREFIX}${cut}${SUFFIX}`
+  return `${PREFIX}${cut}${suffix}`
 }
 
 type SmsFields = Pick<

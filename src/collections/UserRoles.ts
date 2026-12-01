@@ -1,3 +1,4 @@
+import { composeEmail } from '@/lib/email/layout'
 import type {
   Access,
   CollectionAfterChangeHook,
@@ -15,7 +16,7 @@ import {
   isPlatformOrMunicipalityAdmin,
 } from './access/shared'
 import { writeAuditLog } from './shared/auditLog'
-import { escapeHtml, sendNotification } from './shared/notify'
+import { sendNotification } from './shared/notify'
 import { ensureOrganization, findOrganizationId, municipalityOrganizationIds } from './Organizations'
 import { notYetEnded, obecRole, releasePlacesOfTeam } from './Events'
 import { notDeleted } from './shared/softDelete'
@@ -23,6 +24,8 @@ import { findRunningEvents } from './shared/runningEvents'
 import type { OrganizationType } from '@/lib/organizations'
 import { relationId, requiredRelationNumber } from '@/lib/relations'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
+
+const waitingCount = (n: number) => `${n} ${n === 1 ? 'žádost' : n >= 2 && n <= 4 ? 'žádosti' : 'žádostí'}`
 
 /**
  * A newly appointed obec admin hears what's already waiting on the obec — an organizer who asked
@@ -68,13 +71,26 @@ const notifyNewAdminOfWaitingRequests: CollectionAfterChangeHook = async ({ doc,
     title: 'Na vyřízení čekají žádosti',
     link: '/admin-obce?tab=requests',
     message: `${obec} má na vyřízení — ${parts.join(', ')}. Najdete je v Přehledu obce v sekci Žádosti.`,
-    email: {
-      subject: 'Na vyřízení čekají žádosti',
-      body:
-        `<p>Jste nově adminem obce. ${escapeHtml(obec)} má na vyřízení:</p>` +
-        `<ul>${parts.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul>` +
-        '<p>Najdete je v Přehledu obce v sekci Žádosti.</p>',
-    },
+    email: composeEmail(`Jste adminem obce ${municipality?.name ?? ''} v Lonvitě`, {
+      preheader: `Na vyřízení: ${waitingCount(total)}.`,
+      footer: { kind: 'settings', obec: municipality?.name },
+      blocks: [
+        `jste nově adminem obce ${municipality?.name ?? ''}. Za obec teď v Lonvitě:`,
+        {
+          list: [
+            'schvalujete organizátory, kteří můžou zakládat akce,',
+            'zakládáte akce za obec,',
+            'rozhodujete spory a stížnosti na recenze,',
+            'zvete obyvatele mezi dobrovolníky,',
+            'vidíte přehled zapojení obyvatel (Datavita) a exportujete komunitní zprávu.',
+          ],
+        },
+        `Na vyřízení teď čeká ${waitingCount(total)}:`,
+        { list: parts },
+        'Správu obce najdete v aplikaci v sekci Admin obce. S čímkoli vám pomůžeme na info@lonvita.cz.',
+        { button: ['Otevřít správu obce', '/admin-obce?tab=requests'] },
+      ],
+    }),
   })
   return doc
 }
@@ -504,10 +520,15 @@ export const UserRoles: CollectionConfig = {
           title: doc.role === 'organizer' ? 'Role organizátora odebrána' : 'Role admina obce odebrána',
           link: '/profil',
           message: `V ${obec} vám byla odebrána ${what}. ${after}`,
-          email: {
-            subject: doc.role === 'organizer' ? 'Role organizátora odebrána' : 'Role admina obce odebrána',
-            body: `<p>V ${escapeHtml(obec)} vám byla odebrána ${what}.</p><p>${escapeHtml(after)}</p>`,
-          },
+          email: composeEmail(`Změna vaší role v obci ${municipality?.name ?? ''}`, {
+            preheader: `V obci ${municipality?.name ?? ''} už nemáte roli ${doc.role === 'organizer' ? 'organizátor' : 'admin obce'}.`,
+            footer: { kind: 'settings', obec: municipality?.name },
+            blocks: [
+              `v obci ${municipality?.name ?? ''} už nemáte roli ${doc.role === 'organizer' ? 'organizátor' : 'admin obce'}. Změnu provedl ${req.user.role === 'admin' ? 'správce Lonvity' : 'admin obce'}.`,
+              'Váš účet zůstává a na akce se můžete dál hlásit. Proběhlé akce zůstávají v historii obce.',
+              'Pokud jde podle vás o omyl, obraťte se na obecní úřad nebo na info@lonvita.cz.',
+            ],
+          }),
         })
       },
       ({ doc, req }) => {

@@ -1,9 +1,11 @@
-import { escapeHtml, sendCancellationSms, sendNotificationToMany, type SmsOutcome } from '@/collections/shared/notify'
+import { sendCancellationSms, sendNotificationToMany, type SmsOutcome } from '@/collections/shared/notify'
 import { reportSmsShortfall } from '@/lib/billing/sms-shortfall'
 import { cancelEventReminders } from '@/collections/shared/reminders'
 import { smsSentForCapacity } from '@/lib/capacity'
 import { recordAuditLog } from '@/collections/shared/auditLog'
 import { CANCELLATION_ANNOUNCED_ACTION } from '@/collections/shared/eventNotifications'
+import { emailDate, emailTime } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import { logger, serializeError } from '@/lib/logger'
 import { relationNumber } from '@/lib/relations'
 
@@ -47,7 +49,19 @@ export const processEventCancelledJob = async (
   // First, and the only step that can fail the job — so a retry never re-announces.
   await cancelEventReminders(data.eventId, data.registrationIds)
 
+  const startsAt = data.startsAt ?? event?.dateTime
   const announcementId = `event-cancelled-${data.eventId}-${context.jobId ?? Date.now()}`
+  const when = startsAt ? `, která se měla konat ${emailDate(startsAt)} v ${emailTime(startsAt)},` : ''
+  const cancelledEmail = (second: string) =>
+    composeEmail(`Akce ${data.title} je zrušená`, {
+      preheader: startsAt ? `Akce ${emailDate(startsAt)} v ${emailTime(startsAt)} se nekoná.` : 'Akce se nekoná.',
+      footer: { kind: 'critical' },
+      blocks: [
+        `akce ${data.title}${when} je zrušená. ${second}`,
+        'Další akce ve vaší obci najdete v aplikaci.',
+        { button: ['Prohlédnout akce v obci', '/'] },
+      ],
+    })
   const sent = await sendNotificationToMany(
     payload,
     data.userIds,
@@ -55,10 +69,7 @@ export const processEventCancelledJob = async (
       category: 'event_changes',
       title: 'Akce byla zrušena',
       message: `Akce „${data.title}“, na kterou jste byli přihlášeni, byla zrušena.`,
-      email: {
-        subject: `Akce zrušena: ${data.title}`,
-        body: `<p>Akce <strong>${escapeHtml(data.title)}</strong>, na kterou jste byli přihlášeni, byla zrušena.</p>`,
-      },
+      email: cancelledEmail('Vaše přihláška tím zaniká a nemusíte nic dalšího dělat.'),
       critical: true,
     },
     { jobIdPrefix: announcementId },
@@ -74,6 +85,7 @@ export const processEventCancelledJob = async (
       : await sendCancellationSms(payload, municipalityId, data.userIds, data.title, announcementId, {
           // Whose event it was — the obec sees in its overview who used its SMS package.
           organizationId: data.organizationId ?? relationNumber(event?.organization),
+          startsAt,
         })
   if (municipalityId !== null) {
     await reportSmsShortfall(payload, {
@@ -96,10 +108,7 @@ export const processEventCancelledJob = async (
         category: 'event_changes',
         title: 'Akce byla zrušena',
         message: `Akce „${data.title}“, na kterou jste měli pomáhat jako dobrovolník (pozvánka nebo vaše nabídka ještě čekala), byla zrušena.`,
-        email: {
-          subject: `Akce zrušena: ${data.title}`,
-          body: `<p>Akce <strong>${escapeHtml(data.title)}</strong>, na kterou jste měli pomáhat jako dobrovolník, byla zrušena. Pozvánka ani nabídka pomoci už neplatí.</p>`,
-        },
+        email: cancelledEmail('Pozvánka k pomoci na této akci tím propadá. Děkujeme za ochotu.'),
         critical: true,
       },
       { jobIdPrefix: `${announcementId}-volunteers` },

@@ -294,9 +294,13 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
   it('the text is one part without links, however the pořadatel named the event', () => {
     const text = cancellationSmsText(`Ples https://phish.example/x a www.zly.cz nebo zly.cz/login ${'dlouhy nazev '.repeat(30)}`)
     expect(text.length).toBeLessThanOrEqual(160)
-    expect(text).toMatch(/^Lonvita: akce ".*" byla zrusena\.$/)
+    expect(text).toMatch(/^Lonvita: zrusena akce .+$/)
     expect(text).not.toMatch(/https?:|www\.|zly\.cz|phish/)
-    expect(cancellationSmsText('Žluťoučký kůň')).toBe('Lonvita: akce "Zlutoucky kun" byla zrusena.')
+    expect(cancellationSmsText('Žluťoučký kůň')).toBe('Lonvita: zrusena akce Zlutoucky kun')
+    expect(cancellationSmsText('Bingo [klub] €5', '2026-12-05T13:00:00.000Z')).toBe('Lonvita: zrusena akce Bingo (klub) EUR5 5.12. 14:00')
+    const long = cancellationSmsText('dlouhy nazev '.repeat(30), '2026-12-05T13:00:00.000Z')
+    expect(long.length).toBeLessThanOrEqual(160)
+    expect(long).toMatch(/\.\.\. 5\.12\. 14:00$/)
   })
 
   it('a cancellation started within the quota goes out past it — but only up to the overage cap (50 %), then the next is blocked', async () => {
