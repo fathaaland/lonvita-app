@@ -1,3 +1,5 @@
+import { inBrackets, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 
 import {
@@ -5,7 +7,7 @@ import {
   cancellationJobId,
   notifyEventCancelled,
 } from '@/collections/shared/eventNotifications'
-import { escapeHtml, sendNotification } from '@/collections/shared/notify'
+import { sendNotification } from '@/collections/shared/notify'
 import { logger, serializeError } from '@/lib/logger'
 import { relationId } from '@/lib/relations'
 
@@ -131,18 +133,22 @@ async function tellRequestersOfLapse(
       ? ' Pokud ji pořádat nechcete, můžete požádat obec, aby vás z ní odebrala.'
       : ''
     try {
+      const mail = await loadEmailEvent(payload, event)
       await sendNotification(payload, {
         userId: requesterId,
         category: 'my_events',
         title: 'Na žádost o smazání nikdo neodpověděl',
         link: `/akce/${eventId}`,
         message: `Na vaši žádost o smazání akce „${request.eventTitle}“ nikdo včas neodpověděl — akce zůstává.${next}`,
-        email: {
-          subject: `Žádost o smazání akce vypršela: ${request.eventTitle}`,
-          body:
-            `<p>Na vaši žádost o smazání akce <strong>${escapeHtml(request.eventTitle)}</strong> nikdo včas neodpověděl — akce zůstává.</p>` +
-            (next ? `<p>${escapeHtml(next.trim())}</p>` : ''),
-        },
+        email: composeEmail(`Na žádost o smazání akce ${request.eventTitle} nikdo neodpověděl`, {
+          preheader: canEscalate ? 'Můžete požádat obec, aby rozhodla.' : 'Akce zůstává.',
+          footer: { kind: 'settings', obec: mail.obec },
+          blocks: [
+            `na vaši žádost o smazání akce ${request.eventTitle}${inBrackets(mail.date)} nikdo včas neodpověděl. Akce proto zůstává.`,
+            canEscalate && 'Pokud ji pořádat nechcete, můžete požádat obec, aby o tom rozhodla. Stihnout to musíte před začátkem akce.',
+            { button: [canEscalate ? 'Požádat obec o rozhodnutí' : 'Zobrazit akci', `/akce/${eventId}`] },
+          ],
+        }),
       })
     } catch (error) {
       logger.error('Lapsed deletion request notice failed', {

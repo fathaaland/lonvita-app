@@ -11,9 +11,11 @@ import { APIError } from 'payload'
 
 import { isRegistrationOpen, REGISTRATION_CUTOFF_HOURS } from '@/lib/registrationCutoff'
 
+import { composeEmail } from '@/lib/email/layout'
+import { eventBox, inBrackets, loadEmailEvent } from '@/lib/email/event'
 import { getAdministeredMunicipalityIds } from './access/shared'
 import { eventCreatorUserIds, eventHasPoolAccess, isEventCreator } from './Events'
-import { escapeHtml, getEventTeamUserIds, sendNotification, sendNotificationToMany } from './shared/notify'
+import { getEventTeamUserIds, sendNotification, sendNotificationToMany } from './shared/notify'
 import { scheduleParticipantReminder } from './shared/reminders'
 import { notDeleted } from './shared/softDelete'
 import { relationId } from '@/lib/relations'
@@ -378,7 +380,6 @@ const notifyOnInvitationChange: CollectionAfterChangeHook = async ({ doc, previo
   const eventId = relationId(doc.event)!
   const volunteerId = relationId(doc.volunteer)!
   const inviterId = relationId(doc.invitedBy)!
-  const title = escapeHtml(doc.eventTitle)
   const application = doc.kind === 'application'
 
   const nameOf = async (userId: string, fallback: string) =>
@@ -401,43 +402,62 @@ const notifyOnInvitationChange: CollectionAfterChangeHook = async ({ doc, previo
     return event ? eventCreatorUserIds(req, event) : [inviterId]
   }
 
+  const invitedEvent = async () => {
+    const found = await payload
+      .findByID({ collection: 'events', id: eventId, depth: 0, overrideAccess: true, req })
+      .catch(() => null)
+    return loadEmailEvent(payload, found ?? { title: doc.eventTitle }, req)
+  }
+
   if (operation === 'create') {
     if (application) {
       // The creator decides — the rest of the team hears once they have.
       const volunteer = await nameOf(volunteerId, 'Dobrovolník')
       const rating = await ratingSummary(req, volunteerId)
       const note = doc.message ? ` Vzkaz: „${doc.message}“` : ''
+      const mail = await invitedEvent()
       sendNotificationToMany(payload, await creatorIds(), {
         category: 'volunteering',
         title: 'Dobrovolník nabízí pomoc',
         link: `/spravovat/${eventId}`,
         message: `${volunteer} (${rating}) se nabízí jako dobrovolník na akci „${doc.eventTitle}“.${note}`,
-        email: {
-          subject: `Dobrovolník nabízí pomoc: ${doc.eventTitle}`,
-          body:
-            `<p>${escapeHtml(volunteer)} (${escapeHtml(rating)}) se nabízí jako dobrovolník na akci <strong>${title}</strong>.</p>` +
-            (doc.message ? `<p>„${escapeHtml(doc.message)}“</p>` : '') +
-            `<p>Nabídku přijmete nebo odmítnete ve správě akce.</p>`,
-        },
+        email: composeEmail(`Nabídka pomoci na akci ${doc.eventTitle}`, {
+          preheader: `${volunteer} by rád(a) pomohl(a).`,
+          footer: { kind: 'settings', obec: mail.obec },
+          blocks: [
+            `dobrovolník ${volunteer} nabízí pomoc na vaší akci ${doc.eventTitle}${inBrackets(mail.date)}.`,
+            { facts: [['Hodnocení od pořadatelů', rating]] },
+            doc.message ? { quote: doc.message } : null,
+            'Dobrovolník nezabírá místo účastníkům. Když nabídku přijmete, uvidí ho celý tým akce a den předem mu přijde připomínka.',
+            'Rozhodněte prosím do začátku akce, potom nabídka propadne.',
+            { button: ['Rozhodnout o nabídce', `/spravovat/${eventId}`] },
+          ],
+        }),
       })
       return doc
     }
 
     const inviter = await nameOf(inviterId, 'Pořadatel')
     const note = doc.message ? ` Vzkaz: „${doc.message}“` : ''
+    const mail = await invitedEvent()
     sendNotification(payload, {
       userId: volunteerId,
       category: 'volunteering',
       title: 'Pozvánka k dobrovolnické pomoci',
       link: `/akce/${eventId}`,
       message: `${inviter} vás zve, abyste pomohli na akci „${doc.eventTitle}“.${note}`,
-      email: {
-        subject: `Pozvánka k dobrovolnické pomoci: ${doc.eventTitle}`,
-        body:
-          `<p>${escapeHtml(inviter)} vás zve, abyste pomohli na akci <strong>${title}</strong>.</p>` +
-          (doc.message ? `<p>„${escapeHtml(doc.message)}“</p>` : '') +
-          `<p>Pozvánku přijmete nebo odmítnete na stránce akce nebo v profilu, v sekci Pool dobrovolníků.</p>`,
-      },
+      email: composeEmail(`Pozvánka k pomoci na akci ${doc.eventTitle}`, {
+        preheader: `${inviter} by uvítal(a) vaši pomoc.`,
+        footer: { kind: 'settings', obec: mail.obec },
+        blocks: [
+          `${inviter} vás zve, abyste jako dobrovolník pomohli na akci ${doc.eventTitle}.`,
+          eventBox(mail),
+          doc.message ? { quote: doc.message } : null,
+          'Když pozvánku přijmete, budete na akci zapsáni jako dobrovolník a den předem vám přijde připomínka. Pozvánku můžete i odmítnout, nic se nestane.',
+          'Odpovědět můžete do začátku akce.',
+          { button: ['Odpovědět na pozvánku', `/akce/${eventId}`] },
+        ],
+      }),
     })
     return doc
   }
@@ -462,6 +482,7 @@ const notifyOnInvitationChange: CollectionAfterChangeHook = async ({ doc, previo
       })
       return doc
     }
+    const mail = await invitedEvent()
     sendNotification(payload, {
       userId: volunteerId,
       category: 'volunteering',
@@ -470,12 +491,24 @@ const notifyOnInvitationChange: CollectionAfterChangeHook = async ({ doc, previo
       message: accepted
         ? `Na akci „${doc.eventTitle}“ s vámi počítají jako s dobrovolníkem.`
         : `Na akci „${doc.eventTitle}“ pořadatel tentokrát dobrovolníka nepotřebuje.`,
-      email: {
-        subject: accepted ? `Pomáháte na akci: ${doc.eventTitle}` : `Nabídka pomoci: ${doc.eventTitle}`,
-        body: accepted
-          ? `<p>Pořadatel přijal vaši nabídku — na akci <strong>${title}</strong> s vámi počítají jako s dobrovolníkem.</p>`
-          : `<p>Na akci <strong>${title}</strong> pořadatel tentokrát dobrovolníka nepotřebuje. Děkujeme za nabídku.</p>`,
-      },
+      email: accepted
+        ? composeEmail(`Vaše pomoc na akci ${doc.eventTitle} je potvrzená`, {
+            preheader: 'Pořadatel přijal vaši nabídku. Děkujeme.',
+            footer: { kind: 'settings', obec: mail.obec },
+            blocks: [
+              'pořadatel přijal vaši nabídku pomoci. Děkujeme.',
+              eventBox(mail),
+              'Den před akcí vám přijde připomínka. Kontakt na pořadatele najdete v detailu akce, můžete se domluvit, s čím přesně pomůžete.',
+              { button: ['Zobrazit akci', `/akce/${eventId}`] },
+            ],
+          })
+        : composeEmail(`Nabídka pomoci na akci ${doc.eventTitle}`, {
+            preheader: 'Pořadatel tentokrát pomoc nepotřebuje.',
+            footer: { kind: 'settings', obec: mail.obec },
+            blocks: [
+              `pořadatel akce ${doc.eventTitle} tentokrát pomoc nepotřebuje. Děkujeme za ochotu. Další akce, kde se pomoc hodí, najdete v aplikaci podle označení Dobrovolnictví.`,
+            ],
+          }),
     })
     if (accepted && event) {
       const team = await getEventTeamUserIds(payload, event, { exclude: [volunteerId, req.user?.id], req })

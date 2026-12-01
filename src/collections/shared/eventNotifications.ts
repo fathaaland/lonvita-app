@@ -129,6 +129,7 @@ export async function notifyEventCancelled(
   event: {
     id: number | string
     title: string
+    dateTime?: string | null
     capacity: number
     organizer: number | { id: number }
     /** Who runs it — the obec's organization or an organizer's; its SMS are counted against it. */
@@ -150,6 +151,7 @@ export async function notifyEventCancelled(
       payload: {
         eventId: event.id,
         title: event.title,
+        startsAt: event.dateTime ?? undefined,
         capacity: event.capacity,
         municipalityId: requiredRelationNumber(event.municipality),
         organizerId,

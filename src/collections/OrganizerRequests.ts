@@ -1,3 +1,4 @@
+import { composeEmail } from '@/lib/email/layout'
 import type { Access, CollectionAfterChangeHook, CollectionConfig, FieldAccess, PayloadRequest, Where } from 'payload'
 import { APIError } from 'payload'
 
@@ -22,6 +23,13 @@ const canCreateOwnRequest: Access = ({ req: { user }, data }) => {
 }
 
 const platformAdminField: FieldAccess = ({ req: { user } }) => user?.role === 'admin'
+
+const obecNameOf = async (req: PayloadRequest, municipalityId: number | string): Promise<string> => {
+  const municipality = await req.payload
+    .findByID({ collection: 'municipalities', id: municipalityId, depth: 0, overrideAccess: true, req })
+    .catch(() => null)
+  return municipality?.name ?? ''
+}
 
 const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousDoc, operation, req }) => {
   const userId = typeof doc.user === 'object' ? doc.user.id : doc.user
@@ -61,6 +69,9 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
       return
     }
     const alsoPool = doc.volunteerAccessRequested ? ' a o přístup k dobrovolníkům' : ''
+    const obecName = await obecNameOf(req, municipalityId)
+    const requesterAccount = await req.payload.findByID({ collection: 'users', id: userId, depth: 0, overrideAccess: true, req }).catch(() => null)
+    const withoutAdmin = requestsLink.startsWith('/superadmin')
     for (const adminId of adminIds) {
       sendNotification(req.payload, {
         userId: adminId,
@@ -68,13 +79,17 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         title: 'Nová žádost o roli organizátora',
         link: requestsLink,
         message: `${who} žádá o roli organizátora za „${doc.organizationName}“${alsoPool}: „${reason}“ — vyřiďte to v sekci Žádosti.`,
-        email: {
-          subject: 'Nová žádost o roli organizátora',
-          body:
-            `<p><strong>${escapeHtml(who)}</strong> ve vaší obci požádal(a) o roli organizátora za <strong>${escapeHtml(doc.organizationName ?? '')}</strong>${alsoPool}.</p>` +
-            `<p><strong>Zdůvodnění:</strong><br/>${escapeHtml(reason).replace(/\n/g, '<br/>')}</p>` +
-            '<p>Schválit nebo zamítnout ji můžete v sekci Žádosti.</p>',
-        },
+        email: composeEmail(`Nová žádost o roli organizátora: ${who}`, {
+          preheader: `Posuďte prosím žádost v obci ${obecName}.`,
+          footer: { kind: 'settings', obec: obecName },
+          blocks: [
+            withoutAdmin && `Obec ${obecName} zatím nemá admina, žádost proto posuzuje správce Lonvity.`,
+            `${who} žádá o roli organizátora v obci ${obecName}${alsoPool}.`,
+            { facts: [['Za koho', doc.organizationName], ['E-mail', requesterAccount?.email], ['Zdůvodnění', reason]] },
+            'Po schválení bude moct za tuto organizaci zakládat akce v obci. Roli můžete později zase odebrat.',
+            { button: ['Posoudit žádost', requestsLink] },
+          ],
+        }),
       })
     }
     return
@@ -115,7 +130,7 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         message: 'Obec vám schválila přístup k poolu dobrovolníků — teď můžete dobrovolníky zvát a hledat je na svých akcích.',
         email: {
           subject: 'Přístup k dobrovolníkům schválen',
-          body: '<p>Obec vám schválila přístup k poolu dobrovolníků — teď můžete dobrovolníky zvát a hledat je na svých akcích.</p>',
+          body: '<p>Obec vám schválila přístup k poolu dobrovolníků — teď můžete dobrovolníky zvát a hledat je na svých akcích.</p><p>Oslovujte je prosím jen tehdy, když pomoc na akci opravdu potřebujete.</p>',
         },
       })
     } else if (doc.status === 'rejected') {
@@ -127,7 +142,7 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         message: 'Obec vaši žádost o přístup k poolu dobrovolníků zamítla.',
         email: {
           subject: 'Žádost o přístup k dobrovolníkům zamítnuta',
-          body: '<p>Obec vaši žádost o přístup k poolu dobrovolníků bohužel zamítla.</p>',
+          body: '<p>Obec vaši žádost o přístup k poolu dobrovolníků bohužel zamítla.</p><p>Vaše role organizátora se tím nemění. Pokud chcete vědět důvod, obraťte se na obec.</p>',
         },
       })
     }
@@ -221,6 +236,7 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         : doc.volunteerAccessRequested
           ? ' Přístup k poolu dobrovolníků vám obec zatím neschválila — požádat o něj můžete později znovu.'
           : ''
+      const obecName = municipality?.name ?? ''
       sendNotification(req.payload, {
         userId,
         category: 'my_requests',
@@ -229,10 +245,16 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         message: doc.organizationName
           ? `Vaše žádost o roli organizátora byla schválena — za „${doc.organizationName}“ ${what}.${pool}`
           : `Vaše žádost o roli organizátora byla schválena — ${what}.${pool}`,
-        email: {
-          subject: 'Role organizátora schválena',
-          body: `<p>Vaše žádost o roli organizátora byla schválena — ${escapeHtml(what)}.</p>${pool ? `<p>${escapeHtml(pool.trim())}</p>` : ''}`,
-        },
+        email: composeEmail(canCreate ? `Můžete pořádat akce v obci ${obecName}` : `Jste organizátorem v obci ${obecName}`, {
+          preheader: 'Obec schválila vaši žádost o roli organizátora.',
+          footer: { kind: 'settings', obec: obecName },
+          blocks: [
+            `obec ${obecName} schválila vaši žádost. ${doc.organizationName ? `Za ${doc.organizationName} ` : ''}${what}.`,
+            pool.trim(),
+            canCreate && 'Novou akci založíte tlačítkem Vytvořit. Pomůže, když bude mít fotku, jasný popis a kapacitu. Obyvatelé ji pak uvidí v přehledu akcí obce.',
+            { button: canCreate ? ['Vytvořit první akci', '/vytvorit'] : ['Otevřít organizaci', '/organizace'] },
+          ],
+        }),
       })
       writeAuditLog(req.payload, {
         source: req,
@@ -244,16 +266,22 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         metadata: { requestedBy: userId, volunteerAccessRequested: Boolean(doc.volunteerAccessRequested), volunteerAccessGranted: poolGranted },
       })
     } else if (doc.status === 'rejected') {
+      const obecName = await obecNameOf(req, municipalityId)
       sendNotification(req.payload, {
         userId,
         category: 'my_requests',
         title: 'Žádost o roli organizátora zamítnuta',
         link: '/profil',
         message: 'Vaše žádost o roli organizátora byla zamítnuta.',
-        email: {
-          subject: 'Žádost o roli organizátora zamítnuta',
-          body: '<p>Vaše žádost o roli organizátora byla bohužel zamítnuta.</p>',
-        },
+        email: composeEmail(`Vaše žádost o roli organizátora v obci ${obecName}`, {
+          preheader: 'Obec žádost tentokrát neschválila.',
+          footer: { kind: 'settings', obec: obecName },
+          blocks: [
+            `obec ${obecName} vaši žádost o roli organizátora tentokrát neschválila.`,
+            'Pokud chcete vědět víc, obraťte se přímo na obecní úřad. Na akce se můžete dál hlásit jako účastník.',
+            { button: ['Prohlédnout akce v obci', '/'] },
+          ],
+        }),
       })
       writeAuditLog(req.payload, {
         source: req,

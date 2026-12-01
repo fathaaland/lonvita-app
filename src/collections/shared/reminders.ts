@@ -1,6 +1,8 @@
 import type { Payload } from 'payload'
 
 import { isUnlimitedCapacity } from '@/lib/capacity'
+import { eventBox, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 
 import {
   BULK_PRIORITY,
@@ -12,8 +14,6 @@ import {
 } from '@/lib/queue/queues'
 import { requiredRelationNumber } from '@/lib/relations'
 
-import { escapeHtml } from './notify'
-
 type RelId = number | { id: number }
 
 type EventForReminders = {
@@ -22,6 +22,8 @@ type EventForReminders = {
   dateTime: string
   endDateTime?: string | null
   locationText?: string | null
+  municipality?: unknown
+  organization?: unknown
   organizer: RelId
   capacity: number
 }
@@ -83,11 +85,28 @@ export async function scheduleParticipantReminder(
   const profile = profiles.docs[0]
   if (!user?.email || !(profile?.notifyEmail ?? true) || (profile?.emailMuted ?? []).includes('my_registrations')) return 0
 
+  const mail = await loadEmailEvent(payload, event)
+  const registration = await payload
+    .findByID({ collection: 'registrations', id: registrationId, depth: 0, overrideAccess: true })
+    .catch(() => null)
+  const reminder = composeEmail(`Zítra: ${event.title}`, {
+    preheader: [mail.time, mail.place].filter(Boolean).join(', '),
+    footer: { kind: 'settings', obec: mail.obec },
+    blocks: [
+      registration?.role === 'volunteer'
+        ? `připomínáme, že zítra pomáháte jako dobrovolník na akci ${event.title}. Děkujeme.`
+        : `připomínáme, že zítra jste přihlášeni na akci ${event.title}.`,
+      eventBox(mail),
+      'Kontakt na pořadatele najdete v detailu akce.',
+      'Pokud nemůžete přijít, odhlaste se prosím v aplikaci ještě před začátkem akce. Uvolníte místo a nepočítá se vám to jako absence.',
+      { button: ['Zobrazit akci', `/akce/${event.id}`] },
+    ],
+  })
+
   await enqueueEmail(
     {
       to: user.email,
-      subject: `Připomínka: ${event.title} zítra`,
-      body: `<p>Připomínáme, že zítra vás čeká akce <strong>${escapeHtml(event.title)}</strong> — ${escapeHtml(event.locationText ?? '')}.</p>`,
+      ...reminder,
     },
     // A full event's reminders all fall due together — behind anyone's own confirmation (BULK_PRIORITY).
     { jobId: participantJobId(registrationId), delay, priority: BULK_PRIORITY },

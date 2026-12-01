@@ -1,3 +1,4 @@
+import { composeEmail, type EmailBlock } from '@/lib/email/layout'
 import type {
   CollectionAfterChangeHook,
   CollectionAfterDeleteHook,
@@ -8,7 +9,7 @@ import type {
 import { APIError } from 'payload'
 
 import { auditDeletion } from './shared/auditLog'
-import { escapeHtml, getObecDeciders, sendNotificationToMany } from './shared/notify'
+import { getObecDeciders, sendNotificationToMany } from './shared/notify'
 import { relationId } from '@/lib/relations'
 
 const platformAdmin = ({ req: { user } }: { req: { user?: { role?: string | null } | null } }) =>
@@ -89,9 +90,13 @@ async function notifyMembership(
   const names = (ids: string[]) => joinNames(ids.map((id) => nameOf.get(id) ?? '').filter(Boolean))
   const region = `mikroregionu ${regionName}`
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''
   // An obec without an admin is looked after by the platform admins — they hear it instead.
-  const send = async (municipalityId: string, title: string, message: string) => {
+  const send = async (
+    municipalityId: string,
+    title: string,
+    message: string,
+    template: { subject: string; preheader: string; blocks: (EmailBlock | false)[] },
+  ) => {
     const { userIds, requestsLink } = await getObecDeciders(payload, municipalityId)
     const forPlatform = requestsLink.startsWith('/superadmin')
     const link = forPlatform ? '/superadmin' : '/admin-obce'
@@ -101,10 +106,15 @@ async function notifyMembership(
       title,
       message: text,
       link,
-      email: {
-        subject: title,
-        body: `<p>${escapeHtml(text)}</p><p><a href="${appUrl}${link}">${forPlatform ? 'Otevřít správu Lonvity' : 'Otevřít přehled obce'}</a></p>`,
-      },
+      email: composeEmail(template.subject, {
+        preheader: template.preheader,
+        footer: { kind: 'settings', obec: nameOf.get(municipalityId) },
+        blocks: [
+          forPlatform && `Obec ${nameOf.get(municipalityId) ?? ''} zatím nemá admina.`,
+          ...template.blocks,
+          { button: [forPlatform ? 'Otevřít správu Lonvity' : 'Otevřít správu obce', link] },
+        ],
+      }),
     })
   }
 
@@ -128,19 +138,55 @@ async function notifyMembership(
         ? 'Zatím v něm není jiná obec.'
         : `Akce, dobrovolníky a spolupořádání teď sdílíte s ${others.length === 1 ? 'obcí' : 'obcemi'} ${names(others)}.`
     if (joined.includes(id)) {
-      await send(id, `${own} je v ${region}`, `Správce Lonvity zařadil obec ${own} do ${region}. ${sharing}`)
+      await send(id, `${own} je v ${region}`, `Správce Lonvity zařadil obec ${own} do ${region}. ${sharing}`, {
+        subject: `Obec ${own} je v mikroregionu ${regionName}`,
+        preheader: others.length > 0 ? `Spolu s vámi: ${names(others)}` : 'Zatím v něm není jiná obec.',
+        blocks: [
+          `obec ${own} je teď v Lonvitě součástí mikroregionu ${regionName}. ${others.length > 0 ? `Spolu s vámi v něm jsou: ${names(others)}.` : 'Zatím v něm není jiná obec.'}`,
+          others.length > 0 &&
+            'Se sousedními obcemi teď můžete akce pořádat společně: zvát je a jejich organizace ke spolupořádání a hledat dobrovolníky v celém mikroregionu.',
+        ],
+      })
     } else if (left.includes(id)) {
       await send(
         id,
         `${own} už není v ${region}`,
         `Správce Lonvity vyřadil obec ${own} z ${region}. Akce, dobrovolníci i spolupořádání zůstávají zase jen v obci.${runningFor(id)}`,
+        after.length === 0
+          ? {
+              subject: `Mikroregion ${regionName} byl zrušen`,
+              preheader: `Obec ${own} teď funguje samostatně.`,
+              blocks: [
+                `mikroregion ${regionName} byl v Lonvitě zrušen. Obec ${own} teď funguje jako samostatná obec.`,
+                runningFor(id) !== '' && 'Společné akce, které už běží, doběhnou.',
+              ],
+            }
+          : {
+              subject: `Obec ${own} už není v mikroregionu ${regionName}`,
+              preheader: 'Rozjeté společné akce doběhnou.',
+              blocks: [
+                `obec ${own} už není součástí mikroregionu ${regionName}.`,
+                runningFor(id).trim(),
+                'Nové pozvánky ke spolupořádání s obcemi z mikroregionu už posílat nejde.',
+              ],
+            },
       )
     } else {
       const changes = [
         joined.length > 0 ? `přibyla ${joined.length === 1 ? 'obec' : 'obce'} ${names(joined)}` : null,
         left.length > 0 ? `odešla ${left.length === 1 ? 'obec' : 'obce'} ${names(left)}` : null,
       ].filter(Boolean)
-      await send(id, `Změna v ${region}`, `Do ${region} ${changes.join(' a ')}. ${sharing}${runningFor(id)}`)
+      const moved = joined.length > 0 ? `Přibyla obec ${names(joined)}.` : `Odešla obec ${names(left)}.`
+      await send(id, `Změna v ${region}`, `Do ${region} ${changes.join(' a ')}. ${sharing}${runningFor(id)}`, {
+        subject: `Změna v mikroregionu ${regionName}`,
+        preheader: moved,
+        blocks: [
+          joined.length > 0 && `do mikroregionu ${regionName} ${joined.length === 1 ? 'přibyla obec' : 'přibyly obce'} ${names(joined)}.`,
+          left.length > 0 && `z mikroregionu ${regionName} ${left.length === 1 ? 'odešla obec' : 'odešly obce'} ${names(left)}.`,
+          runningFor(id).trim(),
+          others.length > 0 ? `V mikroregionu teď s vámi jsou: ${names(others)}.` : 'Zatím v něm s vámi není jiná obec.',
+        ],
+      })
     }
   }
 }

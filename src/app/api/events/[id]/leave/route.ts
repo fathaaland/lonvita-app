@@ -1,3 +1,5 @@
+import { loadEmailEvent } from '@/lib/email/event'
+import { coOrganizerLeftEmail } from '@/lib/email/co-organizing'
 import { NextResponse } from 'next/server'
 import {
   APIError,
@@ -97,7 +99,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   })
   const who = profile.docs[0]?.fullName || 'Spolupořadatel'
   const link = `/akce/${event.id}`
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''
+  const mail = await loadEmailEvent(payload, event)
   await sendNotificationToMany(
     payload,
     await getEventTeamUserIds(payload, updated, { exclude: [uid] }),
@@ -106,12 +108,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       title: 'Spolupořadatel akci opustil',
       link,
       message: `${who} ukončil(a) spolupořádání akce „${event.title}“. Akce pokračuje bez něj/ní.`,
-      email: {
-        subject: `Spolupořadatel akci opustil: ${event.title}`,
-        body:
-          `<p>${escapeHtml(who)} ukončil(a) spolupořádání akce <strong>${escapeHtml(event.title)}</strong>. Akce pokračuje bez něj/ní.</p>` +
-          `<p><a href="${appUrl}${link}">Zobrazit akci</a></p>`,
-      },
+      email: coOrganizerLeftEmail(who, mail, event.id),
     },
   )
   writeAuditLog(payload, {

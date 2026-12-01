@@ -1,3 +1,5 @@
+import { emailDateTime, eventBox, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import type {
   Access,
   CollectionAfterChangeHook,
@@ -12,7 +14,7 @@ import { APIError } from 'payload'
 
 import { getAdministeredMunicipalityIds, isPlatformOrMunicipalityAdmin } from './access/shared'
 import { administeredIdsFor, mayEditEvent } from './Events'
-import { escapeHtml, getEventTeamUserIds, getObecDeciders, sendNotification, sendNotificationToMany } from './shared/notify'
+import { getEventTeamUserIds, getObecDeciders, sendNotification, sendNotificationToMany } from './shared/notify'
 import { writeAuditLog } from './shared/auditLog'
 import { hasEventEnded } from '@/lib/eventEnded'
 import { inSameRegion } from '@/lib/microregions'
@@ -211,7 +213,6 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
   const requesterId = relationId(doc.requestedBy)!
   const eventId = relationId(doc.event)
   const ownerId = relationId(doc.organizationOwner)
-  const title = escapeHtml(doc.eventTitle)
 
   // An owner inviting their own organization has consented by inviting (prepareRequest) — still
   // news to everyone else on the event.
@@ -229,7 +230,11 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
     const obec = ownerId ? null : await getObecDeciders(req.payload, relationId(doc.municipality)!)
     const recipients = ownerId ? [ownerId] : obec!.userIds
     const invited = ownerId ? `vaši organizaci ${doc.organizationName}` : 'obec'
-    const where = ownerId ? 'v sekci Organizace' : 'v sekci Žádosti'
+    const event = await req.payload
+      .findByID({ collection: 'events', id: eventId!, depth: 0, overrideAccess: true, req })
+      .catch(() => null)
+    const mail = await loadEmailEvent(req.payload, event ?? { title: doc.eventTitle }, req)
+    const until = doc.expiresAt ? emailDateTime(doc.expiresAt) : ''
     for (const userId of recipients) {
       sendNotification(req.payload, {
         userId,
@@ -237,10 +242,19 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         title: 'Pozvánka ke spolupořádání akce',
         link: ownerId ? '/organizace' : obec!.requestsLink,
         message: `${who} zve ${invited} ke spolupořádání akce „${doc.eventTitle}“.`,
-        email: {
-          subject: `Pozvánka ke spolupořádání akce: ${doc.eventTitle}`,
-          body: `<p>${escapeHtml(who)} zve ${escapeHtml(invited)} ke spolupořádání akce <strong>${title}</strong> — přijměte nebo odmítněte ji ${where}.</p>`,
-        },
+        email: composeEmail(`Pozvánka ke spolupořádání: ${doc.eventTitle}`, {
+          preheader: until ? `Odpovězte prosím do ${until}.` : 'Čeká na vaši odpověď.',
+          footer: { kind: 'settings', obec: mail.obec },
+          blocks: [
+            ownerId
+              ? `${who} vás zve, aby ${doc.organizationName} spolupořádala akci ${doc.eventTitle}.`
+              : `${who} zve vaši obec ke spolupořádání akce ${doc.eventTitle}. Za obec může odpovědět kterýkoli její admin.`,
+            eventBox(mail),
+            'Jako spolupořadatel budete u akce uvedeni, uvidíte přihlášené, můžete akci upravovat a budou vám chodit oznámení o přihláškách a změnách. Bez vašeho souhlasu se spolupořadatelem nestanete.',
+            until && `Pozvánka platí do ${until}, potom propadne.`,
+            { button: ['Odpovědět na pozvánku', ownerId ? '/organizace' : obec!.requestsLink] },
+          ],
+        }),
       })
     }
     return doc

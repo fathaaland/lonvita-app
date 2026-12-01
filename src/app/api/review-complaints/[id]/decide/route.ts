@@ -1,8 +1,10 @@
+import { loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import { NextResponse } from 'next/server'
 import { commitTransaction, createLocalReq, getPayload, initTransaction, killTransaction } from 'payload'
 
 import config from '@payload-config'
-import { escapeHtml, sendNotification } from '@/collections/shared/notify'
+import { sendNotification } from '@/collections/shared/notify'
 import { writeAuditLog } from '@/collections/shared/auditLog'
 import { canAccessMunicipality } from '@/lib/exports/access'
 import { complaintsDecidedByPlatform } from '@/lib/review-complaints'
@@ -110,6 +112,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     ? { decided: 'Správce Lonvity', upheld: 'vyhověl', removed: 'odstranil', judged: 'posoudil', kept: 'ponechal', of: 'správce' }
     : { decided: 'Obec', upheld: 'vyhověla', removed: 'odstranila', judged: 'posoudila', kept: 'ponechala', of: 'obce' }
   const reasoning = note ? ` Zdůvodnění ${who.of}: ${note}` : ''
+  const mail = await loadEmailEvent(payload, event ?? { title })
+  const decider = byPlatform ? 'Správce Lonvity' : `Admin obce${mail.obec ? ` ${mail.obec}` : ''}`
   sendNotification(payload, {
     userId: complainantId,
     category: 'my_requests',
@@ -118,12 +122,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     message: body.uphold
       ? `${who.decided} vaší stížnosti ${who.upheld} a ${what} „${title}“ ${who.removed}. Hodnocení se přepočítalo.${reasoning}`
       : `${who.decided} ${who.judged} vaši stížnost na ${what} „${title}“ a recenzi ${who.kept}.${reasoning}`,
-    email: {
-      subject: body.uphold ? 'Recenze odstraněna' : 'Stížnost na recenzi zamítnuta',
-      body: body.uphold
-        ? `<p>${who.decided} vaší stížnosti ${who.upheld} a ${what} <strong>${escapeHtml(title)}</strong> ${who.removed}. Hodnocení se přepočítalo.</p>${note ? `<p>Zdůvodnění ${who.of}: ${escapeHtml(note)}</p>` : ''}`
-        : `<p>${who.decided} ${who.judged} vaši stížnost na ${what} <strong>${escapeHtml(title)}</strong> a recenzi ${who.kept}.</p>${note ? `<p>Zdůvodnění ${who.of}: ${escapeHtml(note)}</p>` : ''}`,
-    },
+    email: composeEmail(`Rozhodnutí o nahlášené recenzi: ${title}`, {
+      preheader: body.uphold ? 'Recenze byla odstraněna.' : 'Recenze zůstává.',
+      footer: { kind: 'settings', obec: mail.obec },
+      blocks: [
+        body.uphold
+          ? `${decider} posoudil vaši stížnost na hodnocení u akce ${title} a recenzi odstranil.`
+          : `${decider} posoudil vaši stížnost na hodnocení u akce ${title} a recenzi ponechal. Znovu ji nahlásit nejde.`,
+        note ? { facts: [['Zdůvodnění', note]] } : null,
+        body.uphold && 'Děkujeme, že nám pomáháte udržet hodnocení férová.',
+        event ? { button: ['Zobrazit akci', `/akce/${event.id}`] } : null,
+      ],
+    }),
   })
 
   return NextResponse.json({ status })

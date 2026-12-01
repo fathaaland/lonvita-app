@@ -1,4 +1,5 @@
-import { escapeHtml } from '@/collections/shared/notify'
+import { inBrackets, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import { isUnlimitedCapacity } from '@/lib/capacity'
 import { logger } from '@/lib/logger'
 
@@ -64,16 +65,28 @@ export const processAttendanceReminderJob = async (
     .catch(() => null)
   if (!organizer?.email) return skip('organizer_without_email')
 
-  const title = escapeHtml(event.title)
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL
+  const mail = await loadEmailEvent(payload, event)
+  const reminder = composeEmail(`Vyplňte docházku: ${event.title}`, {
+    preheader: 'Zabere to minutu. Bez docházky účastníci nemůžou akci ohodnotit.',
+    footer: { kind: 'settings', obec: mail.obec },
+    blocks: [
+      `akce ${event.title}${inBrackets(mail.date)} skončila. Zapište prosím, kdo přišel (zbývá ${unmarked.totalDocs} z ${approved.totalDocs}). Docházka je důležitá ze tří důvodů:`,
+      {
+        list: [
+          'Akci můžou ohodnotit jen ti, které označíte jako přítomné.',
+          'Kdo opakovaně nedorazí bez omluvy, tomu se přihlášky začnou potvrzovat ručně.',
+          'Obec z docházky vidí, jak se lidé do akcí zapojují.',
+        ],
+      },
+      'Pokud jste měli na akci dobrovolníky, můžete je po zápisu docházky ohodnotit.',
+      { button: ['Vyplnit docházku', `/spravovat/${event.id}`] },
+    ],
+  })
+
   const { messageId } = await processEmailJob(
     {
       to: organizer.email,
-      subject: `Nezapomeňte vyplnit docházku: ${event.title}`,
-      body:
-        `<p>Akce <strong>${title}</strong> proběhla — nezapomeňte prosím ve správě akce vyplnit docházku přihlášených ` +
-        `(zbývá ${unmarked.totalDocs} z ${approved.totalDocs}).</p>` +
-        (appUrl ? `<p><a href="${appUrl}/spravovat/${event.id}">Vyplnit docházku</a></p>` : ''),
+      ...reminder,
     },
     context,
   )

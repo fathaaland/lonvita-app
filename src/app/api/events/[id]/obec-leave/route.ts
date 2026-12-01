@@ -1,3 +1,5 @@
+import { loadEmailEvent } from '@/lib/email/event'
+import { coOrganizerLeftEmail } from '@/lib/email/co-organizing'
 import { NextResponse } from 'next/server'
 import { createLocalReq, getPayload } from 'payload'
 
@@ -6,7 +8,6 @@ import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
 import { actingNeighbourObec, eventOrganizerIds, obecRole } from '@/collections/Events'
 import { municipalityOrganizationIds } from '@/collections/Organizations'
 import {
-  escapeHtml,
   getEventTeamUserIds,
   getMunicipalityAdminUserIds,
   sendNotificationToMany,
@@ -90,9 +91,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     .catch(() => null)
   const obec = municipality ? `Obec ${municipality.name}` : 'Obec'
   const link = `/akce/${event.id}`
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''
-  const title = escapeHtml(event.title)
   const obecAdminIds = (await getMunicipalityAdminUserIds(payload, municipalityId)).map(String)
+  const mail = await loadEmailEvent(payload, event)
 
   await Promise.all([
     sendNotificationToMany(
@@ -103,12 +103,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         title: 'Obec akci už nespolupořádá',
         link,
         message: `${obec} ukončila spolupořádání akce „${event.title}“. Akci pořádáte dál bez obce.`,
-        email: {
-          subject: `Obec akci už nespolupořádá: ${event.title}`,
-          body:
-            `<p>${escapeHtml(obec)} ukončila spolupořádání akce <strong>${title}</strong>. Akci pořádáte dál bez obce.</p>` +
-            `<p><a href="${appUrl}${link}">Zobrazit akci</a></p>`,
-        },
+        email: coOrganizerLeftEmail(obec, mail, event.id),
       },
     ),
     sendNotificationToMany(
@@ -150,8 +145,8 @@ async function leaveAsNeighbour(
     .catch(() => null)
   const obec = municipality ? `Obec ${municipality.name}` : 'Obec'
   const link = `/akce/${event.id}`
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''
   const obecAdminIds = (await getMunicipalityAdminUserIds(payload, neighbourId)).map(String)
+  const mail = await loadEmailEvent(payload, event)
 
   await Promise.all([
     sendNotificationToMany(payload, await getEventTeamUserIds(payload, updated, { exclude: [user!.id, ...obecAdminIds] }), {
@@ -159,12 +154,7 @@ async function leaveAsNeighbour(
       title: 'Obec akci už nespolupořádá',
       link,
       message: `${obec} ukončila spolupořádání akce „${event.title}“. Akci pořádáte dál bez ní.`,
-      email: {
-        subject: `Obec akci už nespolupořádá: ${event.title}`,
-        body:
-          `<p>${escapeHtml(obec)} ukončila spolupořádání akce <strong>${escapeHtml(event.title)}</strong>. Akci pořádáte dál bez ní.</p>` +
-          `<p><a href="${appUrl}${link}">Zobrazit akci</a></p>`,
-      },
+      email: coOrganizerLeftEmail(obec, mail, event.id),
     }),
     sendNotificationToMany(payload, obecAdminIds.filter((uid) => uid !== String(user!.id)), {
       category: 'my_events',

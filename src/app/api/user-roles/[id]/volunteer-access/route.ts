@@ -91,8 +91,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         email: {
           subject: grant ? 'Přístup k dobrovolníkům povolen' : 'Přístup k dobrovolníkům odebrán',
           body: grant
-            ? '<p>Obec vám povolila přístup k poolu dobrovolníků — teď můžete dobrovolníky zvát a hledat je na svých akcích.</p>'
-            : '<p>Obec vám odebrala přístup k poolu dobrovolníků.</p><p>Pozvánky, které už jste poslali, platí dál; nové posílat nemůžete.</p>',
+            ? '<p>Obec vám povolila přístup k poolu dobrovolníků — teď můžete dobrovolníky zvát a hledat je na svých akcích.</p><p>Oslovujte je prosím jen tehdy, když pomoc na akci opravdu potřebujete.</p>'
+            : '<p>Obec vám odebrala přístup k poolu dobrovolníků.</p><p>Pozvánky, které už jste poslali, platí dál; nové posílat nemůžete.</p><p>Pokud chcete vědět proč, obraťte se na obec.</p>',
         },
       })
       writeAuditLog(payload, {

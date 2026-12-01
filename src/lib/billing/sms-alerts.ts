@@ -1,3 +1,5 @@
+import { emailDate } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import type { Payload } from 'payload'
 
 import { getMunicipalityAdminUserIds, sendNotificationToMany, escapeHtml } from '@/collections/shared/notify'
@@ -14,6 +16,29 @@ export const alertLevelsFor = (capPercent: number): number[] => {
 }
 
 const smsCount = (n: number) => `${n.toLocaleString('cs-CZ')} SMS`
+
+/** The template for 80 % and 100 % of the yearly quota. SMS go out on a cancellation only. */
+function smsUsageEmail(level: 80 | 100, usage: SmsUsage) {
+  const used = usage.usedParts.toLocaleString('cs-CZ')
+  const quota = usage.quota.toLocaleString('cs-CZ')
+  const periodEnd = emailDate(new Date(usage.period.end.getTime() - 1).toISOString())
+  const overage = usage.hardLimit > usage.quota
+  return composeEmail(
+    level === 80 ? 'SMS v Lonvitě: vyčerpáno 80 % ročního objemu' : 'SMS v Lonvitě: roční objem je vyčerpaný',
+    {
+      preheader: `Odesláno ${used} z ${quota} SMS.`,
+      blocks: [
+        `vaše obec vyčerpala ${level} % ročního objemu SMS v Lonvitě. Odesláno je ${used} z ${quota} SMS, období končí ${periodEnd}.`,
+        level === 80
+          ? 'SMS dostávají obyvatelé, kteří si je zvolili v profilu, při zrušení akce. Pokud objem nebude stačit, ozvěte se nám na info@lonvita.cz a domluvíme navýšení.'
+          : overage
+            ? `SMS o zrušení akcí ještě odcházejí, nejvýš ${(usage.hardLimit - usage.quota).toLocaleString('cs-CZ')} SMS nad objem. Zprávy nad objem vyúčtujeme na konci období podle smlouvy.`
+            : 'Upozornění proto obyvatelům teď posíláme jen e-mailem a v aplikaci. Pokud chcete SMS obnovit, ozvěte se nám na info@lonvita.cz.',
+        { button: ['Zobrazit čerpání', '/admin-obce?tab=settings'] },
+      ],
+    },
+  )
+}
 
 /** What the admins read at `level` — always in SMS, not only in percent. */
 export function smsAlertMessage(level: number, usage: SmsUsage): { title: string; message: string } {
@@ -92,7 +117,10 @@ export async function checkSmsUsageAlerts(
       title,
       message,
       link: '/admin-obce?tab=settings',
-      email: { subject: `Lonvita: ${title}`, body: `<p>${escapeHtml(message)}</p>` },
+      email:
+        level === 80 || level === 100
+          ? smsUsageEmail(level, usage)
+          : { subject: `Lonvita: ${title}`, body: `<p>${escapeHtml(message)}</p>` },
     })
   } catch (error) {
     payload.logger.error({ err: error, municipalityId }, 'SMS usage alert check failed')

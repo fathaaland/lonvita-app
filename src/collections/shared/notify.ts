@@ -4,6 +4,7 @@ import type { Payload, PayloadRequest } from 'payload'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
 import { isMutableCategory, type NotificationCategory } from '@/lib/notifications/categories'
 import { toE164 } from '@/lib/phone'
+import { withAppButton } from '@/lib/email/layout'
 import { enqueueEmailsOrPark, enqueueOrPark } from '@/lib/outbox'
 import { JOB_NAMES } from '@/lib/queue/contracts'
 import { BULK_PRIORITY, chunked, enqueueEmailBatches, planEmailBatches } from '@/lib/queue/queues'
@@ -301,7 +302,8 @@ export async function sendNotificationToMany(
         return [{ id, to }]
       })
       // Each batch is one request to Resend for up to a hundred people (EmailBatchJobData).
-      const batches = planEmailBatches(recipients, content.email, options?.jobIdPrefix)
+      const email = { ...content.email, body: withAppButton(content.email.body, content.link) }
+      const batches = planEmailBatches(recipients, email, options?.jobIdPrefix)
       if (content.critical) {
         // One that must not be missed waits in the outbox while the queue is down (lib/outbox).
         const { queued, parked } = await enqueueEmailsOrPark(payload, batches)
@@ -367,7 +369,7 @@ const NO_SMS: SmsOutcome = { wanted: 0, queued: 0, withheld: 0 }
  * "Akce byla zrušena" by SMS — the only SMS Lonvita sends (decided 12. 11. 2026; never for a change,
  * a reminder or anything else). To those of `userIds` (in their priority order) who chose SMS in their
  * profile and have a phone, for an obec that has the SMS package and isn't suspended; the caller
- * checks the event's size (SMS_LARGE_EVENT_CAPACITY). The text is built here from the title alone
+ * checks the event's size (SMS_LARGE_EVENT_CAPACITY). The text is built here from the title and start alone
  * (cancellationSmsText: one part, no links) — no caller can send anything else.
  *
  * Its quota (lib/billing/sms planCancellationSms): a cancellation that starts while the obec has any
@@ -386,7 +388,7 @@ export async function sendCancellationSms(
   userIds: (number | string)[],
   eventTitle: string,
   announcementId: string,
-  { organizationId }: { organizationId?: number | null } = {},
+  { organizationId, startsAt }: { organizationId?: number | null; startsAt?: string | null } = {},
 ): Promise<SmsOutcome> {
   if (userIds.length === 0) return NO_SMS
   if (!announcementId.startsWith(CANCELLATION_SMS_PREFIX)) {
@@ -411,7 +413,7 @@ export async function sendCancellationSms(
     const pending = reachable.filter((r) => !sent.has(requestIdOf(r.userId)))
     if (pending.length === 0) return { wanted: reachable.length, queued: 0, withheld: 0 }
 
-    const text = cancellationSmsText(eventTitle)
+    const text = cancellationSmsText(eventTitle, startsAt)
     const parts = smsPartsOf(text)
     const { recipients, active } = await withSmsQuotaReservation(municipalityId, async (reservedParts) => {
       const allowance = await smsAllowanceOf(payload, municipalityId, new Date())

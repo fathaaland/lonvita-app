@@ -1,3 +1,4 @@
+import { composeEmail } from '@/lib/email/layout'
 import { logger } from '@/lib/logger'
 
 import { getWorkerPayload } from '../runtime/payload'
@@ -10,12 +11,16 @@ type DispatchContext = {
   attemptsMade?: number
 }
 
-const buildResetPasswordEmailHtml = (resetUrl: string): string => `
-  <p>Dostali jsme žádost o obnovení hesla k vašemu účtu na Lonvitě.</p>
-  <p><a href="${resetUrl}" style="display:inline-block;padding:10px 20px;background:#5B3A8E;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;">Nastavit nové heslo</a></p>
-  <p>Nebo otevřete tento odkaz: <a href="${resetUrl}">${resetUrl}</a></p>
-  <p style="color:#666;font-size:13px;">Odkaz je platný 1 hodinu. Pokud jste o obnovení hesla nežádali, tento e-mail můžete ignorovat — vaše heslo zůstane beze změny.</p>
-`
+const resetPasswordEmail = (resetUrl: string) =>
+  composeEmail('Nastavení nového hesla do Lonvity', {
+    preheader: 'Odkaz platí 1 hodinu.',
+    footer: { kind: 'password' },
+    blocks: [
+      'dostali jsme žádost o nové heslo k vašemu účtu v Lonvitě. Nové heslo nastavíte přes tlačítko níže.',
+      { button: ['Nastavit nové heslo', resetUrl] },
+      `Odkaz platí 1 hodinu a jde použít jen jednou. Pokud tlačítko nefunguje, zkopírujte do prohlížeče tuto adresu: ${resetUrl}`,
+    ],
+  })
 
 /**
  * Mints the reset token and e-mails the link — or, for an address with no account, does nothing
@@ -52,7 +57,7 @@ export const processPasswordResetJob = async (
 
   const resetUrl = `${data.appUrl}/reset-password?token=${encodeURIComponent(token)}`
   const { messageId } = await processEmailJob(
-    { to: data.email, subject: 'Obnovení hesla — Lonvita', body: buildResetPasswordEmailHtml(resetUrl) },
+    { to: data.email, ...resetPasswordEmail(resetUrl) },
     { ...context, idempotent: false },
   )
 

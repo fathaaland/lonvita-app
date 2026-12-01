@@ -1,5 +1,8 @@
-import { escapeHtml, sendNotification } from '@/collections/shared/notify'
+import { sendNotification } from '@/collections/shared/notify'
 import { mayRateEvent } from '@/lib/capacity'
+import { isUnlimitedCapacity } from '@/lib/capacity'
+import { loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import { logger } from '@/lib/logger'
 
 import { getWorkerPayload } from '../runtime/payload'
@@ -55,20 +58,22 @@ export const processFeedbackRequestJob = async (data: FeedbackRequestJobData): P
   if (feedback.totalDocs > 0) return skip('already_rated')
   if (alreadyAsked.totalDocs > 0) return skip('already_asked')
 
-  const title = escapeHtml(event.title)
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL
+  const mail = await loadEmailEvent(payload, event)
   await sendNotification(payload, {
     userId,
     category: 'my_registrations',
     title: 'Jak se vám akce líbila?',
     message: `Ohodnoťte akci „${event.title}“ — pořadateli to pomůže připravit další.`,
     link,
-    email: {
-      subject: `Jak se vám líbila akce ${event.title}?`,
-      body:
-        `<p>Děkujeme, že jste přišli na akci <strong>${title}</strong>. Ohodnoťte ji prosím — zabere to minutu a pořadateli to pomůže připravit další.</p>` +
-        (appUrl ? `<p><a href="${appUrl}${link}">Ohodnotit akci</a></p>` : ''),
-    },
+    email: composeEmail(`Jak se vám líbila akce ${event.title}?`, {
+      preheader: 'Hodnocení zabere chvilku a pomůže pořadateli i obci.',
+      footer: { kind: 'settings', obec: mail.obec },
+      blocks: [
+        `děkujeme, že jste ${isUnlimitedCapacity(event.capacity) ? 'se přihlásili' : 'přišli'} na akci ${event.title}. Jak se vám líbila?`,
+        'Hodnocení zabere chvilku. Pořadatel z něj pozná, co se povedlo, a obec vidí, jaké akce lidi baví.',
+        { button: ['Ohodnotit akci', link] },
+      ],
+    }),
   })
 
   logger.info('Feedback request sent', { event: 'feedback_request.sent', registrationId: registration.id })

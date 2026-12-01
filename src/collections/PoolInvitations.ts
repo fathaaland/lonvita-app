@@ -1,8 +1,9 @@
+import { composeEmail } from '@/lib/email/layout'
 import type { CollectionAfterChangeHook, CollectionBeforeChangeHook, CollectionConfig } from 'payload'
 import { APIError } from 'payload'
 
 import { canCreateForAdministeredMunicipality, canReadOwnOrAdministered, getAdministeredMunicipalityIds } from './access/shared'
-import { escapeHtml, sendNotification } from './shared/notify'
+import { sendNotification } from './shared/notify'
 import { ANONYMOUS_NAME } from './shared/anonymizeUser'
 import { relationNumber } from '@/lib/relations'
 import { POOL_INVITATION_DECLINE_COOLDOWN_DAYS } from '@/lib/requestDeadlines'
@@ -141,13 +142,17 @@ const notifyOnInvitation: CollectionAfterChangeHook = async ({ doc, previousDoc,
         title: 'Pozvánka do poolu dobrovolníků',
         link: '/profil',
         message: `Obec ${obec} vás zve do poolu dobrovolníků — pořadatelé by vás pak mohli oslovit, když budou potřebovat pomoc.${note} Přijmout nebo odmítnout ji můžete v profilu.`,
-        email: {
-          subject: `Obec ${obec} vás zve do poolu dobrovolníků`,
-          body:
-            `<p>Obec <strong>${escapeHtml(obec)}</strong> vás zve do poolu dobrovolníků. Pořadatelé akcí by vás pak mohli oslovit, když budou potřebovat pomoc — jen tak, jak sami povolíte.</p>` +
-            (doc.message ? `<blockquote>${escapeHtml(doc.message)}</blockquote>` : '') +
-            '<p>Přijmout nebo odmítnout ji můžete v aplikaci v profilu.</p>',
-        },
+        email: composeEmail(`Obec ${obec} vás zve mezi dobrovolníky`, {
+          preheader: 'Pomáhat budete jen tehdy, když budete chtít.',
+          footer: { kind: 'settings', obec },
+          blocks: [
+            `obec ${obec} vás zve mezi dobrovolníky v Lonvitě. Dobrovolníci pomáhají při místních akcích, třeba s přípravou, doprovodem nebo občerstvením.`,
+            doc.message ? { quote: doc.message } : null,
+            'Pomáháte jen tehdy, když chcete. Pořadatelé vás můžou pozvat ke konkrétní akci a každou pozvánku můžete odmítnout. Sami můžete pomoc nabídnout u akcí s označením Dobrovolnictví.',
+            'Při přijetí vyberete, jak vás můžou pořadatelé kontaktovat. Z dobrovolníků můžete kdykoli odejít v profilu.',
+            { button: ['Zobrazit pozvánku', '/profil'] },
+          ],
+        }),
       })
       return doc
     }

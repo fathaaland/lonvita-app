@@ -228,6 +228,9 @@ export type EventUpdatedJobResult = {
 export type EventCancelledJobData = {
   eventId: number | string
   title: string
+  /** When it was to start — said in the SMS and e-mail. Optional: jobs queued before it existed
+   * carry none (then the event row, if still there, says). */
+  startsAt?: string
   /** Whose SMS service texts the registrants. Optional: jobs queued before it existed carry none. */
   municipalityId?: number
   /** The event's capacity — SMS go out only below SMS_LARGE_EVENT_CAPACITY places (lib/capacity). Optional:

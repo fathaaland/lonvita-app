@@ -51,7 +51,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 
   const { userIds } = await getEventRegistrants(payload, event.id, requiredRelationNumber(event.organizer))
   const reachable = await findSmsReachable(payload, userIds)
-  const parts = smsPartsOf(cancellationSmsText(event.title))
+  const parts = smsPartsOf(cancellationSmsText(event.title, event.dateTime))
   const held = await smsPartsHeld(municipalityId)
   const plan = planCancellationSms(reachable, parts, allowance, held)
   const answer = { sms: true, wanted: reachable.length, texted: plan.length }
