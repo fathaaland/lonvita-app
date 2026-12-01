@@ -31,7 +31,7 @@ const DAY = 24 * 60 * 60 * 1000
 const NOW = new Date()
 
 describe('"Novinky a tipy na akce" — the e-mail digest of the home obec', () => {
-  const ids = { obec: 0, otherObec: 0, emptyObec: 0, sport: 0, kultura: 0, zdravi: 0 }
+  const ids = { obec: 0, otherObec: 0, emptyObec: 0, unpaidObec: 0, sport: 0, kultura: 0, zdravi: 0 }
   const users: Record<string, { id: number; email: string }> = {}
   const events: Record<string, number> = {}
   const title = (name: string) => `Tip ${name} ${STAMP}`
@@ -60,6 +60,7 @@ describe('"Novinky a tipy na akce" — the e-mail digest of the home obec', () =
     ids.obec = (await obec('Tipov')).id
     ids.otherObec = (await obec('Jinov')).id
     ids.emptyObec = (await obec('Prázdnov')).id
+    ids.unpaidObec = (await obec('Dlužnov')).id
     const category = (name: string, color: string) =>
       payload.create({ collection: 'event-categories', data: { name: `${name} ${STAMP}`, color }, overrideAccess: true })
     ids.sport = (await category('Sport', '#2E7D32')).id
@@ -99,7 +100,8 @@ describe('"Novinky a tipy na akce" — the e-mail digest of the home obec', () =
     await createUser('revoked', { interests: [ids.sport], consent: 'revoked' })
     await createUser('homeless', { obec: null })
     await createUser('lonely', { obec: ids.emptyObec })
-    for (const [who, obec] of [[organizer, ids.obec], [organizer, ids.otherObec], [users.plain, ids.obec]] as const) {
+    await createUser('unpaid', { obec: ids.unpaidObec })
+    for (const [who, obec] of [[organizer, ids.obec], [organizer, ids.otherObec], [organizer, ids.unpaidObec], [users.plain, ids.obec]] as const) {
       await payload.create({
         collection: 'user-roles',
         data: { user: who.id, municipality: obec, role: 'organizer' },
@@ -149,6 +151,15 @@ describe('"Novinky a tipy na akce" — the e-mail digest of the home obec', () =
     await event('full', 4, [ids.sport], { status: 'full' })
     await event('cancelled', 4, [ids.sport], { status: 'cancelled' })
     await event('elsewhere', 4, [ids.sport], { municipality: ids.otherObec })
+    await event('unpaid', 4, [ids.sport], { municipality: ids.unpaidObec })
+    // Read-only after the event exists — a read-only obec can't create one.
+    await payload.update({
+      collection: 'municipalities',
+      id: ids.unpaidObec,
+      data: { billingStatus: 'read_only' },
+      overrideAccess: true,
+      context: { skipNotifications: true },
+    })
 
     await payload.create({
       collection: 'registrations',
@@ -192,8 +203,10 @@ describe('"Novinky a tipy na akce" — the e-mail digest of the home obec', () =
     expect(plain.body).toContain('Akce ve vaší obci')
     expect(plain.body).toContain('Zobrazit všech 7 akcí')
 
-    for (const who of ['organizer', 'noConsent', 'revoked', 'homeless', 'lonely']) expect(mailTo(who)).toBeUndefined()
-    for (const name of ['far', 'draft', 'full', 'cancelled', 'elsewhere']) {
+    // The unpaid (read-only) obec has an event, but sends nothing.
+    expect(result.obecInactive).toBeGreaterThanOrEqual(1)
+    for (const who of ['organizer', 'noConsent', 'revoked', 'homeless', 'lonely', 'unpaid']) expect(mailTo(who)).toBeUndefined()
+    for (const name of ['far', 'draft', 'full', 'cancelled', 'elsewhere', 'unpaid']) {
       expect(sentMails().some((m) => m.body?.includes(title(name)))).toBe(false)
     }
     expect(sporty.priority).toBe(10)

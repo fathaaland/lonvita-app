@@ -438,6 +438,8 @@ export type EventTipsDigestJobResult = {
   emails: number
   /** Due, but nothing coming in their obec — no e-mail rather than an empty one. */
   nothingToSend: number
+  /** Due, but their obec is read-only or terminated (lib/billing/status) — no newsletter. */
+  obecInactive: number
 }
 
 /**

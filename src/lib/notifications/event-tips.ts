@@ -1,5 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 
+import { isReadOnly } from '@/lib/billing/status'
 import { isUnlimitedCapacity } from '@/lib/capacity'
 import { APP_TIME_ZONE, pragueDateKey, pragueStartOfDay } from '@/lib/date'
 import { composeEmail } from '@/lib/email/layout'
@@ -22,7 +23,8 @@ import type { Payload } from 'payload'
  *    on already (registered, organizing);
  *  - ranked by how many of their interests (onboarding's categories) an event matches, then the ones
  *    not in their previous e-mail, then the sooner; at most TIPS_MAX_EVENTS;
- *  - never an empty e-mail.
+ *  - never an empty e-mail;
+ *  - nothing for an obec that is read-only or terminated for not paying.
  * Microregion events and a separate sending subdomain are left for later.
  */
 export const TIPS_WINDOW_DAYS = 17
@@ -319,7 +321,7 @@ async function registrationsOf(payload: Payload, userIds: string[], eventIds: st
  * the profiles only once it is queued.
  */
 export async function sendEventTipsDigest(payload: Payload, now: Date = new Date()): Promise<EventTipsDigestJobResult> {
-  const result: EventTipsDigestJobResult = { candidates: 0, emails: 0, nothingToSend: 0 }
+  const result: EventTipsDigestJobResult = { candidates: 0, emails: 0, nothingToSend: 0, obecInactive: 0 }
   const recipients = await dueRecipients(payload, now)
   result.candidates = recipients.length
   if (recipients.length === 0) return result
@@ -341,15 +343,16 @@ export async function sendEventTipsDigest(payload: Payload, now: Date = new Date
   }
 
   for (const [obecId, readers] of byObec) {
-    const events = await obecEvents(payload, obecId, now)
-    if (events.length === 0) {
-      result.nothingToSend += readers.length
+    const obec = await payload
+      .findByID({ collection: 'municipalities', id: obecId, select: { name: true, billingStatus: true }, depth: 0, overrideAccess: true })
+      .catch(() => null)
+    // An obec that didn't pay (read-only, or its contract ended) gets no newsletter (decided 1. 12. 2026).
+    if (!obec || isReadOnly(obec.billingStatus)) {
+      result.obecInactive += readers.length
       continue
     }
-    const obec = await payload
-      .findByID({ collection: 'municipalities', id: obecId, select: { name: true }, depth: 0, overrideAccess: true })
-      .catch(() => null)
-    if (!obec) {
+    const events = await obecEvents(payload, obecId, now)
+    if (events.length === 0) {
       result.nothingToSend += readers.length
       continue
     }
