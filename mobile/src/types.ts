@@ -65,6 +65,8 @@ export type NotificationRow = {
   created_at: string
 }
 
+export type Gender = 'zena' | 'muz' | 'jine' | 'neuvedeno'
+
 export type ProfileRow = {
   id: string
   full_name: string
@@ -72,7 +74,21 @@ export type ProfileRow = {
   phone: string | null
   municipality_id: string | null
   onboarding_completed: boolean
+  date_of_birth: string | null
+  gender: Gender | null
+  interests: string[]
   is_volunteer: boolean
+  notify_email: boolean
+  email_muted: string[]
+  notify_sms: boolean
+}
+
+/** A row from the public notification-category list (lib/notifications/categories on the web). */
+export type NotificationCategory = {
+  key: string
+  label: string
+  description: string
+  locked: boolean
 }
 
 export type PasskeyRow = {

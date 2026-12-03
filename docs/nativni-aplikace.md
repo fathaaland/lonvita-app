@@ -315,3 +315,10 @@ eas submit -p ios --profile production
 - [ ] Privacy policy, podmínky, Data safety, App Privacy.
 - [ ] Demo účet pro review.
 - [ ] Screenshots pro všechny požadované velikosti, popis, klíčová slova.
+
+## 9. Plná parita s webem
+
+Rozsah nativní aplikace je postupně rozšiřován na všechno, co umí web — účastník, organizátor,
+správce obce i superadmin. Aktuální stav po funkcích a rozdělení do fází drží
+[`docs/nativni-parita.md`](./nativni-parita.md). Tento dokument popisuje architekturu a vydání;
+paritní dokument říká, co je hotové a co následuje.

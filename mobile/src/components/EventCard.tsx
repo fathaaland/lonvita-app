@@ -11,10 +11,12 @@ import type { EventRow } from '@/types'
 type Props = {
   event: EventRow
   distance?: number | null
+  /** Shown when browsing every municipality, so a card says which obec it belongs to. */
+  municipalityName?: string | null
   onPress: () => void
 }
 
-export function EventCard({ event, distance, onPress }: Props) {
+export function EventCard({ event, distance, municipalityName, onPress }: Props) {
   const image = mediaUrl(event.image_url)
   const past = isPast(event.date_time)
   const cancelled = event.status === 'cancelled'
@@ -71,6 +73,7 @@ export function EventCard({ event, distance, onPress }: Props) {
           </Text>
         </View>
         <View style={styles.chipRow}>
+          {municipalityName ? <Chip label={municipalityName} tone="neutral" /> : null}
           {event.organization ? <Chip label={event.organization.name} tone="purple" /> : null}
           {event.is_volunteering ? <Chip label="Dobrovolníci" tone="success" /> : null}
           {event.is_paid ? <Chip label="Placené" tone="warning" /> : null}

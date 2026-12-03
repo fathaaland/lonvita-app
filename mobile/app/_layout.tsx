@@ -56,16 +56,16 @@ function RootNavigator() {
 
     const inAuthGroup = segments[0] === '(auth)'
     const onVerifyScreen = segments[0] === 'verify-email'
+    const onboarding = segments[0] === 'onboarding'
 
-    if (status === 'signedOut' && !inAuthGroup) {
-      router.replace('/(auth)/login')
-      return
-    }
+    // Browsing is public: a signed-out visitor stays in the tabs and may read events, municipalities
+    // and categories. Only acting (registering for an event, profile, notifications) asks for an
+    // account, and those screens show their own prompt.
     if (status === 'signedIn' && emailVerificationNeeded && !onVerifyScreen) {
       router.replace('/verify-email')
       return
     }
-    if (status === 'signedIn' && !emailVerificationNeeded && (inAuthGroup || onVerifyScreen)) {
+    if (status === 'signedIn' && !emailVerificationNeeded && (inAuthGroup || onVerifyScreen || onboarding)) {
       router.replace('/(tabs)')
     }
   }, [status, emailVerificationNeeded, segments, navigationState?.key, router])
@@ -83,6 +83,7 @@ function RootNavigator() {
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="events/[id]" />
       <Stack.Screen name="verify-email" />
+      <Stack.Screen name="profile/edit" options={{ presentation: 'modal' }} />
     </Stack>
   )
 }

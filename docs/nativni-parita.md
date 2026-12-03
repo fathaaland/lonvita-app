@@ -1,0 +1,210 @@
+# Nativní parita s webem
+
+Cíl: nativní aplikace v `mobile/` má umět **všechno, co web** — pro účastníka, organizátora,
+správce obce i superadmina. Backend zůstává stejný (Next.js + Payload); mobil je další klient
+stejného REST API.
+
+Tento dokument je zdroj pravdy o tom, co je hotové a co chybí. Stav se mění vždy s commitem.
+
+Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/klíč nebo fyzické zařízení
+
+## Fáze
+
+| Fáze | Rozsah | Stav |
+|---|---|---|
+| 0 | Účet, přihlášení, push, passkeys, Turnstile, deep linky | ✅ (čeká na device test) |
+| 1 | Plná parita účastníka | 🟡 |
+| 2 | Organizátor | ⬜ |
+| 3 | Správce obce | ⬜ |
+| 4 | Superadmin, billing, audit, compliance, import | ⬜ |
+
+---
+
+## 1. Účet a přihlášení
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Registrace e-mailem | ✅ | ✅ | ✅ |
+| Ověření e-mailu kódem | ✅ | ✅ | ✅ |
+| Přihlášení heslem | ✅ | ✅ | ✅ |
+| Passkey / biometrika | ✅ | ✅ | ✅ |
+| Turnstile při registraci a přihlášení | ✅ | ✅ přes systémový prohlížeč | ✅ |
+| Obnova session | cookie | `refresh-token` | ✅ |
+| Odhlášení | ✅ | ✅ | ✅ |
+| Smazání účtu v aplikaci | ✅ | ✅ | ✅ |
+| Zapomenuté heslo | ✅ e-mail s odkazem | ✅ žádost v aplikaci, odkaz vede na web | ✅ |
+| Onboarding (obec, věk, podmínky) | ✅ | 🟡 registrace řeší většinu | 🟡 |
+| Google přihlášení | ✅ | ⬜ (vyžaduje i Sign in with Apple) | ⬜ |
+| Přístupnost (velikost písma, kontrast) | ✅ | ⬜ | ⬜ |
+| Právní dokumenty | ✅ | 🟡 odkaz do prohlížeče | 🟡 |
+
+## 2. Domů a procházení akcí
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Procházení bez přihlášení | ✅ | ✅ | ✅ |
+| Přepínač obce | ✅ mapa | ✅ vyhledávací seznam | ✅ |
+| „Všechny obce“ | ✅ | ✅ | ✅ |
+| Doporučené akce podle zájmů | ✅ | ✅ | ✅ |
+| Filtr Dnes / Tento týden / Vše | ✅ | ✅ | ✅ |
+| Filtr kategorií | ✅ | ✅ | ✅ |
+| Hledání v názvu a místě | ✅ | ✅ | ✅ |
+| Řazení podle vzdálenosti | ✅ | ✅ | ✅ |
+| Mapa obcí s body | ✅ | ⬜ | ⬜ |
+| Počet přihlášených / volná kapacita | ✅ | ⬜ | ⬜ |
+| Stránkování / nekonečný seznam | ✅ | 🟡 limit 200 | 🟡 |
+
+## 3. Detail akce
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Základní informace, foto, kategorie | ✅ | ✅ | ✅ |
+| Odkaz do mapy | ✅ | ✅ | ✅ |
+| Sdílení | ✅ | ✅ | ✅ |
+| Přihlášení / žádost / odhlášení | ✅ | ✅ | ✅ |
+| Potvrzení a stav přihlášky | ✅ | ✅ | ✅ |
+| Kontakt na organizátora | ✅ | ⬜ | ⬜ |
+| Spolupořadatelé | ✅ | ✅ zobrazení | ✅ |
+| Dobrovolnická nabídka | ✅ | ⬜ | ⬜ |
+| Zpětná vazba po akci | ✅ | ⬜ | ⬜ |
+| Přidání do kalendáře | ✅ | ⬜ | ⬜ |
+| Přihlášení na konkrétní směnu | ✅ | ⬜ | ⬜ |
+
+## 4. Moje akce
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Nadcházející / proběhlé přihlášky | ✅ | ✅ | ✅ |
+| Stav přihlášky a role | ✅ | ✅ | ✅ |
+| Záložka „Pořádám“ | ✅ | ⬜ | ⬜ |
+| Spolupořádané akce | ✅ | ⬜ | ⬜ |
+| Docházka (účast, omluva) | ✅ | ⬜ | ⬜ |
+| Hodnocení akce | ✅ | ⬜ | ⬜ |
+| Hodnocení dobrovolníka | ✅ | ⬜ | ⬜ |
+| Export do kalendáře | ✅ | ⬜ | ⬜ |
+
+## 5. Profil
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Jméno, e-mail, role | ✅ | ✅ | ✅ |
+| Profilová fotografie | ✅ | ✅ | ✅ |
+| Osobní údaje (telefon, narození, pohlaví, zájmy, obec) | ✅ | ✅ | ✅ |
+| Statistika (nadcházející, navštíveno, dobrovolnické hodiny) | ✅ | ✅ | ✅ |
+| Notifikace e-mailem / kategorie / SMS | ✅ | ✅ | ✅ |
+| Marketingový souhlas | ✅ | ✅ | ✅ |
+| Passkeys | ✅ | ✅ | ✅ |
+| Push notifikace | ✅ | ✅ | ✅ |
+| Dobrovolník (pool, kontakty, obec) | ✅ | ⬜ | ⬜ |
+| Žádost o roli organizátora | ✅ | ⬜ | ⬜ |
+| Žádost o přístup k dobrovolníkům | ✅ | ⬜ | ⬜ |
+| Export osobních dat | ✅ | ⬜ | ⬜ |
+| Smazání účtu | ✅ | ✅ | ✅ |
+| Odhlášení | ✅ | ✅ | ✅ |
+
+## 6. Oznámení
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Seznam, nepřečtené, označit vše | ✅ | ✅ | ✅ |
+| Proklik z oznámení | ✅ | ✅ | ✅ |
+| Push doručení | – | ✅ | ✅ |
+| Push podle kategorií | – | ⬜ server posílá vše | ⬜ |
+
+## 7. Dobrovolníci
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Nabídka pomoci u akce | ✅ | ⬜ | ⬜ |
+| Moje pozvánky a žádosti | ✅ | ⬜ | ⬜ |
+| Přijetí / odmítnutí pozvánky | ✅ | ⬜ | ⬜ |
+| Mapa dobrovolníků | ✅ | ⬜ | ⬜ |
+| Hodnocení dobrovolníka | ✅ | ⬜ | ⬜ |
+| Pool dobrovolníků, pozvánky obce | ✅ | ⬜ | ⬜ |
+
+## 8. Organizace
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Adresář organizací | ✅ | ⬜ | ⬜ |
+| Profil organizace, foto, popis | ✅ | ⬜ | ⬜ |
+| Recenze a hodnocení | ✅ | ⬜ | ⬜ |
+| Nahlášení recenze | ✅ | ⬜ | ⬜ |
+| Spolupořádání a pozvánky | ✅ | ⬜ | ⬜ |
+| Správa vlastních organizací | ✅ | ⬜ | ⬜ |
+
+## 9. Vytváření a správa akcí (organizátor)
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Vytvoření akce | ✅ | ⬜ | ⬜ |
+| Úprava akce | ✅ | ⬜ | ⬜ |
+| Fotka + ořez/pozice | ✅ | ⬜ | ⬜ |
+| Mapa a výběr místa | ✅ | ⬜ | ⬜ |
+| Kategorie, kapacita, schvalování | ✅ | ⬜ | ⬜ |
+| Spolupořadatelé | ✅ | ⬜ | ⬜ |
+| Uložení konceptu | ✅ | ⬜ | ⬜ |
+| Správa přihlášek (schválit/zamítnout) | ✅ | ⬜ | ⬜ |
+| Docházka | ✅ | ⬜ | ⬜ |
+| Zpráva účastníkům | ✅ | ⬜ | ⬜ |
+| Dobrovolníci u akce | ✅ | ⬜ | ⬜ |
+| Zrušení akce a žádost o smazání | ✅ | ⬜ | ⬜ |
+| Follow-up žádosti | ✅ | ⬜ | ⬜ |
+| Sdílený obrázek akce | ✅ | ⬜ | ⬜ |
+| SMS preview | ✅ | ⬜ | ⬜ |
+| Export přihlášených | ✅ | ⬜ | ⬜ |
+
+## 10. Správa obce
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Dashboard obce | ✅ | ⬜ | ⬜ |
+| Žádosti o role a stížnosti | ✅ | ⬜ | ⬜ |
+| Akce obce, schvalování | ✅ | ⬜ | ⬜ |
+| Organizátoři obce | ✅ | ⬜ | ⬜ |
+| Dobrovolníci obce | ✅ | ⬜ | ⬜ |
+| Nastavení obce a služeb | ✅ | ⬜ | ⬜ |
+| Balíčky, SMS, import AI | ✅ | ⬜ | ⬜ |
+| Import akcí | ✅ | ⬜ | ⬜ |
+| Export dat obce | ✅ | ⬜ | ⬜ |
+| Mikroregiony | ✅ | ⬜ | ⬜ |
+| Fakturace / licence | ✅ | ⬜ | ⬜ |
+| Review complaints | ✅ | ⬜ | ⬜ |
+
+## 11. Superadmin
+
+| Funkce | Web | Mobil | Stav |
+|---|---|---|---|
+| Přehled obcí | ✅ | ⬜ | ⬜ |
+| Detail obce, uživatelé, role | ✅ | ⬜ | ⬜ |
+| Vytvoření uživatele | ✅ | ⬜ | ⬜ |
+| Anonymizace účtu | ✅ | ⬜ | ⬜ |
+| Organizace | ✅ | ⬜ | ⬜ |
+| Compliance | ✅ | ⬜ | ⬜ |
+| Fakturace, snapshoty, erasure | ✅ | ⬜ | ⬜ |
+| Audit log | ✅ | ⬜ | ⬜ |
+| Import runs | ✅ | ⬜ | ⬜ |
+| Mikroregiony, dopad | ✅ | ⬜ | ⬜ |
+| Usage dashboard | ✅ | ⬜ | ⬜ |
+| Pool pozvánek | ✅ | ⬜ | ⬜ |
+| Ops alert test | ✅ | ⬜ | ⬜ |
+
+---
+
+## Co je potřeba doplnit na backendu
+
+Většina API už existuje. Mobil občas potřebuje jiný tvar než webové server actions:
+
+- stránkování a filtry pro velké seznamy (admin, audit),
+- souhrnné endpointy pro dashboardy (některé už jsou: `/api/municipalities/:id/dashboard`),
+- nahrávání souborů a CSV už jde přes Payload REST,
+- mapové podklady: mobil může použít `react-native-maps` nebo externí mapu.
+
+## Doporučené pořadí
+
+1. Dokončit fázi 1 (profil, reset hesla, dobrovolník, organizace, detail akce).
+2. Fáze 2 — organizátor (vytvoření/úprava akce, přihlášky, docházka, zprávy).
+3. Fáze 3 — obec.
+4. Fáze 4 — superadmin.
+
+Každou fázi je potřeba otestovat na fyzickém iPhonu a Androidu a projít App Store/Play review.

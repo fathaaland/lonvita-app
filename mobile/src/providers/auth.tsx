@@ -5,7 +5,7 @@ import { api, setApiToken, setUnauthorizedHandler } from '@/lib/api'
 import { createPasskey, getPasskey, passkeysSupported } from '@/lib/passkeys'
 import { loadPushToken, clearSession, loadSession, saveSession, type StoredSession } from '@/lib/storage'
 import { unregisterPushToken } from '@/lib/push'
-import type { PasskeyRow, ProfileRow, SessionUser } from '@/types'
+import type { Gender, PasskeyRow, ProfileRow, SessionUser } from '@/types'
 
 type RawUser = { id: number | string; email: string; role?: string | null }
 type LoginResponse = { token?: string; exp?: number; user: RawUser }
@@ -16,7 +16,13 @@ type RawProfile = {
   phone?: string | null
   municipality?: number | { id: number } | null
   onboardingCompleted?: boolean
+  dateOfBirth?: string | null
+  gender?: Gender | null
+  interests?: (number | { id: number })[] | null
   isVolunteer?: boolean
+  notifyEmail?: boolean | null
+  emailMuted?: string[] | null
+  notifySms?: boolean | null
 }
 
 const TOKEN_REFRESH_MARGIN_MS = 10 * 60 * 1000
@@ -80,7 +86,15 @@ const mapProfile = (profile: RawProfile): ProfileRow => {
     phone: profile.phone ?? null,
     municipality_id: municipality,
     onboarding_completed: Boolean(profile.onboardingCompleted),
+    date_of_birth: profile.dateOfBirth ?? null,
+    gender: profile.gender ?? null,
+    interests: (profile.interests ?? [])
+      .map((interest) => String(typeof interest === 'object' ? interest.id : interest))
+      .filter(Boolean),
     is_volunteer: Boolean(profile.isVolunteer),
+    notify_email: profile.notifyEmail ?? true,
+    email_muted: profile.emailMuted ?? [],
+    notify_sms: profile.notifySms === true,
   }
 }
 

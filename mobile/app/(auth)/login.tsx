@@ -129,6 +129,15 @@ export default function LoginScreen() {
               </View>
             ) : null}
 
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.push('/(auth)/forgot-password')}
+              hitSlop={8}
+              style={styles.forgot}
+            >
+              <Text style={styles.forgotText}>Zapomněli jste heslo?</Text>
+            </Pressable>
+
             <Button
               label="Přihlásit se"
               onPress={() => void submit()}
@@ -158,6 +167,14 @@ export default function LoginScreen() {
               <Text style={styles.footerLink}>Zaregistrujte se</Text>
             </Pressable>
           </View>
+
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => router.replace('/(tabs)')}
+            hitSlop={8}
+          >
+            <Text style={styles.browseLink}>Procházet akce bez přihlášení</Text>
+          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -208,6 +225,8 @@ const styles = StyleSheet.create({
     color: colors.danger,
     lineHeight: 20,
   },
+  forgot: { alignSelf: 'flex-end', marginTop: -spacing.sm },
+  forgotText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.purpleDark },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -216,4 +235,10 @@ const styles = StyleSheet.create({
   },
   footerText: { fontSize: fontSize.sm, color: colors.inkMuted },
   footerLink: { fontSize: fontSize.sm, fontWeight: '700', color: colors.purpleDark },
+  browseLink: {
+    fontSize: fontSize.sm,
+    fontWeight: '600',
+    color: colors.inkMuted,
+    textAlign: 'center',
+  },
 })

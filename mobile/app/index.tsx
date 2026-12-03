@@ -1,6 +1,7 @@
-import { LoadingView } from '@/components/LoadingView'
+import { Redirect } from 'expo-router'
 
-/** The root redirects by session state in `_layout.tsx`; this is only the first frame. */
+/** The root opens the public feed. Signed-in users land here too — the tabs are the app's home for
+ * everyone; the routing guard in `_layout.tsx` only moves them for verification or onboarding. */
 export default function Index() {
-  return <LoadingView />
+  return <Redirect href="/(tabs)" />
 }

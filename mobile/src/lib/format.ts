@@ -49,6 +49,23 @@ export function isPast(iso: string): boolean {
   return new Date(iso).getTime() < Date.now()
 }
 
+/** Same calendar day in the phone's timezone — what the home page's "Dnes" means to the reader. */
+export function isToday(iso: string): boolean {
+  const date = new Date(iso)
+  const now = new Date()
+  return (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  )
+}
+
+/** The next seven days, starting now — matching the web's "Tento týden" filter. */
+export function isThisWeek(iso: string): boolean {
+  const diff = (new Date(iso).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+  return diff >= 0 && diff <= 7
+}
+
 export function formatDistance(km: number): string {
   if (km < 1) return `${Math.round(km * 1000)} m`
   return `${km.toFixed(1).replace('.', ',')} km`

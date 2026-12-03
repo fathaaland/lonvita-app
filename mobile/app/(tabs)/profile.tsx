@@ -3,7 +3,7 @@ import * as Device from 'expo-device'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import * as Linking from 'expo-linking'
-import { useFocusEffect } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useState } from 'react'
 import {
   Alert,
@@ -20,7 +20,9 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Button } from '@/components/Button'
 import { Chip } from '@/components/Chip'
-import { api, mediaUrl, uploadFile } from '@/lib/api'
+import { SignInPrompt } from '@/components/SignInPrompt'
+import { api, mediaUrl, uploadFile, where } from '@/lib/api'
+import { mapMyRegistration, type RawRegistrationWithEvent } from '@/lib/map'
 import {
   hasNotificationPermission,
   registerForPushNotifications,
@@ -30,6 +32,8 @@ import { useAuth } from '@/providers/auth'
 import { colors, fontSize, radius, spacing } from '@/theme'
 import type { PasskeyRow } from '@/types'
 
+const HOUR_MS = 60 * 60 * 1000
+
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrátor',
   municipality_admin: 'Správce obce',
@@ -38,6 +42,7 @@ const ROLE_LABELS: Record<string, string> = {
 }
 
 export default function ProfileScreen() {
+  const router = useRouter()
   const {
     user,
     profile,
@@ -50,6 +55,7 @@ export default function ProfileScreen() {
     passkeysAvailable,
   } = useAuth()
 
+  const [stats, setStats] = useState({ upcoming: 0, attended: 0, volunteerHours: 0 })
   const [passkeys, setPasskeys] = useState<PasskeyRow[]>([])
   const [loadingPasskeys, setLoadingPasskeys] = useState(true)
   const [passkeyBusy, setPasskeyBusy] = useState(false)
@@ -75,9 +81,49 @@ export default function ProfileScreen() {
     }
   }, [listPasskeys, passkeysAvailable])
 
+  const loadStats = useCallback(async () => {
+    if (!user) {
+      setStats({ upcoming: 0, attended: 0, volunteerHours: 0 })
+      return
+    }
+    try {
+      const result = await api.get<{ docs: RawRegistrationWithEvent[] }>(
+        `/registrations?${where({ user: user.id })}&depth=2&limit=200`,
+      )
+      const approved = result.docs
+        .map(mapMyRegistration)
+        .filter((row) => row.status === 'approved' && row.events)
+      const now = Date.now()
+      const endOf = (event: NonNullable<(typeof approved)[number]['events']>) =>
+        new Date(event.end_date_time ?? event.date_time).getTime()
+      const upcoming = approved.filter((row) => endOf(row.events!) >= now)
+      const went = approved.filter((row) => endOf(row.events!) < now)
+      // Volunteer hours from the events' own length; one without an end counts as an hour.
+      const volunteerMs = went
+        .filter((row) => row.role === 'volunteer')
+        .reduce(
+          (sum, row) =>
+            sum +
+            Math.max(
+              HOUR_MS,
+              endOf(row.events!) - new Date(row.events!.date_time).getTime(),
+            ),
+          0,
+        )
+      setStats({
+        upcoming: upcoming.length,
+        attended: went.length,
+        volunteerHours: Math.round(volunteerMs / HOUR_MS),
+      })
+    } catch {
+      // The numbers are a nicety; the profile works without them.
+    }
+  }, [user])
+
   useFocusEffect(
     useCallback(() => {
       void loadPasskeys()
+      void loadStats()
       void hasNotificationPermission().then(setPushEnabled)
       if (profile?.municipality_id) {
         api
@@ -85,7 +131,7 @@ export default function ProfileScreen() {
           .then((row) => setMunicipalityName(row.name))
           .catch(() => undefined)
       }
-    }, [loadPasskeys, profile?.municipality_id]),
+    }, [loadPasskeys, loadStats, profile?.municipality_id]),
   )
 
   const addOnePasskey = async () => {
@@ -273,6 +319,21 @@ export default function ProfileScreen() {
     }
   }
 
+  if (!user) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+        <View style={styles.signedOut}>
+          <Text style={styles.title}>Profil</Text>
+          <SignInPrompt
+            icon="person-outline"
+            title="Váš profil po přihlášení"
+            message="Spravujte osobní údaje, notifikace i přihlášení obličejem. Procházet akce můžete i bez účtu."
+          />
+        </View>
+      </SafeAreaView>
+    )
+  }
+
   const avatar = mediaUrl(profile?.avatar_url)
   const initials = profile?.full_name
     ?.split(' ')
@@ -317,6 +378,12 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        <View style={styles.statsRow}>
+          <Stat value={stats.upcoming} label="Nadcházející" />
+          <Stat value={stats.attended} label="Navštíveno" />
+          <Stat value={stats.volunteerHours} label="Dobr. hodin" />
+        </View>
+
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Moje obec</Text>
           <Text style={styles.cardValue}>
@@ -324,6 +391,13 @@ export default function ProfileScreen() {
               (profile?.municipality_id ? 'Načítám…' : 'Bez obce — vidíte akce ze všech obcí')}
           </Text>
         </View>
+
+        <Button
+          label="Upravit profil a notifikace"
+          icon="create-outline"
+          variant="secondary"
+          onPress={() => router.push('/profile/edit')}
+        />
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -485,8 +559,45 @@ export default function ProfileScreen() {
   )
 }
 
+function Stat({ value, label }: { value: number; label: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
+  signedOut: {
+    flex: 1,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    gap: spacing.xl,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.md,
+  },
+  stat: { flex: 1, alignItems: 'center', gap: 2 },
+  statValue: {
+    fontSize: fontSize.xl,
+    fontWeight: '800',
+    color: colors.purpleDark,
+    letterSpacing: -0.5,
+  },
+  statLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.inkMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
   content: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,

@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Button } from '@/components/Button'
 import { EmptyState } from '@/components/EmptyState'
+import { SignInPrompt } from '@/components/SignInPrompt'
 import { api, where } from '@/lib/api'
 import { formatDate, formatTime } from '@/lib/format'
 import { mapNotification } from '@/lib/map'
@@ -91,6 +92,22 @@ export default function NotificationsScreen() {
   }
 
   const unread = notifications.filter((row) => !row.read).length
+
+  if (!user) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+        <View style={styles.header}>
+          <Text style={styles.title}>Oznámení</Text>
+          <Text style={styles.subtitle}>Novinky o vašich akcích a obci.</Text>
+        </View>
+        <SignInPrompt
+          icon="notifications-outline"
+          title="Oznámení po přihlášení"
+          message="Sem dorazí schválení přihlášky, změny akcí i zprávy od pořadatelů."
+        />
+      </SafeAreaView>
+    )
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>

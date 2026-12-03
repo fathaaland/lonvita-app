@@ -54,6 +54,7 @@ export default function EventDetailScreen() {
 
   const [event, setEvent] = useState<EventRow | null>(null)
   const [registration, setRegistration] = useState<MyEventRegistration | null>(null)
+  const [contact, setContact] = useState<{ name: string | null; email: string | null; phone: string | null } | null>(null)
   const [categoryNames, setCategoryNames] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -96,6 +97,27 @@ export default function EventDetailScreen() {
   useEffect(() => {
     void load()
   }, [load])
+
+  // Who to call when signing up in the app is no longer possible. The endpoint answers 403 for
+  // people who may not see it, which is exactly the case where the card simply stays hidden.
+  useEffect(() => {
+    if (!id || !user) {
+      setContact(null)
+      return
+    }
+    let active = true
+    api
+      .get<{ name: string | null; email: string | null; phone: string | null }>(
+        `/events/${id}/organizer-contact`,
+      )
+      .then((row) => {
+        if (active && (row.phone || row.email)) setContact(row)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [id, user, registration?.id])
 
   const register = async () => {
     if (!user || !event) return
@@ -270,6 +292,47 @@ export default function EventDetailScreen() {
             </View>
           ) : null}
 
+          {contact ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Kontaktovat pořadatele</Text>
+              <View style={styles.contactCard}>
+                {contact.name ? <Text style={styles.contactName}>{contact.name}</Text> : null}
+                {contact.phone ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Zavolat ${contact.name ?? 'pořadateli'}`}
+                    onPress={() => void Linking.openURL(`tel:${contact.phone!.replace(/\s/g, '')}`)}
+                    style={styles.contactRow}
+                  >
+                    <View style={[styles.contactIcon, styles.contactIconPrimary]}>
+                      <Ionicons name="call" size={18} color="#FFFFFF" />
+                    </View>
+                    <View style={styles.contactText}>
+                      <Text style={styles.contactLabel}>Zavolat</Text>
+                      <Text style={styles.contactValue}>{contact.phone}</Text>
+                    </View>
+                  </Pressable>
+                ) : null}
+                {contact.email ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Napsat pořadateli e-mail"
+                    onPress={() => void Linking.openURL(`mailto:${contact.email}`)}
+                    style={styles.contactRow}
+                  >
+                    <View style={styles.contactIcon}>
+                      <Ionicons name="mail" size={18} color={colors.purpleDark} />
+                    </View>
+                    <View style={styles.contactText}>
+                      <Text style={styles.contactLabel}>Napsat e-mail</Text>
+                      <Text style={styles.contactValue}>{contact.email}</Text>
+                    </View>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+
           {event.description ? (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>O akci</Text>
@@ -325,7 +388,13 @@ export default function EventDetailScreen() {
         ) : (
           <Button
             label={actionLabel}
-            onPress={() => void register()}
+            onPress={() => {
+              if (!user) {
+                router.push('/(auth)/login')
+                return
+              }
+              void register()
+            }}
             loading={busy}
             disabled={busy || !canRegister}
           />
@@ -430,6 +499,45 @@ const styles = StyleSheet.create({
   organizerName: { fontSize: fontSize.sm, fontWeight: '700', color: colors.ink },
   section: { gap: spacing.sm },
   sectionTitle: { fontSize: fontSize.lg, fontWeight: '800', color: colors.ink },
+  contactCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.sm,
+    gap: spacing.xs,
+  },
+  contactName: {
+    fontSize: fontSize.sm,
+    fontWeight: '700',
+    color: colors.ink,
+    paddingHorizontal: spacing.sm,
+    paddingTop: spacing.xs,
+  },
+  contactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.sm,
+    borderRadius: radius.md,
+  },
+  contactIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.purplePale,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  contactIconPrimary: { backgroundColor: colors.purple },
+  contactText: { flex: 1, gap: 1 },
+  contactLabel: { fontSize: fontSize.xs, color: colors.inkMuted },
+  contactValue: {
+    fontSize: fontSize.md,
+    fontWeight: '700',
+    color: colors.purpleDark,
+    lineHeight: 21,
+  },
   description: { fontSize: fontSize.md, lineHeight: 24, color: colors.inkMuted },
   registrationText: { fontSize: fontSize.sm, color: colors.inkMuted, lineHeight: 20 },
   registrationState: {

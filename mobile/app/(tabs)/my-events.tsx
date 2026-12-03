@@ -14,6 +14,7 @@ import { Button } from '@/components/Button'
 import { Chip } from '@/components/Chip'
 import { EmptyState } from '@/components/EmptyState'
 import { EventCard } from '@/components/EventCard'
+import { SignInPrompt } from '@/components/SignInPrompt'
 import { api, where } from '@/lib/api'
 import { isPast } from '@/lib/format'
 import { mapMyRegistration, type RawRegistrationWithEvent } from '@/lib/map'
@@ -85,6 +86,22 @@ export default function MyEventsScreen() {
       )
     return segment === 'upcoming' ? upcoming : past
   }, [registrations, segment])
+
+  if (!user) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+        <View style={styles.header}>
+          <Text style={styles.title}>Moje akce</Text>
+          <Text style={styles.subtitle}>Přihlaste se a mějte všechny své akce na jednom místě.</Text>
+        </View>
+        <SignInPrompt
+          icon="ticket-outline"
+          title="Vaše akce po přihlášení"
+          message="Po přihlášení tu najdete přihlášky, jejich stav i proběhlé akce."
+        />
+      </SafeAreaView>
+    )
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>

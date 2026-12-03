@@ -188,3 +188,6 @@ mobile/
 
 Viz `docs/nativni-aplikace.md` — zejména Google přihlášení (a s ním Sign in with Apple), offline
 režim, testy a App Store/Play metadata.
+
+Přesný seznam funkcí, které ještě chybí do plné parity s webem (účastník → organizátor → obec →
+superadmin), je v [`docs/nativni-parita.md`](../docs/nativni-parita.md).
