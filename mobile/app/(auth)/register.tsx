@@ -18,7 +18,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Button } from '@/components/Button'
 import { TextField } from '@/components/TextField'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { isTurnstileEnabled, requestTurnstileToken } from '@/lib/turnstile'
 import { useAuth } from '@/providers/auth'
 import { colors, fontSize, radius, spacing } from '@/theme'
 
@@ -67,6 +68,7 @@ export default function RegisterScreen() {
   const [marketing, setMarketing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [turnstileEnabled, setTurnstileEnabled] = useState(false)
 
   useEffect(() => {
     api
@@ -75,6 +77,7 @@ export default function RegisterScreen() {
         setMunicipalities(result.docs.map((row) => ({ id: String(row.id), name: row.name }))),
       )
       .catch(() => undefined)
+    void isTurnstileEnabled().then(setTurnstileEnabled)
   }, [])
 
   const filtered = useMemo(() => {
@@ -96,13 +99,42 @@ export default function RegisterScreen() {
 
     setBusy(true)
     try {
-      await register({
+      const input = {
         email,
         password,
         fullName,
         municipalityId: noMunicipality ? null : (municipality?.id ?? null),
         marketingConsent: marketing,
-      })
+      }
+
+      let turnstileToken: string | undefined
+      if (turnstileEnabled) {
+        turnstileToken = (await requestTurnstileToken('register')) ?? undefined
+        if (!turnstileToken) {
+          setError(
+            'Ověření proti robotům se nepodařilo. Zkuste to prosím znovu a dokončete ověření v prohlížeči.',
+          )
+          return
+        }
+      }
+
+      try {
+        await register({ ...input, turnstileToken })
+      } catch (cause) {
+        // Turnstile could have been switched on after the probe, or the first token expired.
+        if (cause instanceof ApiError && cause.status === 428) {
+          turnstileToken = (await requestTurnstileToken('register')) ?? undefined
+          if (!turnstileToken) {
+            throw new Error(
+              'Ověření proti robotům se nepodařilo. Zkuste to prosím znovu a dokončete ověření v prohlížeči.',
+            )
+          }
+          await register({ ...input, turnstileToken })
+        } else {
+          throw cause
+        }
+      }
+
       Alert.alert(
         'Účet vytvořen',
         'Přihlaste se a ověřte e-mail šestimístným kódem. Když nedorazí, pošlete si nový.',

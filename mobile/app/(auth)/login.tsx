@@ -15,6 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Button } from '@/components/Button'
 import { Logo } from '@/components/Logo'
 import { TextField } from '@/components/TextField'
+import { ApiError } from '@/lib/api'
+import { requestTurnstileToken } from '@/lib/turnstile'
 import { useAuth } from '@/providers/auth'
 import { colors, fontSize, radius, spacing } from '@/theme'
 
@@ -41,7 +43,22 @@ export default function LoginScreen() {
 
     setBusy('password')
     try {
-      await signInWithPassword(email.trim(), password)
+      try {
+        await signInWithPassword(email.trim(), password)
+      } catch (cause) {
+        // Payload's login asks for Turnstile after a few failed attempts from the same address.
+        if (cause instanceof ApiError && cause.status === 428) {
+          const token = await requestTurnstileToken('login')
+          if (!token) {
+            throw new Error(
+              'Ověření proti robotům se nepodařilo. Zkuste to prosím znovu a dokončete ověření v prohlížeči.',
+            )
+          }
+          await signInWithPassword(email.trim(), password, token)
+        } else {
+          throw cause
+        }
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Přihlášení se nepodařilo.')
     } finally {

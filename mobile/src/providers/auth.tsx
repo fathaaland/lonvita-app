@@ -29,6 +29,8 @@ type RegisterInput = {
   fullName: string
   municipalityId: string | null
   marketingConsent: boolean
+  /** Cloudflare Turnstile token, when the server has the check enabled. */
+  turnstileToken?: string
 }
 
 type AuthContextValue = {
@@ -39,7 +41,7 @@ type AuthContextValue = {
   roles: string[]
   emailVerificationNeeded: boolean
   passkeysAvailable: boolean
-  signInWithPassword: (email: string, password: string) => Promise<void>
+  signInWithPassword: (email: string, password: string, turnstileToken?: string) => Promise<void>
   signInWithPasskey: () => Promise<'ok' | 'cancelled'>
   register: (input: RegisterInput) => Promise<void>
   signOut: () => Promise<void>
@@ -216,8 +218,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshToken])
 
   const signInWithPassword = useCallback(
-    async (email: string, password: string) => {
-      const result = await api.post<LoginResponse>('/users/login', { email, password }, { auth: false })
+    async (email: string, password: string, turnstileToken?: string) => {
+      const result = await api.post<LoginResponse>(
+        '/users/login',
+        { email, password, ...(turnstileToken ? { turnstileToken } : {}) },
+        { auth: false },
+      )
       if (!result.token) throw new Error('Přihlášení se nepodařilo. Zkuste to prosím znovu.')
       await applySession({
         token: result.token,
@@ -269,6 +275,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         consentAccepted: true,
         ageConfirmed: true,
         marketingConsent: input.marketingConsent,
+        ...(input.turnstileToken ? { turnstileToken: input.turnstileToken } : {}),
       },
       { auth: false },
     )

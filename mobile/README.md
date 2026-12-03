@@ -181,10 +181,10 @@ mobile/
 | `Network request failed` | `EXPO_PUBLIC_API_URL` musí být dosažitelné z telefonu (LAN IP, ne localhost); server musí běžet. |
 | Passkey se nenabídne | Musí být development/produkční build, ne Expo Go; musí být nasazené AASA/assetlinks a správný `WEBAUTHN_RP_ID`. |
 | Push token se nenačte | Simulátor push neumí; chybí FCM/APNs credentials nebo `projectId`. |
-| Registrace vrátí 428 | Server má zapnutý Cloudflare Turnstile a nativní klient neposílá token — viz `docs/nativni-aplikace.md`, známé mezery. |
+| Registrace vrátí 428 | Server má zapnutý Cloudflare Turnstile. Aplikace má otevřít `/nativni-overeni` v prohlížeči; zkontrolujte, že je stránka nasazená, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` je nastavený a schéma `lonvita://` sedí. |
 | iOS build selže na podpisu | Dokončete Apple Developer účet a spusťte `eas credentials`. |
 
 ## Co ještě chybí před veřejným vydáním
 
-Viz `docs/nativni-aplikace.md` — zejména nativní Turnstile, Google přihlášení (a s ním Sign in with
-Apple), offline režim, testy a App Store/Play metadata.
+Viz `docs/nativni-aplikace.md` — zejména Google přihlášení (a s ním Sign in with Apple), offline
+režim, testy a App Store/Play metadata.

@@ -70,12 +70,13 @@ Proč ne Capacitor / WebView:
 | Push tokeny | `src/collections/DeviceTokens.ts`, `src/app/api/notifications/device-tokens/route.ts` |
 | Odesílání push | `src/lib/notifications/push.ts`, hook v `src/collections/Notifications.ts` |
 | Asociační soubory | `src/app/.well-known/apple-app-site-association/route.ts`, `assetlinks.json/route.ts` |
+| Turnstile pro nativní klienta | `src/app/(frontend)/nativni-overeni/`, `/api/auth/mode` |
 | Migrace | `20261203_120000_webauthn_credentials`, `20261203_130000_device_tokens` |
 | Úklid při anonymizaci účtu | `src/collections/Users.ts` |
 
 ### Co je hotové v aplikaci
 
-- přihlášení heslem, registrace, ověření e-mailu kódem,
+- přihlášení heslem, registrace s Turnstile přes systémový prohlížeč, ověření e-mailu kódem,
 - passkeys: přihlášení obličejem/otiskem, přidání a odebrání zařízení,
 - Domů: nadcházející akce, filtr „Moje obec“, řazení podle vzdálenosti (expo-location),
 - detail akce, přihlášení/odhlášení, stav žádosti, sdílení, otevření v Mapy.cz,
@@ -253,10 +254,10 @@ eas submit -p ios --profile production
 
 ### Před veřejným vydáním (blokující)
 
-1. **Cloudflare Turnstile v nativní registraci.** Web posílá `turnstileToken`; nativní klient ne.
-   Pokud je Turnstile v produkci zapnutý, `/api/auth/register` vrátí 428. Řešení: WebView/
-   prohlížeč s Turnstile a deep link zpět, nebo samostatná ověřená cesta pro nativní klienta
-   (App Attest / Play Integrity). Do té doby Turnstile pro nativní registraci vypnout.
+1. **Ověřit Turnstile flow na fyzických zařízeních.** Nativní klient otevírá
+   `https://app.lonvita.cz/nativni-overeni` v systémovém prohlížeči; stránka po vyřešení
+   challenge přesměruje na `lonvita://auth/turnstile?token=…`. Ověřte registraci i přihlášení
+   po třech chybných pokusech s vypnutým i zapnutým `TURNSTILE_*`.
 2. **Ověření AASA/assetlinks na skutečných podpisech** — bez Apple Team ID a Android otisků
    passkeys nefungují.
 3. **TestFlight/Play review** — demo účet, screenshots, privacy policy, Data safety.
@@ -265,7 +266,7 @@ eas submit -p ios --profile production
 ### Doporučené pro druhou verzi
 
 - Google přihlášení + **Sign in with Apple** (jinak 4.8).
-- Nativní Turnstile nebo app attestation.
+- App attestation (App Attest / Play Integrity) jako doplněk k Turnstile.
 - Offline cache seznamu akcí a profilu (`expo-sqlite` / AsyncStorage) + offline banner.
 - Push preference podle kategorií (`Profiles.emailMuted` dnes řeší jen e-mail) a tiché hodiny.
 - Sentry pro React Native.
@@ -310,7 +311,7 @@ eas submit -p ios --profile production
 - [ ] Push dorazí na obě platformy, token se po odhlášení revokuje.
 - [ ] Deep link z push otevře detail akce.
 - [ ] Registrace, ověření e-mailu, přihlášení, odhlášení, smazání účtu.
-- [ ] Turnstile vyřešený nebo pro nativní klienta vypnutý.
+- [ ] Turnstile stránka `/nativni-overeni` a návrat `lonvita://auth/turnstile` fungují na iOS i Androidu.
 - [ ] Privacy policy, podmínky, Data safety, App Privacy.
 - [ ] Demo účet pro review.
 - [ ] Screenshots pro všechny požadované velikosti, popis, klíčová slova.
