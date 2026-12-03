@@ -77,9 +77,11 @@ export interface Config {
     registrations: Registration;
     'event-feedback': EventFeedback;
     'auth-identities': AuthIdentity;
+    'webauthn-credentials': WebauthnCredential;
     consents: Consent;
     'audit-log': AuditLog;
     notifications: Notification;
+    'device-tokens': DeviceToken;
     'organizer-requests': OrganizerRequest;
     'co-organizing-requests': CoOrganizingRequest;
     'event-deletion-requests': EventDeletionRequest;
@@ -117,9 +119,11 @@ export interface Config {
     registrations: RegistrationsSelect<false> | RegistrationsSelect<true>;
     'event-feedback': EventFeedbackSelect<false> | EventFeedbackSelect<true>;
     'auth-identities': AuthIdentitiesSelect<false> | AuthIdentitiesSelect<true>;
+    'webauthn-credentials': WebauthnCredentialsSelect<false> | WebauthnCredentialsSelect<true>;
     consents: ConsentsSelect<false> | ConsentsSelect<true>;
     'audit-log': AuditLogSelect<false> | AuditLogSelect<true>;
     notifications: NotificationsSelect<false> | NotificationsSelect<true>;
+    'device-tokens': DeviceTokensSelect<false> | DeviceTokensSelect<true>;
     'organizer-requests': OrganizerRequestsSelect<false> | OrganizerRequestsSelect<true>;
     'co-organizing-requests': CoOrganizingRequestsSelect<false> | CoOrganizingRequestsSelect<true>;
     'event-deletion-requests': EventDeletionRequestsSelect<false> | EventDeletionRequestsSelect<true>;
@@ -675,6 +679,48 @@ export interface AuthIdentity {
   createdAt: string;
 }
 /**
+ * Passkeys (Face ID / Touch ID / Android biometrics). Public keys only — no biometric data.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "webauthn-credentials".
+ */
+export interface WebauthnCredential {
+  id: number;
+  user: number | User;
+  /**
+   * Base64url credential ID returned by the authenticator.
+   */
+  credentialId: string;
+  /**
+   * Base64url COSE public key. Safe to store; the private key stays on the device.
+   */
+  publicKey: string;
+  /**
+   * Signature counter — must only ever grow.
+   */
+  counter: number;
+  /**
+   * JSON array of authenticator transports (internal, hybrid, usb…).
+   */
+  transports?: string | null;
+  /**
+   * Human name shown in the profile, e.g. "iPhone Jana".
+   */
+  deviceLabel?: string | null;
+  /**
+   * singleDevice | multiDevice.
+   */
+  deviceType?: string | null;
+  backedUp?: boolean | null;
+  /**
+   * Authenticator's attestation GUID — tells iCloud Keychain from Google Password Manager.
+   */
+  aaguid?: string | null;
+  lastUsedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * Append-only consent log — GDPR foundation (brief A3). Existing rows are never edited except revokedAt; a changed policy version is a new row, not an update.
  *
  * This interface was referenced by `Config`'s JSON-Schema
@@ -766,6 +812,29 @@ export interface Notification {
    * Set when the recipient opens/dismisses the notification.
    */
   readAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Push tokens of installed app instances. Never shown to other users.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "device-tokens".
+ */
+export interface DeviceToken {
+  id: number;
+  user: number | User;
+  platform: 'ios' | 'android';
+  /**
+   * Expo push token (ExponentPushToken[…]).
+   */
+  token: string;
+  appVersion?: string | null;
+  lastSeenAt?: string | null;
+  /**
+   * Set on sign-out or when APNs/FCM says the token is gone.
+   */
+  revokedAt?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1422,6 +1491,10 @@ export interface PayloadLockedDocument {
         value: number | AuthIdentity;
       } | null)
     | ({
+        relationTo: 'webauthn-credentials';
+        value: number | WebauthnCredential;
+      } | null)
+    | ({
         relationTo: 'consents';
         value: number | Consent;
       } | null)
@@ -1432,6 +1505,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'notifications';
         value: number | Notification;
+      } | null)
+    | ({
+        relationTo: 'device-tokens';
+        value: number | DeviceToken;
       } | null)
     | ({
         relationTo: 'organizer-requests';
@@ -1838,6 +1915,24 @@ export interface AuthIdentitiesSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "webauthn-credentials_select".
+ */
+export interface WebauthnCredentialsSelect<T extends boolean = true> {
+  user?: T;
+  credentialId?: T;
+  publicKey?: T;
+  counter?: T;
+  transports?: T;
+  deviceLabel?: T;
+  deviceType?: T;
+  backedUp?: T;
+  aaguid?: T;
+  lastUsedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "consents_select".
  */
 export interface ConsentsSelect<T extends boolean = true> {
@@ -1878,6 +1973,20 @@ export interface NotificationsSelect<T extends boolean = true> {
   link?: T;
   dedupKey?: T;
   readAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "device-tokens_select".
+ */
+export interface DeviceTokensSelect<T extends boolean = true> {
+  user?: T;
+  platform?: T;
+  token?: T;
+  appVersion?: T;
+  lastSeenAt?: T;
+  revokedAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }

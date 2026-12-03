@@ -45,6 +45,28 @@ export const PROXY_RATE_LIMITS: Record<string, RateLimitConfig & { message: stri
     windowSeconds: 60 * 60,
     message: 'Příliš mnoho registrací z této sítě. Zkuste to znovu za hodinu.',
   },
+  // Passkey ceremonies: enough for a shared obec Wi-Fi, still bounded. The cryptographic check is
+  // the real defence; this keeps a script from making the server do the work in bulk.
+  '/api/auth/passkey/register/options': {
+    max: 30,
+    windowSeconds: 15 * 60,
+    message: 'Příliš mnoho pokusů o přidání zařízení. Zkuste to znovu za 15 minut.',
+  },
+  '/api/auth/passkey/register/verify': {
+    max: 30,
+    windowSeconds: 15 * 60,
+    message: 'Příliš mnoho pokusů o přidání zařízení. Zkuste to znovu za 15 minut.',
+  },
+  '/api/auth/passkey/login/options': {
+    max: 60,
+    windowSeconds: 15 * 60,
+    message: 'Příliš mnoho pokusů o přihlášení. Zkuste to znovu za 15 minut.',
+  },
+  '/api/auth/passkey/login/verify': {
+    max: 60,
+    windowSeconds: 15 * 60,
+    message: 'Příliš mnoho pokusů o přihlášení. Zkuste to znovu za 15 minut.',
+  },
   // Payload's built-in password-reset endpoints are reachable next to our own /api/auth/* ones
   // (which carry their own limit, enforcePasswordResetRateLimit) — without this they would be
   // an unmetered way to send reset e-mails to anybody.

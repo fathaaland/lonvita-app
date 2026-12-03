@@ -17,24 +17,37 @@ function noteSeen(payload: AuthStrategyFunctionArgs['payload'], user: { id: numb
     .catch(() => undefined)
 }
 
+/** The native apps (React Native/Expo) have no cookie jar to speak of — they authenticate with
+ * `Authorization: JWT <token>`, the same token Payload's login returns in its JSON body. The web
+ * keeps using the httpOnly cookie. Both go through the same signature and session checks below. */
+const tokenFromAuthorization = (headers: Headers): string | null => {
+  const header = headers.get('authorization')
+  if (!header) return null
+  const match = /^(?:JWT|Bearer)\s+(.+)$/i.exec(header.trim())
+  return match?.[1] ?? null
+}
+
 const authenticateViaPayloadToken = async ({ headers, payload }: AuthStrategyFunctionArgs) => {
   const cookieHeader = headers.get('cookie')
-  if (!cookieHeader) return null
-
-  const cookies = new Map<string, string>()
-  cookieHeader.split(';').forEach((c) => {
-    const [name, ...rest] = c.trim().split('=')
-    if (!name) return
-    // A malformed escape (%E0%A4%A) in some unrelated cookie must not turn every request into a 500.
-    try {
-      cookies.set(name, decodeURI(rest.join('=')))
-    } catch {
-      // not ours to read — skipped
-    }
-  })
-
   const tokenCookieName = `${payload.config.cookiePrefix}-token`
-  const token = cookies.get(tokenCookieName)
+  let token = tokenFromAuthorization(headers)
+
+  if (!token && cookieHeader) {
+    const cookies = new Map<string, string>()
+    cookieHeader.split(';').forEach((c) => {
+      const [name, ...rest] = c.trim().split('=')
+      if (!name) return
+      // A malformed escape (%E0%A4%A) in some unrelated cookie must not turn every request into a 500.
+      try {
+        cookies.set(name, decodeURI(rest.join('=')))
+      } catch {
+        // not ours to read — skipped
+      }
+    })
+
+    token = cookies.get(tokenCookieName) ?? null
+  }
+
   if (!token) return null
 
   try {

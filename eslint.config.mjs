@@ -37,6 +37,8 @@ const eslintConfig = [
       'src/payload-types.ts',
       'src/payload-generated-schema.ts',
       'worker/dist/',
+      // The Expo app has its own tsconfig, metro pipeline and eslint setup.
+      'mobile/',
       // Agent tooling and audit outputs — not the app's code.
       '.claude/',
       '.agents/',
