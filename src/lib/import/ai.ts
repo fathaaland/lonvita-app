@@ -21,9 +21,17 @@ const DEFAULT_MODEL = 'claude-haiku-5-5'
  * the stronger model reads what the cheaper one misses. Rarer than pages, so worth its price.
  * Overridable without a deploy (IMPORT_AI_FILE_MODEL). */
 const DEFAULT_FILE_MODEL = 'claude-sonnet-5-5'
-/** Enough for the soonest MAX_EVENTS_PER_CALL events with room for the model's thinking. */
-const MAX_OUTPUT_TOKENS = 16_000
-const MAX_EVENTS_PER_CALL = 60
+/**
+ * Room for the soonest MAX_EVENTS_PER_CALL events plus the model's thinking. Below the SDK's ceiling
+ * for a call without streaming (~21k), which it refuses outright.
+ */
+const MAX_OUTPUT_TOKENS = 20_000
+/** A city's programme read in full by the browser (praha6.cz: hundreds of events) gave 60 events with
+ * descriptions that didn't fit MAX_OUTPUT_TOKENS — the answer was cut off and nothing was imported. */
+const MAX_EVENTS_PER_CALL = 35
+/** When even that answer is cut off: once more for this many — the soonest still come in, the rest
+ * on a later scan as they draw closer. */
+const MAX_EVENTS_RETRY = 12
 
 export class ImportAiError extends Error {
   constructor(
@@ -164,10 +172,12 @@ const systemPrompt = ({
   today,
   until,
   recurrenceUntil,
+  maxEvents,
 }: {
   today: string
   until: string
   recurrenceUntil: string
+  maxEvents: number
 }) =>
   `You read Czech websites, newsletters (zpravodaj) and posters of municipalities (obce) and local organizations, and extract the events (akce) they announce, for Lonvita — a platform where residents find and sign up for local events.
 
@@ -187,7 +197,7 @@ Rules:
 - categories: those from the allowed list that fit (usually one or two); none when nothing fits.
 - isPaid/priceCzk from the stated entry fee (vstupné) in CZK; "vstup volný" or "zdarma" means isPaid false; null when not stated.
 - cancelled is true when the event is marked as cancelled or postponed (zrušeno, odloženo).
-- At most ${MAX_EVENTS_PER_CALL} events — the soonest ones. An empty list when there are none.`
+- At most ${maxEvents} events — the soonest ones. An empty list when there are none.`
 
 /** The model's answer as ExtractedEvents — dates and times it got wrong are dropped, not guessed. */
 function toExtracted(
@@ -326,16 +336,19 @@ async function callModel<T extends z.ZodType>(
   }
   const client = getClient()
   await guardInputBudget(client, model, system, content, inputTokenBudget)
+  const format = zodOutputFormat(schema)
   let response
   try {
-    response = await client.messages.parse({
+    // create, not parse: parse throws on an answer cut off at max_tokens before its usage can be
+    // recorded, as a plain error the queue would retry (and pay for) again. Parsed below instead.
+    response = await client.messages.create({
       model,
       max_tokens: MAX_OUTPUT_TOKENS,
       system,
       messages: [{ role: 'user', content }],
       // Medium for every model: reading events out is extraction, not reasoning — and on Sonnet
       // (default high) a long zpravodaj's thinking would otherwise eat into MAX_OUTPUT_TOKENS.
-      output_config: { format: zodOutputFormat(schema), effort: 'medium' },
+      output_config: { format: { type: 'json_schema', schema: format.schema }, effort: 'medium' },
     })
   } catch (error) {
     // A failed call is on the ledger too (no tokens reported — an error answer isn't billed).
@@ -365,7 +378,7 @@ async function callModel<T extends z.ZodType>(
     purpose,
     model: response.model,
     requestId: (response as { _request_id?: string | null })._request_id ?? null,
-    status: response.stop_reason !== 'refusal' && response.parsed_output ? 'success' : 'error',
+    status: response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens' ? 'error' : 'success',
     inputTokens:
       response.usage.input_tokens +
       (response.usage.cache_creation_input_tokens ?? 0) +
@@ -375,15 +388,15 @@ async function callModel<T extends z.ZodType>(
   })
   if (response.stop_reason === 'refusal')
     throw new ImportAiError('AI obsah odmítla zpracovat.', 'refused')
-  if (!response.parsed_output) {
-    throw new ImportAiError(
-      response.stop_reason === 'max_tokens'
-        ? 'Zdroj je na jedno zpracování příliš dlouhý.'
-        : 'AI nevrátila čitelnou odpověď.',
-      response.stop_reason === 'max_tokens' ? 'truncated' : 'failed',
-    )
+  if (response.stop_reason === 'max_tokens')
+    throw new ImportAiError('Zdroj je na jedno zpracování příliš dlouhý.', 'truncated')
+  const text = response.content.find((block) => block.type === 'text')?.text
+  try {
+    if (text) return format.parse(text) as z.infer<T>
+  } catch {
+    // Not valid against the schema — reported below like an empty answer.
   }
-  return response.parsed_output as z.infer<T>
+  throw new ImportAiError('AI nevrátila čitelnou odpověď.', 'failed')
 }
 
 /** The events announced in `input`. */
@@ -395,16 +408,31 @@ export async function extractEventsWithAi(
   const until = context.until ?? addDays(today, IMPORT_LIMITS.horizonDays)
   const schema = z.object({ events: z.array(eventSchema(context.categoryNames)) })
   const recurrenceUntil = addDays(today, IMPORT_LIMITS.recurrenceDaysAhead)
-  const system = systemPrompt({
-    today,
-    until,
-    recurrenceUntil: recurrenceUntil < until ? recurrenceUntil : until,
-  })
-  const result = await callModel(schema, system, contentFor(input, context), {
-    model: importModel(input.kind),
-    purpose: 'events',
-    meter: context.meter,
-    inputTokenBudget: context.inputTokenBudget,
+  const content = contentFor(input, context)
+  const read = (maxEvents: number) =>
+    callModel(
+      schema,
+      systemPrompt({
+        today,
+        until,
+        recurrenceUntil: recurrenceUntil < until ? recurrenceUntil : until,
+        maxEvents,
+      }),
+      content,
+      {
+        model: importModel(input.kind),
+        purpose: 'events',
+        meter: context.meter,
+        inputTokenBudget: context.inputTokenBudget,
+      },
+    )
+  const result = await read(MAX_EVENTS_PER_CALL).catch((error: unknown) => {
+    if (!(error instanceof ImportAiError) || error.code !== 'truncated') throw error
+    logger.warn('Import answer cut off — reading fewer events', {
+      event: 'import.ai_truncated_retry',
+      maxEvents: MAX_EVENTS_RETRY,
+    })
+    return read(MAX_EVENTS_RETRY)
   })
   return toExtracted(result.events, context.categoryNames)
 }
