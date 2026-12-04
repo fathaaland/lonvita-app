@@ -564,3 +564,78 @@ export async function loadMunicipalityOptions(ids: string[]): Promise<Municipali
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'cs'))
 }
+
+export type MunicipalityDetail = {
+  id: string
+  name: string
+  rules_for_creation: string
+}
+
+export async function loadMunicipalityDetail(municipalityId: string): Promise<MunicipalityDetail> {
+  const municipality = await api.get<{
+    id: number
+    name: string
+    rulesForCreation?: string | null
+  }>(`/municipalities/${municipalityId}?depth=0`)
+  return {
+    id: String(municipality.id),
+    name: municipality.name,
+    rules_for_creation: municipality.rulesForCreation ?? 'approved_organizers',
+  }
+}
+
+/** "municipality_only" — only the obec founds events; "approved_organizers" — it approves each role. */
+export async function setRulesForCreation(
+  municipalityId: string,
+  rules: string,
+): Promise<void> {
+  await api.patch(`/municipalities/${municipalityId}`, { rulesForCreation: rules })
+}
+
+// --- Packages the obec has on ----------------------------------------------------------------
+
+export type MunicipalityServices = {
+  billingStatus: 'active' | 'suspended' | 'read_only' | 'terminated'
+  billingNextStepAt: string | null
+  licence: {
+    periodStart: string
+    periodEnd: string
+    paidUntil: string | null
+    lapsed: boolean
+    population: number | null
+    activeUsers: number
+    includedUsers: number | null
+    tier: number | null
+    growthSteps: number
+    tierRange: string | null
+    inTrial: boolean
+    trialEndsAt: string | null
+  }
+  sms: {
+    enabled: boolean
+    package: 's' | 'm' | 'l'
+    quota: number
+    hardLimit: number
+    usedParts: number
+    overageParts: number
+  }
+  scraping: {
+    enabled: boolean
+    package: 's' | 'm' | 'l'
+    maxSources: number
+    enabledSources: number
+    totalSources: number
+    slotDay: number
+    slotHour: number
+    frequency: 'weekly' | 'twice_weekly'
+    freeThisYear: boolean
+  }
+}
+
+/** The obec's packages and how much of them it has used (GET /municipalities/:id/services). The
+ * obec's own view carries no prices — only the platform sees what it pays. */
+export async function loadMunicipalityServices(
+  municipalityId: string,
+): Promise<MunicipalityServices> {
+  return api.get<MunicipalityServices>(`/municipalities/${municipalityId}/services`)
+}

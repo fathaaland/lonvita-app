@@ -18,6 +18,7 @@ import { AdminEvents } from '@/components/admin/AdminEvents'
 import { AdminOrganizers } from '@/components/admin/AdminOrganizers'
 import { AdminOverview } from '@/components/admin/AdminOverview'
 import { AdminRequests } from '@/components/admin/AdminRequests'
+import { AdminSettings } from '@/components/admin/AdminSettings'
 import {
   loadCoOrganizingRequests,
   loadEscalatedDeletionRequests,
@@ -33,13 +34,14 @@ import {
 import { useAuth } from '@/providers/auth'
 import { colors, fontSize, radius, spacing } from '@/theme'
 
-type Tab = 'overview' | 'events' | 'requests' | 'organizers'
+type Tab = 'overview' | 'events' | 'requests' | 'organizers' | 'settings'
 
 const TABS: { value: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'overview', label: 'Přehled', icon: 'bar-chart-outline' },
   { value: 'events', label: 'Akce', icon: 'calendar-outline' },
   { value: 'requests', label: 'Žádosti', icon: 'clipboard-outline' },
   { value: 'organizers', label: 'Organizátoři', icon: 'people-outline' },
+  { value: 'settings', label: 'Nastavení', icon: 'settings-outline' },
 ]
 
 export default function AdminScreen() {
@@ -246,7 +248,20 @@ export default function AdminScreen() {
           </View>
         ) : null}
 
-        {loading && !dashboard ? (
+        {tab === 'requests' ? (
+          <AdminRequests
+            municipalityId={targetMunicipalityId ?? ''}
+            onPendingCountChange={setPendingRequests}
+          />
+        ) : tab === 'organizers' ? (
+          <AdminOrganizers municipalityId={targetMunicipalityId ?? ''} />
+        ) : tab === 'settings' ? (
+          // The obec's rules and packages don't depend on the dashboard, so they stay reachable
+          // even when its numbers failed to load.
+          targetMunicipalityId ? (
+            <AdminSettings municipalityId={targetMunicipalityId} />
+          ) : null
+        ) : loading && !dashboard ? (
           <Loading />
         ) : error ? (
           <EmptyState
@@ -258,13 +273,6 @@ export default function AdminScreen() {
               </Text>
             }
           />
-        ) : tab === 'requests' ? (
-          <AdminRequests
-            municipalityId={targetMunicipalityId ?? ''}
-            onPendingCountChange={setPendingRequests}
-          />
-        ) : tab === 'organizers' ? (
-          <AdminOrganizers municipalityId={targetMunicipalityId ?? ''} />
         ) : dashboard ? (
           tab === 'overview' ? (
             <AdminOverview
@@ -327,7 +335,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingVertical: 8,
     borderRadius: radius.sm,
-    fontSize: fontSize.xs,
+    fontSize: 11,
     fontWeight: '700',
     color: colors.inkMuted,
     overflow: 'hidden',

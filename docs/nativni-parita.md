@@ -163,8 +163,8 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Akce obce, schvalování | ✅ | ✅ seznam, úprava, zrušení a správa v detailu | ✅ |
 | Organizátoři obce | ✅ | ✅ dobrovolníci i odebrání role | ✅ |
 | Dobrovolníci obce | ✅ | ⬜ | ⬜ |
-| Nastavení obce a služeb | ✅ | ⬜ | ⬜ |
-| Balíčky, SMS, import AI | ✅ | ⬜ | ⬜ |
+| Nastavení obce a služeb | ✅ | ✅ pravidla zakládání, balíčky jen pro čtení | ✅ |
+| Balíčky, SMS, import AI | ✅ | 🟡 přehled čerpání; objednávky dělá provozovatel | 🟡 |
 | Import akcí | ✅ | ⬜ | ⬜ |
 | Export dat obce | ✅ | ⬜ | ⬜ |
 | Mikroregiony | ✅ | ⬜ | ⬜ |
@@ -204,8 +204,8 @@ Většina API už existuje. Mobil občas potřebuje jiný tvar než webové serv
 
 1. Dokončit zbytek fáze 1 a 2: export do kalendáře, ruční ořez fotky, sdílený obrázek a export
    přihlášených.
-2. Fáze 3 — obec: hotový dashboard, žádosti a organizátoři; zbývá nastavení obce, balíčky,
-   import, exporty, dobrovolníci obce a fakturace.
+2. Fáze 3 — obec: hotový dashboard, žádosti, organizátoři i nastavení s balíčky; zbývá import,
+   exporty, dobrovolníci obce a fakturace.
 3. Fáze 4 — superadmin, audit, compliance a billing.
 4. Před vydáním doplnit fyzické testy na iPhonu a Androidu a projít review.
 
