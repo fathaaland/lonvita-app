@@ -1,4 +1,4 @@
-import { api, mediaUrl } from '@/lib/api'
+import { ApiError, API_ORIGIN, api, authHeaders, mediaUrl } from '@/lib/api'
 
 /** The obec's admin (admin-obce) as the app needs it: the server-computed dashboard, the requests
  * waiting on its decision and the people it has let organize. The shapes mirror the web's
@@ -728,6 +728,442 @@ export async function inviteVolunteerToEvent(
   })
 }
 
+// --- Importing events from the obec's websites ------------------------------------------------
+
+export const IMPORT_LIMITS = {
+  textMaxChars: 50_000,
+  fileMaxBytes: 4 * 1024 * 1024,
+  runStaleMinutes: 15,
+} as const
+
+export const IMPORT_WARNINGS: Record<string, string> = {
+  location_missing: 'Místo konání chybí — doplňte ho na mapě.',
+  location_not_found: 'Místo se nepodařilo najít na mapě — doplňte ho.',
+  outside_radius: 'Nalezené místo leží mimo okruh obce — zkontrolujte ho.',
+  time_missing: 'Zdroj neuvádí čas začátku — doplňte ho.',
+  no_category: 'Nepodařilo se určit kategorii — vyberte ji.',
+  possible_duplicate: 'V Lonvitě už je podobná akce ve stejný den.',
+  cancelled_at_source: 'Zdroj akci uvádí jako zrušenou.',
+  missing_at_source: 'Akce ze zdroje zmizela — zkontrolujte, jestli se koná.',
+}
+
+export const isReadyToApprove = (warnings: readonly string[] | null | undefined): boolean =>
+  (warnings ?? []).length === 0
+
+export const SYNC_NOTICES: Record<string, string> = {
+  changed: 'Na webu se akce změnila, ale v Lonvitě jste ji mezitím upravili — rozhodněte, co platí.',
+  not_applied: 'Na webu se akce změnila a změnu se nepodařilo převzít — zkontrolujte ji.',
+  cancelled_at_source: 'Web akci uvádí jako zrušenou. Zrušit ji v Lonvitě musíte sami.',
+  missing_at_source: 'Akce z webu zmizela — zkontrolujte, jestli se koná.',
+}
+
+export const SYNC_FIELD_LABELS: Record<string, string> = {
+  title: 'název',
+  start: 'začátek',
+  end: 'konec',
+  place: 'místo',
+}
+
+export type ImportSourceRow = {
+  id: string
+  url: string
+  label: string
+  enabled: boolean
+  format: string | null
+  last_run_at: string | null
+  last_success_at: string | null
+  last_error: string | null
+  /** 'robots_disallowed' offers the waiver. */
+  last_error_code: string | null
+  last_found_count: number | null
+  consecutive_failures: number
+  ignore_robots: boolean
+  ignore_robots_at: string | null
+  queued_at: string | null
+  running_since: string | null
+}
+
+type RawImportSource = {
+  id: number
+  url: string
+  label?: string | null
+  enabled?: boolean | null
+  format?: string | null
+  lastRunAt?: string | null
+  lastSuccessAt?: string | null
+  lastError?: string | null
+  lastErrorCode?: string | null
+  lastFoundCount?: number | null
+  consecutiveFailures?: number | null
+  ignoreRobots?: boolean | null
+  ignoreRobotsAt?: string | null
+  queuedAt?: string | null
+  runningSince?: string | null
+}
+
+const mapImportSource = (source: RawImportSource): ImportSourceRow => ({
+  id: String(source.id),
+  url: source.url,
+  label: source.label || source.url,
+  enabled: source.enabled !== false,
+  format: source.format ?? null,
+  last_run_at: source.lastRunAt ?? null,
+  last_success_at: source.lastSuccessAt ?? null,
+  last_error: source.lastError ?? null,
+  last_error_code: source.lastErrorCode ?? null,
+  last_found_count: source.lastFoundCount ?? null,
+  consecutive_failures: source.consecutiveFailures ?? 0,
+  ignore_robots: Boolean(source.ignoreRobots),
+  ignore_robots_at: source.ignoreRobotsAt ?? null,
+  queued_at: source.queuedAt ?? null,
+  running_since: source.runningSince ?? null,
+})
+
+const isFresh = (iso: string | null, now: number) =>
+  Boolean(iso) && now - new Date(iso as string).getTime() < IMPORT_LIMITS.runStaleMinutes * 60_000
+
+/** What the source is up to: being read, waiting for the worker, or neither. */
+export function importSourceActivity(
+  source: ImportSourceRow,
+  now = Date.now(),
+): 'running' | 'queued' | null {
+  if (!source.enabled) return null
+  if (isFresh(source.running_since, now)) return 'running'
+  const queuedAfterLastRun =
+    source.queued_at &&
+    (!source.last_run_at || new Date(source.queued_at) > new Date(source.last_run_at))
+  return queuedAfterLastRun && isFresh(source.queued_at, now) ? 'queued' : null
+}
+
+export async function loadImportSources(municipalityId: string): Promise<ImportSourceRow[]> {
+  const params = new URLSearchParams({
+    'where[municipality][equals]': municipalityId,
+    'where[organization][exists]': 'false',
+    depth: '0',
+    limit: '50',
+    sort: 'createdAt',
+  })
+  const result = await api.get<{ docs: RawImportSource[] }>(`/event-sources?${params.toString()}`)
+  return result.docs.map(mapImportSource)
+}
+
+/** The form asks first: the web is theirs, or its operator lets them take events from it. */
+export async function addImportSource(municipalityId: string, url: string): Promise<void> {
+  await api.post('/event-sources', {
+    municipality: Number(municipalityId),
+    url,
+    ownerConsent: true,
+  })
+}
+
+export async function setImportSourceEnabled(sourceId: string, enabled: boolean): Promise<void> {
+  await api.patch(`/event-sources/${sourceId}`, { enabled })
+}
+
+export async function setImportSourceIgnoreRobots(
+  sourceId: string,
+  ignoreRobots: boolean,
+): Promise<void> {
+  await api.patch(`/event-sources/${sourceId}`, { ignoreRobots })
+}
+
+export async function deleteImportSource(sourceId: string): Promise<void> {
+  await api.del(`/event-sources/${sourceId}`)
+}
+
+export async function runImportSource(sourceId: string): Promise<void> {
+  await api.post(`/import/sources/${sourceId}/run`)
+}
+
+export type ImportCandidateRow = {
+  id: string
+  title: string
+  description: string | null
+  starts_at: string
+  time_known: boolean
+  ends_at: string | null
+  location_text: string | null
+  detail_url: string | null
+  category_ids: string[]
+  is_paid: boolean
+  price_czk: number | null
+  warnings: string[]
+  origin: 'source' | 'text' | 'file'
+  origin_label: string | null
+  duplicate_of: string | null
+}
+
+type RawImportCandidate = {
+  id: number
+  title: string
+  description?: string | null
+  startsAt: string
+  timeKnown?: boolean | null
+  endsAt?: string | null
+  locationText?: string | null
+  detailUrl?: string | null
+  categories?: (number | { id: number })[] | null
+  isPaid?: boolean | null
+  priceCzk?: number | null
+  warnings?: unknown
+  origin: ImportCandidateRow['origin']
+  originLabel?: string | null
+  duplicateOf?: RawRelation
+}
+
+const mapImportCandidate = (candidate: RawImportCandidate): ImportCandidateRow => ({
+  id: String(candidate.id),
+  title: candidate.title,
+  description: candidate.description ?? null,
+  starts_at: candidate.startsAt,
+  time_known: candidate.timeKnown !== false,
+  ends_at: candidate.endsAt ?? null,
+  location_text: candidate.locationText ?? null,
+  detail_url: candidate.detailUrl ?? null,
+  category_ids: (candidate.categories ?? [])
+    .map(relationId)
+    .filter((id): id is string => Boolean(id)),
+  is_paid: Boolean(candidate.isPaid),
+  price_czk: candidate.priceCzk ?? null,
+  warnings: Array.isArray(candidate.warnings) ? (candidate.warnings as string[]) : [],
+  origin: candidate.origin,
+  origin_label: candidate.originLabel ?? null,
+  duplicate_of: relationId(candidate.duplicateOf),
+})
+
+/** The obec's candidates still waiting for a decision whose start is ahead, soonest first. */
+export async function loadPendingImportCandidates(
+  municipalityId: string,
+): Promise<ImportCandidateRow[]> {
+  const params = new URLSearchParams({
+    'where[municipality][equals]': municipalityId,
+    'where[organization][exists]': 'false',
+    'where[status][equals]': 'pending',
+    'where[startsAt][greater_than]': new Date().toISOString(),
+    depth: '0',
+    limit: '300',
+    sort: 'startsAt',
+  })
+  const result = await api.get<{ docs: RawImportCandidate[] }>(
+    `/event-import-candidates?${params.toString()}`,
+  )
+  return result.docs.map(mapImportCandidate)
+}
+
+export async function approveImportCandidate(id: string): Promise<string> {
+  const result = await api.post<{ eventId: number }>(`/import/candidates/${id}/approve`, {})
+  return String(result.eventId)
+}
+
+export async function approveImportCandidates(
+  ids: string[],
+): Promise<{ id: string; eventId?: string; error?: string }[]> {
+  const result = await api.post<{
+    results: { id: number; eventId?: number; error?: string }[]
+  }>('/import/candidates/approve', { ids: ids.map(Number) })
+  return result.results.map((row) => ({
+    id: String(row.id),
+    eventId: row.eventId ? String(row.eventId) : undefined,
+    error: row.error,
+  }))
+}
+
+export async function rejectImportCandidate(id: string): Promise<void> {
+  await api.post(`/import/candidates/${id}/reject`)
+}
+
+export type ImportSyncRow = {
+  id: string
+  event_id: string | null
+  title: string
+  starts_at: string
+  time_known: boolean
+  location_text: string | null
+  detail_url: string | null
+  origin_label: string | null
+  notices: { code: string; fields?: string[] }[]
+  noticed_at: string | null
+}
+
+type RawImportSync = {
+  id: number
+  event?: RawRelation
+  title: string
+  startsAt: string
+  timeKnown?: boolean | null
+  locationText?: string | null
+  detailUrl?: string | null
+  originLabel?: string | null
+  syncNotices?: unknown
+  noticedAt?: string | null
+}
+
+/** A taken-over event its source changed in a way the import left to the owner. */
+export async function loadImportSyncNotices(municipalityId: string): Promise<ImportSyncRow[]> {
+  const params = new URLSearchParams({
+    'where[municipality][equals]': municipalityId,
+    'where[organization][exists]': 'false',
+    'where[status][equals]': 'approved',
+    'where[syncNeedsReview][equals]': 'true',
+    depth: '0',
+    limit: '100',
+    sort: '-noticedAt',
+  })
+  const result = await api.get<{ docs: RawImportSync[] }>(
+    `/event-import-candidates?${params.toString()}`,
+  )
+  return result.docs.map((row) => ({
+    id: String(row.id),
+    event_id: relationId(row.event),
+    title: row.title,
+    starts_at: row.startsAt,
+    time_known: row.timeKnown !== false,
+    location_text: row.locationText ?? null,
+    detail_url: row.detailUrl ?? null,
+    origin_label: row.originLabel ?? null,
+    notices: Array.isArray(row.syncNotices) ? (row.syncNotices as ImportSyncRow['notices']) : [],
+    noticed_at: row.noticedAt ?? null,
+  }))
+}
+
+/** "Převzít z webu" or "Beru na vědomí". */
+export async function decideImportSync(id: string, action: 'apply' | 'dismiss'): Promise<void> {
+  await api.post(`/import/candidates/${id}/sync`, { action })
+}
+
+export type ImportRunRow = {
+  id: string
+  status: 'running' | 'success' | 'unchanged' | 'failed' | 'skipped'
+  error: string | null
+  found: number | null
+  created: number | null
+  started_at: string
+}
+
+type RawImportRun = {
+  id: number
+  status: ImportRunRow['status']
+  error?: string | null
+  found?: number | null
+  created?: number | null
+  startedAt: string
+}
+
+const mapImportRun = (run: RawImportRun): ImportRunRow => ({
+  id: String(run.id),
+  status: run.status,
+  error: run.error ?? null,
+  found: run.found ?? null,
+  created: run.created ?? null,
+  started_at: run.startedAt,
+})
+
+/** How the manual import queued as `jobId` went — null while it waits for the worker. */
+export async function loadImportRunByJob(jobId: string): Promise<ImportRunRow | null> {
+  const params = new URLSearchParams({
+    'where[jobId][equals]': jobId,
+    sort: '-startedAt',
+    depth: '0',
+    limit: '1',
+  })
+  const result = await api.get<{ docs: RawImportRun[] }>(`/import-runs?${params.toString()}`)
+  return result.docs[0] ? mapImportRun(result.docs[0]) : null
+}
+
+export async function loadLatestSourceRun(sourceId: string): Promise<ImportRunRow | null> {
+  const params = new URLSearchParams({
+    'where[source][equals]': sourceId,
+    sort: '-startedAt',
+    depth: '0',
+    limit: '1',
+  })
+  const result = await api.get<{ docs: RawImportRun[] }>(`/import-runs?${params.toString()}`)
+  return result.docs[0] ? mapImportRun(result.docs[0]) : null
+}
+
+/** Pasted text or a file someone else started that the worker is still reading. */
+export async function loadRunningManualImports(
+  municipalityId: string,
+): Promise<ImportRunRow[]> {
+  const since = new Date(
+    Date.now() - IMPORT_LIMITS.runStaleMinutes * 60_000,
+  ).toISOString()
+  const params = new URLSearchParams({
+    'where[municipality][equals]': municipalityId,
+    'where[organization][exists]': 'false',
+    'where[source][exists]': 'false',
+    'where[status][equals]': 'running',
+    'where[startedAt][greater_than]': since,
+    depth: '0',
+    limit: '10',
+    sort: '-startedAt',
+  })
+  const result = await api.get<{ docs: RawImportRun[] }>(`/import-runs?${params.toString()}`)
+  return result.docs.map(mapImportRun)
+}
+
+/** A pasted program on its way — `jobId` finds how it went (loadImportRunByJob). */
+export async function importFromText(
+  municipalityId: string,
+  text: string,
+): Promise<string | null> {
+  const result = await api.post<{ jobId?: string | null }>('/import/text', {
+    municipalityId: Number(municipalityId),
+    text,
+  })
+  return result?.jobId ?? null
+}
+
+/** A PDF or photo of a programme, read by the same AI import. */
+export async function importFromFile(
+  municipalityId: string,
+  file: { uri: string; name: string; type: string },
+): Promise<string | null> {
+  const form = new FormData()
+  form.append('municipalityId', municipalityId)
+  // React Native's FormData takes the file descriptor, not a Blob.
+  form.append('file', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob)
+  const response = await fetch(`${API_ORIGIN}/api/import/file`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: form,
+  })
+  const body = (await response.json().catch(() => null)) as {
+    jobId?: string | null
+    error?: string
+  } | null
+  if (!response.ok) {
+    throw new ApiError(body?.error ?? 'Soubor se nepodařilo nahrát.', response.status)
+  }
+  return body?.jobId ?? null
+}
+
+// --- Exports ----------------------------------------------------------------------------------
+
+export type ExportStatus = 'queued' | 'processing' | 'done' | 'failed'
+
+export type ExportStatusResponse = {
+  id: number
+  status: ExportStatus
+  fileName: string | null
+  error: string | null
+}
+
+/** Everything of the obec as a ZIP of CSVs — any time, and what it takes along when its contract
+ * ends. The worker renders it; `status` is polled until it settles. */
+export async function requestMunicipalityArchive(municipalityId: string): Promise<string> {
+  const result = await api.post<{ id: number }>('/exports', {
+    kind: 'municipality-archive',
+    format: 'zip',
+    params: { municipalityId },
+  })
+  return String(result.id)
+}
+
+export async function loadExportStatus(exportId: string): Promise<ExportStatusResponse> {
+  return api.get<ExportStatusResponse>(`/exports/${exportId}`)
+}
+
 // --- Events table ---------------------------------------------------------------------------
 
 /** Cancels an event (soft-delete) — the dashboard's events row still has the server-side
@@ -768,6 +1204,8 @@ export type MunicipalityDetail = {
   id: string
   name: string
   rules_for_creation: string
+  import_ai_enabled: boolean
+  sms_enabled: boolean
 }
 
 export async function loadMunicipalityDetail(municipalityId: string): Promise<MunicipalityDetail> {
@@ -775,11 +1213,15 @@ export async function loadMunicipalityDetail(municipalityId: string): Promise<Mu
     id: number
     name: string
     rulesForCreation?: string | null
+    importAiEnabled?: boolean | null
+    smsEnabled?: boolean | null
   }>(`/municipalities/${municipalityId}?depth=0`)
   return {
     id: String(municipality.id),
     name: municipality.name,
     rules_for_creation: municipality.rulesForCreation ?? 'approved_organizers',
+    import_ai_enabled: municipality.importAiEnabled === true,
+    sms_enabled: municipality.smsEnabled === true,
   }
 }
 

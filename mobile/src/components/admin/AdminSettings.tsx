@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { Chip } from '@/components/Chip'
+import { MunicipalityDataExportCard } from '@/components/admin/MunicipalityDataExportCard'
 import {
   loadMunicipalityDetail,
   loadMunicipalityServices,
@@ -305,6 +306,8 @@ export function AdminSettings({ municipalityId }: { municipalityId: string }) {
           </>
         )}
       </View>
+
+      <MunicipalityDataExportCard municipalityId={municipalityId} />
     </View>
   )
 }

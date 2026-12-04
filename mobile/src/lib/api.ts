@@ -25,6 +25,11 @@ export function setApiToken(token: string | null) {
   authToken = token
 }
 
+/** Headers for native downloads that go straight to the server (File.downloadFileAsync). */
+export function authHeaders(): Record<string, string> {
+  return authToken ? { Authorization: `JWT ${authToken}` } : {}
+}
+
 /** Called once when the server refuses the token (expired session, password reset, sign-out). */
 export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler

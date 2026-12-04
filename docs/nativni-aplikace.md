@@ -90,8 +90,9 @@ Proč ne Capacitor / WebView:
 - správa obce: přepínač více obcí, dashboard s obdobími a komunitní zprávou, seznam akcí obce
   (úprava a zrušení), žádosti (role organizátorů, spolupořádání, odchod z akce, stížnosti na
   recenze), organizátoři obce s přístupem k dobrovolníkům a odebráním role, dobrovolníci obce
-  (hledání v poolu, odebírání, pozvánky do poolu i na akci) a nastavení obce
-  (pravidla zakládání akcí, balíčky licence, SMS a importu jen pro čtení),
+  (hledání v poolu, odebírání, pozvánky do poolu i na akci), nastavení obce
+  (pravidla zakládání akcí, balíčky licence, SMS a importu jen pro čtení), import akcí
+  (zdroje, ruční text i PDF/fotka, převzetí a změny z webu) a export všech dat obce do ZIP,
 - Oznámení: seznam, označení přečteného, „označit vše“, deep link z push,
 - Profil: avatar z kamery/galerie, passkeys, push oprávnění, odkazy na dokumenty,
   **smazání účtu** (App Store 5.1.1(v)),
@@ -292,7 +293,7 @@ eas submit -p ios --profile production
 
 - KYC / ověření obličeje podle dokladu (právně i technicky samostatný projekt).
 - Platby v aplikaci (Apple/Google by vyžadovaly IAP).
-- Import akcí, balíčky, exporty a fakturace obce (zůstává na webu).
+- Fakturace a správa licencí obce (zůstává na webu).
 - Offline vytváření a úprava akcí.
 
 ## 7. Odhad nákladů a času

@@ -15,6 +15,7 @@ import { AppHeader } from '@/components/AppHeader'
 import { EmptyState } from '@/components/EmptyState'
 import { SignInPrompt } from '@/components/SignInPrompt'
 import { AdminEvents } from '@/components/admin/AdminEvents'
+import { AdminImport } from '@/components/admin/AdminImport'
 import { AdminOrganizers } from '@/components/admin/AdminOrganizers'
 import { AdminOverview } from '@/components/admin/AdminOverview'
 import { AdminRequests } from '@/components/admin/AdminRequests'
@@ -35,7 +36,7 @@ import {
 import { useAuth } from '@/providers/auth'
 import { colors, fontSize, radius, spacing } from '@/theme'
 
-type Tab = 'overview' | 'events' | 'volunteers' | 'organizers' | 'requests' | 'settings'
+type Tab = 'overview' | 'events' | 'volunteers' | 'organizers' | 'requests' | 'import' | 'settings'
 
 const TABS: { value: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'overview', label: 'Přehled', icon: 'bar-chart-outline' },
@@ -43,6 +44,7 @@ const TABS: { value: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[
   { value: 'volunteers', label: 'Dobrovolníci', icon: 'hand-left-outline' },
   { value: 'organizers', label: 'Organizátoři', icon: 'people-outline' },
   { value: 'requests', label: 'Žádosti', icon: 'clipboard-outline' },
+  { value: 'import', label: 'Import akcí', icon: 'download-outline' },
   { value: 'settings', label: 'Nastavení', icon: 'settings-outline' },
 ]
 
@@ -57,6 +59,7 @@ export default function AdminScreen() {
   const [selectedMunicipalityId, setSelectedMunicipalityId] = useState<string | null>(null)
   const [dashboard, setDashboard] = useState<MunicipalityDashboard | null>(null)
   const [pendingRequests, setPendingRequests] = useState(0)
+  const [pendingImports, setPendingImports] = useState(0)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -199,6 +202,7 @@ export default function AdminScreen() {
                   onPress={() => {
                     setSelectedMunicipalityId(option.id)
                     setDashboard(null)
+                    setPendingImports(0)
                   }}
                   style={[styles.municipalityChip, active && styles.municipalityChipActive]}
                 >
@@ -216,7 +220,12 @@ export default function AdminScreen() {
         >
           {TABS.map((item) => {
             const active = item.value === tab
-            const badge = item.value === 'requests' ? pendingRequests : 0
+            const badge =
+              item.value === 'requests'
+                ? pendingRequests
+                : item.value === 'import'
+                  ? pendingImports
+                  : 0
             return (
               <Text
                 key={item.value}
@@ -273,6 +282,14 @@ export default function AdminScreen() {
           ) : null
         ) : tab === 'organizers' ? (
           <AdminOrganizers municipalityId={targetMunicipalityId ?? ''} />
+        ) : tab === 'import' ? (
+          // Import stands alone from the dashboard too — its sources and candidates load by obec.
+          targetMunicipalityId ? (
+            <AdminImport
+              municipalityId={targetMunicipalityId}
+              onPendingCountChange={setPendingImports}
+            />
+          ) : null
         ) : tab === 'settings' ? (
           // The obec's rules and packages don't depend on the dashboard, so they stay reachable
           // even when its numbers failed to load.
