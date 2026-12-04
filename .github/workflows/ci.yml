@@ -124,10 +124,17 @@ jobs:
             exit 1
           fi
 
-  integration:
-    name: Integration tests
+  # The files run one after another inside a job (vitest.config.mts: fileParallelism off, they share a
+  # database), so the suite is split across parallel jobs instead — each with its own Postgres, Valkey
+  # and MinIO. To add shards, change the 4 in the name, the matrix and --shard together.
+  integration-shard:
+    name: Integration tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:17-alpine
@@ -176,4 +183,20 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:int
+      - run: pnpm test:int --shard=${{ matrix.shard }}/4
+
+  # Branch protection and the production build (scripts/wait-for-ci.mjs) wait for a check of this
+  # name — it passes only when every shard did.
+  integration:
+    name: Integration tests
+    if: always()
+    needs: integration-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.integration-shard.result }}
+        run: |
+          echo "Shards: $RESULT"
+          test "$RESULT" = success
