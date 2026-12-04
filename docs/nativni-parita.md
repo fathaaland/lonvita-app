@@ -79,7 +79,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Záložka „Pořádám“ | ✅ | ✅ | ✅ |
 | Spolupořádané akce | ✅ | ✅ | ✅ |
 | Docházka (účast, omluva) | ✅ | ✅ u správy akce | ✅ |
-| Hodnocení akce | ✅ | ⬜ | ⬜ |
+| Hodnocení akce | ✅ | 🟡 z „Moje akce“ po potvrzené účasti | 🟡 |
 | Hodnocení dobrovolníka | ✅ | ✅ u správy akce | ✅ |
 | Export do kalendáře | ✅ | ⬜ | ⬜ |
 

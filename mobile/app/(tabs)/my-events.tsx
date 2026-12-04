@@ -14,9 +14,11 @@ import { Button } from '@/components/Button'
 import { Chip } from '@/components/Chip'
 import { EmptyState } from '@/components/EmptyState'
 import { EventCard } from '@/components/EventCard'
+import { EventFeedbackSheet } from '@/components/EventFeedbackSheet'
 import { SignInPrompt } from '@/components/SignInPrompt'
 import { api, where } from '@/lib/api'
 import { loadOrganizedEvents } from '@/lib/events'
+import { loadMyFeedbackRegistrationIds, mayRateEvent } from '@/lib/feedback'
 import { isPast } from '@/lib/format'
 import { mapMyRegistration, type RawRegistrationWithEvent } from '@/lib/map'
 import { useAuth } from '@/providers/auth'
@@ -45,6 +47,8 @@ export default function MyEventsScreen() {
   } = useAuth()
   const [registrations, setRegistrations] = useState<MyRegistration[]>([])
   const [organized, setOrganized] = useState<EventRow[]>([])
+  const [feedbackDone, setFeedbackDone] = useState<Set<string>>(new Set())
+  const [feedbackRegistration, setFeedbackRegistration] = useState<MyRegistration | null>(null)
   const [segment, setSegment] = useState<Segment>('upcoming')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -61,8 +65,15 @@ export default function MyEventsScreen() {
           api.get<{ docs: RawRegistrationWithEvent[] }>(`/registrations?${query}`),
           loadOrganizedEvents(user.id, administeredMunicipalityIds),
         ])
-        setRegistrations(registrationResult.docs.map(mapMyRegistration))
+        const mapped = registrationResult.docs.map(mapMyRegistration)
+        setRegistrations(mapped)
         setOrganized(organizedRows)
+        const rateableIds = mapped.filter((registration) => mayRateEvent(registration)).map((registration) => registration.id)
+        setFeedbackDone(
+          rateableIds.length > 0
+            ? await loadMyFeedbackRegistrationIds(rateableIds).catch(() => new Set<string>())
+            : new Set<string>(),
+        )
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : 'Vaše akce se nepodařilo načíst.')
       } finally {
@@ -272,6 +283,15 @@ export default function MyEventsScreen() {
                 event={item.events!}
                 onPress={() => router.push(`/events/${item.events!.id}`)}
               />
+              {segment === 'past' && mayRateEvent(item) && !feedbackDone.has(item.id) ? (
+                <Button
+                  label="Ohodnotit akci"
+                  size="sm"
+                  variant="secondary"
+                  icon="star-outline"
+                  onPress={() => setFeedbackRegistration(item)}
+                />
+              ) : null}
             </View>
           )
         }}
@@ -305,6 +325,14 @@ export default function MyEventsScreen() {
         }
       />
       )}
+      <EventFeedbackSheet
+        registration={feedbackRegistration}
+        onClose={() => setFeedbackRegistration(null)}
+        onSubmitted={(registrationId) => {
+          setFeedbackDone((current) => new Set(current).add(registrationId))
+          setFeedbackRegistration(null)
+        }}
+      />
     </SafeAreaView>
   )
 }
