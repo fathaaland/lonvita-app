@@ -175,10 +175,10 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 
 | Funkce | Web | Mobil | Stav |
 |---|---|---|---|
-| Přehled obcí | ✅ | ⬜ | ⬜ |
-| Detail obce, uživatelé, role | ✅ | ⬜ | ⬜ |
-| Vytvoření uživatele | ✅ | ⬜ | ⬜ |
-| Anonymizace účtu | ✅ | ⬜ | ⬜ |
+| Přehled obcí | ✅ | ✅ seznam, vytvoření, úprava i smazání | ✅ |
+| Detail obce, uživatelé, role | ✅ | ✅ obec i profily a role v obcích | ✅ |
+| Vytvoření uživatele | ✅ | ✅ | ✅ |
+| Anonymizace účtu | ✅ | ✅ | ✅ |
 | Organizace | ✅ | ⬜ | ⬜ |
 | Compliance | ✅ | ⬜ | ⬜ |
 | Fakturace, snapshoty, erasure | ✅ | ⬜ | ⬜ |

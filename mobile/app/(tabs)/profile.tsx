@@ -413,6 +413,25 @@ export default function ProfileScreen() {
           </Pressable>
         ) : null}
 
+        {isSuperAdmin ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/superadmin')}
+            style={[styles.adminCard, styles.superadminCard]}
+          >
+            <View style={styles.adminIcon}>
+              <Ionicons name="shield-checkmark-outline" size={22} color={colors.purpleDark} />
+            </View>
+            <View style={styles.adminText}>
+              <Text style={styles.adminTitle}>Superadmin</Text>
+              <Text style={styles.adminHint}>
+                Obce, uživatelé a role celé platformy
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.inkFaint} />
+          </Pressable>
+        ) : null}
+
         <Button
           label="Upravit profil a notifikace"
           icon="create-outline"
@@ -688,6 +707,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  superadminCard: { backgroundColor: colors.sandPale, borderColor: colors.sand },
   adminText: { flex: 1, gap: 2 },
   adminTitle: { fontSize: fontSize.md, fontWeight: '800', color: colors.purpleDark },
   adminHint: { fontSize: fontSize.xs, color: colors.inkMuted, lineHeight: 17 },
