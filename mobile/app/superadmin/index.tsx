@@ -1,0 +1,200 @@
+import { Ionicons } from '@expo/vector-icons'
+import { useRouter } from 'expo-router'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+
+import { AppHeader } from '@/components/AppHeader'
+import { EmptyState } from '@/components/EmptyState'
+import { SignInPrompt } from '@/components/SignInPrompt'
+import { SuperadminMunicipalities } from '@/components/superadmin/SuperadminMunicipalities'
+import { SuperadminUsers } from '@/components/superadmin/SuperadminUsers'
+import {
+  loadSuperAdminMunicipalities,
+  loadSuperAdminUsers,
+  type SuperAdminMunicipality,
+  type SuperAdminUser,
+} from '@/lib/superadmin'
+import { useAuth } from '@/providers/auth'
+import { colors, fontSize, radius, spacing } from '@/theme'
+
+type Tab = 'municipalities' | 'users'
+
+const TABS: { value: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { value: 'municipalities', label: 'Obce', icon: 'business-outline' },
+  { value: 'users', label: 'Uživatelé', icon: 'people-outline' },
+]
+
+/** The platform superadmin (Users.role === 'admin') — obce and people across the whole platform.
+ * The rest of the web's superadmin (role requests, organizations, mikroregions, import, billing,
+ * compliance) is added tab by tab. */
+export default function SuperadminScreen() {
+  const router = useRouter()
+  const { status, isSuperAdmin } = useAuth()
+
+  const [tab, setTab] = useState<Tab>('municipalities')
+  const [municipalities, setMunicipalities] = useState<SuperAdminMunicipality[]>([])
+  const [users, setUsers] = useState<SuperAdminUser[]>([])
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const [loadedMunicipalities, loadedUsers] = await Promise.all([
+        loadSuperAdminMunicipalities(),
+        loadSuperAdminUsers(),
+      ])
+      setMunicipalities(loadedMunicipalities)
+      setUsers(loadedUsers)
+      setError(null)
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Superadmin se nepodařilo načíst.',
+      )
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (status !== 'signedIn' || !isSuperAdmin) return
+    void load()
+  }, [load, status, isSuperAdmin])
+
+  const refresh = () => {
+    setRefreshing(true)
+    void load()
+  }
+
+  if (status === 'loading') {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+        <AppHeader title="Superadmin" onBack={() => router.back()} />
+        <View style={styles.center}>
+          <ActivityIndicator color={colors.purple} />
+        </View>
+      </SafeAreaView>
+    )
+  }
+
+  if (status !== 'signedIn') {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+        <AppHeader title="Superadmin" onBack={() => router.back()} />
+        <SignInPrompt
+          icon="shield-outline"
+          title="Přihlaste se"
+          message="Superadmin vidí obce a účty celé platformy až po přihlášení."
+        />
+      </SafeAreaView>
+    )
+  }
+
+  if (!isSuperAdmin) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+        <AppHeader title="Superadmin" onBack={() => router.back()} />
+        <EmptyState
+          title="Přístup jen pro superadmina"
+          message="Tuhle část vidí jen provozovatel Lonvity."
+        />
+      </SafeAreaView>
+    )
+  }
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      <AppHeader title="Superadmin" onBack={() => router.back()} />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      >
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabs}
+        >
+          {TABS.map((item) => {
+            const active = item.value === tab
+            return (
+              <Text
+                key={item.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => setTab(item.value)}
+                style={[styles.tab, active && styles.tabActive]}
+              >
+                {item.label}
+              </Text>
+            )
+          })}
+        </ScrollView>
+
+        {error ? (
+          <EmptyState
+            title="Nepodařilo se načíst data"
+            message={error}
+            action={
+              <Text style={styles.retry} onPress={() => void load()}>
+                Zkusit znovu
+              </Text>
+            }
+          />
+        ) : loading ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={colors.purple} />
+            <Text style={styles.loadingText}>Načítám platformu…</Text>
+          </View>
+        ) : tab === 'municipalities' ? (
+          <SuperadminMunicipalities municipalities={municipalities} onChanged={() => void load()} />
+        ) : (
+          <SuperadminUsers
+            users={users}
+            municipalities={municipalities}
+            onChanged={() => void load()}
+          />
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  )
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
+  content: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xxxl,
+    gap: spacing.lg,
+  },
+  tabs: { flexDirection: 'row', gap: spacing.xs, paddingVertical: 2 },
+  tab: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    fontSize: fontSize.sm,
+    fontWeight: '700',
+    color: colors.inkMuted,
+    overflow: 'hidden',
+  },
+  tabActive: {
+    backgroundColor: colors.surface,
+    borderColor: colors.borderStrong,
+    color: colors.ink,
+  },
+  center: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl },
+  loadingText: { fontSize: fontSize.sm, color: colors.inkMuted },
+  retry: { fontSize: fontSize.sm, fontWeight: '700', color: colors.purpleDark, textAlign: 'center' },
+})

@@ -24,9 +24,11 @@ import { Events } from './collections/Events'
 import { Registrations } from './collections/Registrations'
 import { EventFeedback } from './collections/EventFeedback'
 import { AuthIdentities } from './collections/AuthIdentities'
+import { WebAuthnCredentials } from './collections/WebAuthnCredentials'
 import { Consents } from './collections/Consents'
 import { AuditLog } from './collections/AuditLog'
 import { Notifications } from './collections/Notifications'
+import { DeviceTokens } from './collections/DeviceTokens'
 import { OrganizerRequests } from './collections/OrganizerRequests'
 import { CoOrganizingRequests } from './collections/CoOrganizingRequests'
 import { EventDeletionRequests } from './collections/EventDeletionRequests'
@@ -163,9 +165,11 @@ export default buildConfig({
     Registrations,
     EventFeedback,
     AuthIdentities,
+    WebAuthnCredentials,
     Consents,
     AuditLog,
     Notifications,
+    DeviceTokens,
     OrganizerRequests,
     CoOrganizingRequests,
     EventDeletionRequests,

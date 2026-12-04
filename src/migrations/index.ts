@@ -63,6 +63,8 @@ import * as migration_20261121_073931_email_notification_categories from './2026
 import * as migration_20261121_081033_sms_organization from './20261121_081033_sms_organization';
 import * as migration_20261122_213731_email_verified_at from './20261122_213731_email_verified_at';
 import * as migration_20261201_203830_event_tips_digest from './20261201_203830_event_tips_digest';
+import * as migration_20261203_120000_webauthn_credentials from './20261203_120000_webauthn_credentials';
+import * as migration_20261203_130000_device_tokens from './20261203_130000_device_tokens';
 
 export const migrations = [
   {
@@ -389,5 +391,15 @@ export const migrations = [
     up: migration_20261201_203830_event_tips_digest.up,
     down: migration_20261201_203830_event_tips_digest.down,
     name: '20261201_203830_event_tips_digest'
+  },
+  {
+    up: migration_20261203_120000_webauthn_credentials.up,
+    down: migration_20261203_120000_webauthn_credentials.down,
+    name: '20261203_120000_webauthn_credentials'
+  },
+  {
+    up: migration_20261203_130000_device_tokens.up,
+    down: migration_20261203_130000_device_tokens.down,
+    name: '20261203_130000_device_tokens'
   },
 ];

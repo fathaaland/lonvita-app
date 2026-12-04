@@ -1,5 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
+import { sendPushToUser } from '@/lib/notifications/push'
+
 export const Notifications: CollectionConfig = {
   slug: 'notifications',
   labels: {
@@ -71,5 +73,23 @@ export const Notifications: CollectionConfig = {
       },
     },
   ],
+  hooks: {
+    // Every in-app notification also reaches the phone, if the account has a live push token.
+    // Fire-and-forget: the row is already written, and a dead phone must not fail the operation.
+    afterChange: [
+      ({ doc, operation, req }) => {
+        if (operation !== 'create') return
+        const userId = typeof doc.user === 'object' ? doc.user.id : doc.user
+        if (userId == null) return
+        void sendPushToUser(req.payload, userId, {
+          title: doc.title,
+          message: doc.message,
+          link: doc.link,
+        }).catch((error) =>
+          req.payload.logger.error({ err: error, userId }, 'Push notification failed'),
+        )
+      },
+    ],
+  },
   timestamps: true,
 }

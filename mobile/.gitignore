@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+dist/
+build/
+*.log
+.env
+.env.local
+# Signing material never belongs in git. google-services.json / GoogleService-Info.plist are client
+# configuration (not secrets) and EAS needs them; the FCM service-account key goes to EAS credentials.
+*.jks
+*.p8
+*.p12
+*.mobileprovision
