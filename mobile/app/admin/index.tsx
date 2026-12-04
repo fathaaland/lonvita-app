@@ -21,6 +21,8 @@ import { AdminOverview } from '@/components/admin/AdminOverview'
 import { AdminRequests } from '@/components/admin/AdminRequests'
 import { AdminSettings } from '@/components/admin/AdminSettings'
 import { AdminVolunteers } from '@/components/admin/AdminVolunteers'
+import { BillingStatusNotice } from '@/components/admin/BillingStatusNotice'
+import { RegionNotice } from '@/components/admin/RegionNotice'
 import {
   loadCoOrganizingRequests,
   loadEscalatedDeletionRequests,
@@ -211,6 +213,16 @@ export default function AdminScreen() {
               )
             })}
           </ScrollView>
+        ) : null}
+
+        {targetMunicipalityId ? (
+          <>
+            <BillingStatusNotice municipalityId={targetMunicipalityId} />
+            <RegionNotice
+              municipalityId={targetMunicipalityId}
+              municipalityName={municipalityName}
+            />
+          </>
         ) : null}
 
         <ScrollView

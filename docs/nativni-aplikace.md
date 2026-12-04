@@ -93,6 +93,7 @@ Proč ne Capacitor / WebView:
   (hledání v poolu, odebírání, pozvánky do poolu i na akci), nastavení obce
   (pravidla zakládání akcí, balíčky licence, SMS a importu jen pro čtení), import akcí
   (zdroje, ruční text i PDF/fotka, převzetí a změny z webu) a export všech dat obce do ZIP,
+  včetně upozornění na mikroregion a stav licence,
 - Oznámení: seznam, označení přečteného, „označit vše“, deep link z push,
 - Profil: avatar z kamery/galerie, passkeys, push oprávnění, odkazy na dokumenty,
   **smazání účtu** (App Store 5.1.1(v)),

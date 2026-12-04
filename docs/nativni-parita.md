@@ -15,7 +15,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | 0 | Účet, přihlášení, push, passkeys, Turnstile, deep linky | ✅ (čeká na device test) |
 | 1 | Plná parita účastníka | 🟡 |
 | 2 | Organizátor | 🟡 |
-| 3 | Správce obce | ⬜ |
+| 3 | Správce obce | ✅ (čeká na device test) |
 | 4 | Superadmin, billing, audit, compliance, import | ⬜ |
 
 ---
@@ -65,8 +65,8 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Potvrzení a stav přihlášky | ✅ | ✅ | ✅ |
 | Kontakt na organizátora | ✅ | ✅ | ✅ |
 | Spolupořadatelé | ✅ | ✅ zobrazení | ✅ |
-| Dobrovolnická nabídka | ✅ | ⬜ | ⬜ |
-| Zpětná vazba po akci | ✅ | ⬜ | ⬜ |
+| Dobrovolnická nabídka | ✅ | ✅ nabídka, pozvánka i hodnocení | ✅ |
+| Zpětná vazba po akci | ✅ | ✅ hodnocení po potvrzené účasti | ✅ |
 | Přidání do kalendáře | ✅ | ⬜ | ⬜ |
 | Přihlášení na konkrétní směnu | ✅ | ⬜ | ⬜ |
 
@@ -167,8 +167,8 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Balíčky, SMS, import AI | ✅ | 🟡 přehled čerpání; objednávky dělá provozovatel | 🟡 |
 | Import akcí | ✅ | 🟡 zdroje, ruční text i soubor, převzetí, hromadné převzetí a změny z webu; úprava před převzetím chybí | 🟡 |
 | Export dat obce | ✅ | ✅ ZIP ke stažení a sdílení | ✅ |
-| Mikroregiony | ✅ | ⬜ | ⬜ |
-| Fakturace / licence | ✅ | ⬜ | ⬜ |
+| Mikroregiony | ✅ | ✅ upozornění na sdílení a přehled obcí | ✅ |
+| Fakturace / licence | ✅ | ✅ stav licence, balíčky a čerpání jen pro čtení | ✅ |
 | Review complaints | ✅ | ✅ | ✅ |
 
 ## 11. Superadmin
@@ -205,7 +205,7 @@ Většina API už existuje. Mobil občas potřebuje jiný tvar než webové serv
 1. Dokončit zbytek fáze 1 a 2: export do kalendáře, ruční ořez fotky, sdílený obrázek a export
    přihlášených.
 2. Fáze 3 — obec: hotový dashboard, žádosti, organizátoři, dobrovolníci, nastavení s balíčky,
-   import i export; zbývá fakturace a mikroregiony.
+   import, export, mikroregion i stav licence.
 3. Fáze 4 — superadmin, audit, compliance a billing.
 4. Před vydáním doplnit fyzické testy na iPhonu a Androidu a projít review.
 
