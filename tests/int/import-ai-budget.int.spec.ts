@@ -13,16 +13,17 @@ describe('Import AI — a file past the run budget is refused before it is paid 
   const context = { municipalityName: 'Testov', categoryNames: [] as string[] }
   let count: ReturnType<typeof vi.spyOn>
   let parse: ReturnType<typeof vi.spyOn>
+  const answer = (text: string, stop_reason = 'end_turn') => ({
+    model: 'claude-haiku-5-5',
+    stop_reason,
+    content: [{ type: 'text', text }],
+    usage: { input_tokens: 900, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+  })
 
   beforeEach(() => {
     vi.stubEnv('ANTHROPIC_API_KEY', 'test-key')
     count = vi.spyOn(Messages.prototype, 'countTokens')
-    parse = vi.spyOn(Messages.prototype, 'parse').mockResolvedValue({
-      model: 'claude-haiku-5-5',
-      stop_reason: 'end_turn',
-      parsed_output: { events: [] },
-      usage: { input_tokens: 900, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
-    } as never)
+    parse = vi.spyOn(Messages.prototype, 'create').mockResolvedValue(answer('{"events":[]}') as never)
   })
 
   afterEach(() => {
@@ -72,5 +73,28 @@ describe('Import AI — a file past the run budget is refused before it is paid 
     await extractEventsWithAi({ kind: 'text', text: 'Program: 12. 12. jarmark', sourceUrl: 'https://obec.cz' }, { ...context, inputTokenBudget: 60_000 })
     expect(count).not.toHaveBeenCalled()
     expect(parse).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads fewer events once when the answer is cut off, without the queue retrying the source', async () => {
+    const page = { kind: 'text' as const, text: 'Program: 12. 12. jarmark', sourceUrl: 'https://praha6.cz' }
+    parse
+      .mockResolvedValueOnce(answer('{"events":[{"title":"Jarm', 'max_tokens') as never)
+      .mockResolvedValueOnce(answer('{"events":[]}') as never)
+    await expect(extractEventsWithAi(page, context)).resolves.toEqual([])
+    expect(parse).toHaveBeenCalledTimes(2)
+    const prompts = parse.mock.calls.map((call: unknown[]) => (call[0] as { system: string }).system)
+    expect(prompts[0]).toContain('At most 35 events')
+    expect(prompts[1]).toContain('At most 12 events')
+  })
+
+  it('reports a source still too long after that as truncated, not as an unexpected error', async () => {
+    parse.mockResolvedValue(answer('{"events":[{"title":"Jarm', 'max_tokens') as never)
+    const error = await extractEventsWithAi(
+      { kind: 'text', text: 'Program', sourceUrl: 'https://praha6.cz' },
+      context,
+    ).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ImportAiError)
+    expect((error as ImportAiError).code).toBe('truncated')
+    expect(parse).toHaveBeenCalledTimes(2)
   })
 })
