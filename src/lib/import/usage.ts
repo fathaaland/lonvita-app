@@ -6,7 +6,7 @@ import { logger } from '@/lib/logger'
 
 import {
   ImportAiError,
-  importModel,
+  importModels,
   TOKEN_CAP_MESSAGE,
   type AiMeter,
   type extractEventDetailsWithAi,
@@ -84,7 +84,7 @@ export const isAiHeldBack = (error: unknown): boolean =>
 export type AiRefusal = keyof typeof REFUSALS
 
 /** Why the AI may not be called for the obec right now — or null when it may. A model the ledger
- * has no price for (IMPORT_AI_MODEL set to one usage-pricing doesn't list) would cost $0 on it and
+ * has no price for (IMPORT_AI_MODEL or IMPORT_AI_FILE_MODEL set to one usage-pricing doesn't list) would cost $0 on it and
  * hide what the imports cost us — so it isn't called at all. */
 export async function aiRefusalFor(
   payload: Payload,
@@ -93,10 +93,12 @@ export async function aiRefusalFor(
   if (municipality.suspended) return 'suspended'
   if (!municipality.aiEnabled) return 'not_subscribed'
   if (await isAiSwitchedOff(payload)) return 'disabled'
-  if (!getUsagePricing('anthropic', importModel())) {
+  // Both the page model and the PDF/image one — a run may call either.
+  const unpriced = importModels().filter((model) => !getUsagePricing('anthropic', model))
+  if (unpriced.length > 0) {
     logger.error('Import AI model has no price', {
       event: 'import.ai_model_unpriced',
-      model: importModel(),
+      models: unpriced,
     })
     return 'unpriced'
   }

@@ -29,7 +29,8 @@ type UsagePricingEntry = {
 
 /**
  * Pricing for every provider:model pair called anywhere in the app (ported from hbai-app). The
- * imports default to Claude Haiku 5.5; IMPORT_AI_MODEL may point them at another one.
+ * imports default to Claude Haiku 5.5 for text and Claude Sonnet 5.5 for PDFs and images;
+ * IMPORT_AI_MODEL and IMPORT_AI_FILE_MODEL may point them at others.
  */
 const USAGE_PRICING: UsagePricingEntry[] = [
   {
@@ -48,8 +49,9 @@ const USAGE_PRICING: UsagePricingEntry[] = [
   {
     provider: 'anthropic',
     model: 'claude-sonnet-5-5',
-    // Verified against Anthropic's pricing.
-    pricing: { unit: 'tokens', inputPerMTok: 2, outputPerMTok: 10, cachedInputPerMTok: 0.2 },
+    // Verified against Anthropic's pricing ($0.10 cache reads, below Claude Sonnet 5's). The imports'
+    // PDFs and images (IMPORT_AI_FILE_MODEL).
+    pricing: { unit: 'tokens', inputPerMTok: 2, outputPerMTok: 10, cachedInputPerMTok: 0.1 },
   },
   {
     provider: 'anthropic',
