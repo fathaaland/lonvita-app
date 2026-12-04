@@ -205,6 +205,39 @@ async function reportTokenCap(
   }
 }
 
+/** One report per this long, however many sources hit the same broken key — not one per source. */
+const MISCONFIGURED_REPORT_EVERY_MS = 6 * 60 * 60 * 1000
+
+/** The platform's admins hear that the AI key or model is broken (lib/import/ai isConfigurationError)
+ * — once while it lasts, not once per source: every source of every obec fails alike meanwhile. */
+async function reportAiMisconfigured(payload: Payload, runId: number | null, now: Date): Promise<void> {
+  logger.error('Import AI misconfigured — check ANTHROPIC_API_KEY and IMPORT_AI_MODEL', { event: 'import.ai_misconfigured' })
+  try {
+    const recent = await payload.count({
+      collection: 'import-runs',
+      where: {
+        and: [
+          { errorCode: { equals: 'misconfigured' } },
+          { startedAt: { greater_than: new Date(now.getTime() - MISCONFIGURED_REPORT_EVERY_MS).toISOString() } },
+          ...(runId ? [{ id: { not_equals: runId } }] : []),
+        ],
+      },
+      overrideAccess: true,
+    })
+    if (recent.totalDocs > 0) return
+    const { userIds } = await getPlatformDeciders(payload)
+    await sendNotificationToMany(payload, userIds, {
+      category: 'obec_billing',
+      title: 'Scraping: AI klíč nebo model nefunguje',
+      link: '/superadmin',
+      message:
+        'Anthropic API odmítá volání importu (neplatný klíč, chybějící oprávnění nebo neexistující model). Zkontrolujte ANTHROPIC_API_KEY a IMPORT_AI_MODEL u workeru. Zdroje obcí se do té doby nepočítají jako chybné.',
+    })
+  } catch (error) {
+    logger.warn('AI misconfiguration report not sent', { event: 'import.ai_misconfigured_report_failed', ...serializeError(error) })
+  }
+}
+
 async function processSource(
   payload: Payload,
   data: Extract<ImportEventsJobData, { kind: 'source' }>,
@@ -423,6 +456,7 @@ async function processSource(
         overrideAccess: true,
       })
       await finishRun(payload, runId, { status: 'skipped', error: messageOf(error), errorCode: codeOf(error) }, totals, deps.now())
+      if (codeOf(error) === 'misconfigured') await reportAiMisconfigured(payload, runId, deps.now())
       logger.info('Event source not read by the AI', { event: 'import.source_ai_held_back', sourceId: source.id, code: codeOf(error) })
       return { found: 0, created: 0, updated: 0, skipped: 'ai_held_back' }
     }
@@ -527,6 +561,7 @@ async function processManual(
     return { found: events.length, created: stored.created, updated: stored.updated }
   } catch (error) {
     await finishRun(payload, runId, { status: 'failed', error: messageOf(error), errorCode: codeOf(error) }, totals, deps.now())
+    if (codeOf(error) === 'misconfigured') await reportAiMisconfigured(payload, runId, deps.now())
     if (!isExpected(error) && !isLastAttempt) throw error
     logger.warn('Manual import failed', { event: 'import.manual_failed', kind: data.kind, ...serializeError(error) })
     await notify('Import se nepodařil', `Akce ${what} se nepodařilo načíst: ${messageOf(error)}`, importLink)

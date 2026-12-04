@@ -77,7 +77,9 @@ export const isAiHeldBack = (error: unknown): boolean =>
     error.code === 'disabled' ||
     error.code === 'unpriced' ||
     error.code === 'not_subscribed' ||
-    error.code === 'not_configured')
+    error.code === 'not_configured' ||
+    // Our API key or model, not the web (lib/import/ai isConfigurationError).
+    error.code === 'misconfigured')
 
 export type AiRefusal = keyof typeof REFUSALS
 

@@ -55,7 +55,7 @@ import {
   SYNC_FIELD_LABELS,
   SYNC_NOTICES,
 } from '@/lib/import/contracts'
-import { formatEventDate, formatEventDateTime } from '@/lib/date'
+import { formatEventDate, formatEventDateTime, formatPragueEventWhen } from '@/lib/date'
 import { useMunicipalityFeatures } from '@/hooks/useMunicipalityFeatures'
 
 /** While anything is being read, the panel looks again this often. */
@@ -383,7 +383,7 @@ function CandidateRow({
   }
 
   const when = candidate.time_known
-    ? formatEventDateTime(candidate.starts_at)
+    ? formatPragueEventWhen(candidate.starts_at, candidate.ends_at)
     : formatEventDate(candidate.starts_at)
   const origin =
     candidate.origin === 'text'
@@ -401,6 +401,9 @@ function CandidateRow({
       <p className="text-sm">
         {candidate.location_text ?? <span className="text-muted-foreground">Místo neuvedeno</span>}
       </p>
+      {candidate.description && (
+        <p className="text-sm text-muted-foreground line-clamp-3">{candidate.description}</p>
+      )}
       {candidate.category_ids.length > 0 && (
         <p className="text-xs text-muted-foreground">
           {candidate.category_ids

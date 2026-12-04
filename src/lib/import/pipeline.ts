@@ -387,8 +387,18 @@ function timesOf(
   return { startsAt, endsAt }
 }
 
-/** What the list page left out — the place or the time — from the event's own page: its schema.org
- * Event when it declares one, the AI otherwise. Best effort; the candidate keeps its warning if not. */
+/** An event the calendar links to a page of its own: that page is read — it says what the list
+ * only names (the street address, the end, the program, who organizes it, the entry fee). */
+const worthOpening = (event: ExtractedEvent): boolean => Boolean(event.detailUrl)
+
+/** The fuller of two descriptions — the list's one line or the event page's own words. */
+const fuller = (a: string | null, b: string | null): string | null =>
+  !a ? b : !b ? a : b.length > a.length ? b : a
+
+/** What the event's own page adds to the list — the place and its address, the time and the end,
+ * what the event is and who runs it, the entry fee: its schema.org Event when it declares one, the AI
+ * otherwise. What the list stated stays (the page fills gaps; its description wins when it says
+ * more). Best effort; the candidate keeps its warning if the page can't be read. */
 async function completeFromDetailPage(
   event: ExtractedEvent,
   municipalityName: string,
@@ -408,7 +418,10 @@ async function completeFromDetailPage(
         lat: event.lat ?? declared.lat,
         lng: event.lng ?? declared.lng,
         start: { date: event.start.date, time: event.start.time ?? declared.start.time },
-        description: event.description ?? declared.description,
+        end: event.end ?? declared.end,
+        description: fuller(event.description, declared.description),
+        isPaid: event.isPaid ?? declared.isPaid,
+        priceCzk: event.priceCzk ?? declared.priceCzk,
       }
     }
     if (!deps.aiAvailable()) return event
@@ -422,7 +435,7 @@ async function completeFromDetailPage(
       start: { date: event.start.date, time: event.start.time ?? details.startTime },
       end:
         event.end ?? (details.endTime ? { date: event.start.date, time: details.endTime } : null),
-      description: event.description ?? details.description,
+      description: fuller(event.description, details.description),
       isPaid: event.isPaid ?? details.isPaid,
       priceCzk: event.priceCzk ?? details.priceCzk,
     }
@@ -444,6 +457,7 @@ type Known = Pick<
   | 'sourceRef'
   | 'status'
   | 'title'
+  | 'description'
   | 'startsAt'
   | 'endsAt'
   | 'timeKnown'
@@ -524,6 +538,7 @@ export async function storeCandidates(
     sourceRef: true,
     status: true,
     title: true,
+    description: true,
     startsAt: true,
     endsAt: true,
     timeKnown: true,
@@ -636,7 +651,9 @@ export async function storeCandidates(
   let detailBudget = IMPORT_LIMITS.detailPagesPerRun
   let syncDetailBudget = IMPORT_LIMITS.syncDetailPagesPerRun
 
-  for (const { event: extracted, key, ref, startsAt, endsAt } of upcoming) {
+  for (const item of upcoming) {
+    const { key, ref } = item
+    let { event: extracted, startsAt, endsAt } = item
     const existing = findKnown(key, ref, extracted.title, startsAt)
     if (existing) {
       matched.add(existing.id)
@@ -661,6 +678,19 @@ export async function storeCandidates(
       }
       // Rejected: left alone for good. Still undecided: kept in step with the source.
       if (existing.status !== 'pending') continue
+      // One still waiting with a gap the list doesn't fill (found before its page was read, or the
+      // page couldn't be read then) — completed from its page on a full pass, as a new one would be.
+      const gaps = new Set((existing.warnings as string[] | null) ?? [])
+      const lacking =
+        !existing.description ||
+        gaps.has('time_missing') ||
+        LOCATION_WARNINGS.some((w) => gaps.has(w))
+      if (input.fullPass && lacking && worthOpening(extracted) && detailBudget > 0) {
+        detailBudget--
+        extracted = await completeFromDetailPage(extracted, municipality.name, deps)
+        const completed = timesOf(extracted, now)
+        if (completed) ({ startsAt, endsAt } = completed)
+      }
       const warnings = new Set((existing.warnings as string[] | null) ?? [])
       const cancelledBefore = warnings.has('cancelled_at_source')
       const wasMissing = warnings.has('missing_at_source') || (existing.missingCount ?? 0) > 0
@@ -669,10 +699,18 @@ export async function storeCandidates(
       warnings.delete('missing_at_source')
       const moved = existing.externalKey !== key
       // A place the source now gives (or gives differently) — looked up again, its warning with it.
+      // The list's "Šlakhamerský mlýn" isn't a change from "Šlakhamerský mlýn, Šlakhamry 222" its
+      // own page gave last time — the address isn't thrown away again.
       const place = locationTextOf(extracted)
       const placeChanged =
-        Boolean(place) && normalizeText(place!) !== normalizeText(existing.locationText ?? '')
+        Boolean(place) &&
+        !normalizeText(existing.locationText ?? '').includes(normalizeText(place!))
+      const described = !existing.description && Boolean(extracted.description)
+      // An end the list doesn't state keeps the one the page gave.
+      endsAt = endsAt ?? existing.endsAt ?? null
       const changed =
+        described ||
+        (existing.endsAt ?? null) !== endsAt ||
         existing.startsAt !== startsAt ||
         existing.title !== extracted.title ||
         cancelledBefore !== extracted.cancelled ||
@@ -729,8 +767,7 @@ export async function storeCandidates(
     if (result.created >= IMPORT_LIMITS.candidatesPerRun) continue
 
     let event = extracted
-    const incomplete = !locationTextOf(event) || !event.start.time
-    if (incomplete && event.detailUrl && detailBudget > 0) {
+    if (worthOpening(event) && detailBudget > 0) {
       detailBudget--
       event = await completeFromDetailPage(event, municipality.name, deps)
     }

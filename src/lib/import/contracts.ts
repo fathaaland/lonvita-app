@@ -137,8 +137,10 @@ export const IMPORT_LIMITS = {
   aiTextMaxChars: 150_000,
   /** New candidates one run may add. */
   candidatesPerRun: 200,
-  /** Detail pages one run may open to complete what the list page doesn't say. */
-  detailPagesPerRun: 10,
+  /** Detail pages one run may open to complete what the list page doesn't say — the address and
+   * what the event is, most often (a list of names and dates links to them). Shared by new events
+   * and the ones still waiting with a gap, soonest first. */
+  detailPagesPerRun: 30,
   /** Detail pages of taken-over events a full pass may open to check them. */
   syncDetailPagesPerRun: 20,
   /** Passes in a row an event has to be missing from its source before anybody is told. */
