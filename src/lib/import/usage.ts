@@ -10,6 +10,7 @@ import {
   TOKEN_CAP_MESSAGE,
   type AiMeter,
   type extractEventDetailsWithAi,
+  type extractPosterDetailsWithAi,
   type extractEventsWithAi,
 } from './ai'
 import { pragueToday, pragueWallTimeToIso } from './time'
@@ -111,6 +112,7 @@ type MeteredAi = {
     context: Parameters<typeof extractEventsWithAi>[1],
   ) => ReturnType<typeof extractEventsWithAi>
   extractDetailsWithAi: typeof extractEventDetailsWithAi
+  extractPosterWithAi?: typeof extractPosterDetailsWithAi
 }
 
 /**
@@ -180,5 +182,41 @@ export function meterAi<D extends MeteredAi>(
       check()
       return deps.extractDetailsWithAi(text, event, { ...context, meter })
     },
+    ...(deps.extractPosterWithAi
+      ? {
+          extractPosterWithAi: async (
+            ...[image, event, context]: Parameters<typeof extractPosterDetailsWithAi>
+          ) => {
+            check()
+            const left = maxInputTokens - spentBefore - totals.inputTokens
+            return deps.extractPosterWithAi!(image, event, {
+              ...context,
+              meter,
+              ...(Number.isFinite(left) ? { inputTokenBudget: left } : {}),
+            })
+          },
+        }
+      : {}),
   }
+}
+
+/** What the AI has cost reading `sourceId` since the month began (Prague), in USD — every call on the
+ * ledger, the failed ones' zero included. */
+export async function sourceSpendThisMonthUsd(
+  payload: Payload,
+  sourceId: number,
+  now: Date,
+): Promise<number> {
+  const monthStart = pragueWallTimeToIso(`${pragueToday(now).slice(0, 7)}-01`, '00:00')
+  const { docs } = await payload.find({
+    collection: 'usage-events',
+    where: {
+      and: [{ eventSource: { equals: sourceId } }, { createdAt: { greater_than_equal: monthStart } }],
+    },
+    select: { costUsd: true },
+    depth: 0,
+    pagination: false,
+    overrideAccess: true,
+  })
+  return docs.reduce((sum, d) => sum + (d.costUsd ?? 0), 0)
 }

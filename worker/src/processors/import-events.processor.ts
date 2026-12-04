@@ -8,7 +8,7 @@ import { ImportFetchError } from '@/lib/import/fetch'
 import { defaultImportDeps, ImportReadError, loadImportContext, readUrl, storeCandidates, waiveRobotsFor, type ImportDeps } from '@/lib/import/pipeline'
 import { deleteImportFile, downloadImportFile } from '@/lib/import/storage'
 import { addDays, pragueToday } from '@/lib/import/time'
-import { aiRefusalFor, emptyTotals, isAiHeldBack, meterAi, type UsageTotals } from '@/lib/import/usage'
+import { aiRefusalFor, emptyTotals, isAiHeldBack, meterAi, sourceSpendThisMonthUsd, type UsageTotals } from '@/lib/import/usage'
 import { sourcesWithinPackage } from '@/lib/billing/scraping'
 import { checkScrapingCost } from '@/lib/billing/scraping-cost'
 import { logger, serializeError } from '@/lib/logger'
@@ -357,6 +357,11 @@ async function processSource(
             until,
             fullPass: isFullPass(trigger),
             format: read.format,
+            // Posters are the run's priciest part — read while the source's month is within its
+            // budget (about 50 Kč); its pages' text always is.
+            readPosters:
+              (await sourceSpendThisMonthUsd(payload, source.id, now)) <
+              IMPORT_LIMITS.posterMonthlyUsdPerSource,
           },
           metered,
         )
@@ -590,10 +595,16 @@ export const processImportEventsJob = async (
 ): Promise<ImportEventsJobResult> => {
   const payload = await getWorkerPayload()
   const isLastAttempt = (context.attemptsMade ?? 0) + 1 >= (context.attempts ?? 3)
-  const result =
-    data.kind === 'source'
-      ? await processSource(payload, data, deps, context, isLastAttempt)
-      : await processManual(payload, data, deps, context, isLastAttempt)
+  let result: ImportEventsJobResult
+  try {
+    result =
+      data.kind === 'source'
+        ? await processSource(payload, data, deps, context, isLastAttempt)
+        : await processManual(payload, data, deps, context, isLastAttempt)
+  } finally {
+    // The job's browser, when a page needed one (lib/import/browser).
+    await deps.release?.().catch(() => {})
+  }
   logger.info('Events imported', { event: 'import.finished', kind: data.kind, jobId: context.jobId, ...result })
   // The platform's watch on what the AI costs (lib/billing/scraping-cost) — tells, never blocks.
   const municipalityId =

@@ -305,6 +305,63 @@ export async function fetchPublic(
   throw new ImportFetchError('Stránka přesměrovává příliš mnohokrát.', 'network')
 }
 
+/** A response as the import's browser gets it (lib/import/browser) — redirects not followed: the
+ * browser asks for where they lead itself, and that request is checked like any other. */
+export type ProxiedResponse = { status: number; headers: Record<string, string>; body: Buffer }
+
+/** Headers a response loses on its way to the browser — undici already decoded the body, and its
+ * length is the browser's to count. */
+const HOP_HEADERS = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive'])
+/** Headers of the browser's own request we don't pass on — ours say who we are. */
+const OWN_HEADERS = new Set(['host', 'user-agent', 'connection', 'content-length', 'accept-encoding'])
+
+/**
+ * One request of the import's browser, made by us instead of by the browser — so it goes out only to
+ * the public internet (the same checks as fetchPublic, DNS rebinding included), under our User-Agent
+ * and within the size cap. Never throws for an HTTP error: the page gets the status it'd get.
+ */
+export async function fetchForBrowser(
+  rawUrl: string,
+  {
+    method = 'GET',
+    headers = {},
+    body,
+    maxBytes = IMPORT_LIMITS.fetchMaxBytes,
+  }: { method?: string; headers?: Record<string, string>; body?: Buffer | null; maxBytes?: number } = {},
+): Promise<ProxiedResponse> {
+  const url = normalizeSourceUrl(rawUrl)
+  const forwarded: Record<string, string> = {}
+  for (const [name, value] of Object.entries(headers)) {
+    if (!OWN_HEADERS.has(name.toLowerCase()) && !name.startsWith(':')) forwarded[name] = value
+  }
+  let response: Awaited<ReturnType<typeof undiciFetch>>
+  try {
+    response = await undiciFetch(url, {
+      dispatcher: getAgent(),
+      method,
+      redirect: 'manual',
+      headers: { ...forwarded, 'User-Agent': IMPORT_USER_AGENT, 'Accept-Language': 'cs,en;q=0.5' },
+      body: method === 'GET' || method === 'HEAD' ? undefined : (body ?? undefined),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+  } catch (error) {
+    if (isBlockedCause(error)) throw new ImportFetchError('Tahle adresa není veřejná.', 'blocked_address')
+    if ((error as Error).name === 'TimeoutError') throw new ImportFetchError('Stránka neodpověděla včas.', 'timeout')
+    throw new ImportFetchError('Stránku se nepodařilo načíst.', 'network')
+  }
+  const out: Record<string, string> = {}
+  response.headers.forEach((value, name) => {
+    if (!HOP_HEADERS.has(name)) out[name] = value
+  })
+  const isRedirect = response.status >= 300 && response.status < 400
+  if (isRedirect) await response.body?.cancel().catch(() => {})
+  return {
+    status: response.status,
+    headers: out,
+    body: isRedirect ? Buffer.alloc(0) : await readCapped(response, maxBytes),
+  }
+}
+
 // --- robots.txt --------------------------------------------------------------------------
 
 type RobotsRule = { allow: boolean; pattern: string }
