@@ -1,13 +1,23 @@
-FROM node:22-alpine
+# Debian, not Alpine: the import's browser (headless Chromium, lib/import/browser) needs glibc.
+FROM node:22-bookworm-slim
 
 WORKDIR /home/node/app
 
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
 RUN npm install -g pnpm@10 && chown node:node /home/node/app
+
+COPY --chown=node:node package.json pnpm-lock.yaml ./
+
+# Chromium's headless shell and the system libraries it needs — the version playwright-core in
+# package.json drives. Before the app's own install, so a code change doesn't download it again.
+RUN npx -y "playwright-core@$(node -p "require('./package.json').dependencies['playwright-core']")" \
+      install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/* /root/.npm
 
 # Not root: a hole in a processor (an import parsing someone's web page) gets the app's files at most.
 USER node
 
-COPY --chown=node:node package.json pnpm-lock.yaml ./
 # Dev dependencies included — the worker runs from source through tsx. NODE_ENV is set only below,
 # or pnpm would leave them out.
 RUN pnpm install --frozen-lockfile --ignore-scripts

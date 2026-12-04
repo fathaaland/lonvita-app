@@ -173,6 +173,83 @@ export function findCalendarFeeds(html: string, pageUrl: string): string[] {
   return [...feeds]
 }
 
+// --- The event's main image ---------------------------------------------------------------
+
+/** Not a poster: the site's logo, icons, avatars, sprites, smileys, flags, placeholders. */
+const NOT_A_POSTER = /logo|icon|avatar|emoji|smiley|sprite|placeholder|spacer|blank|flag|loader|loading|banner-ad|\/ads?\//i
+const IMAGE_FILE = /\.(?:jpe?g|png|webp)(?:$|\?)/i
+/** Narrower or lower than this — a thumbnail or an icon, nothing to read on it. */
+const MIN_POSTER_PX = 200
+
+const largestOfSrcset = (srcset: string | undefined): string | null => {
+  if (!srcset) return null
+  let best: { url: string; width: number } | null = null
+  for (const part of srcset.split(',')) {
+    const [url, size] = part.trim().split(/\s+/)
+    const width = Number.parseInt(size ?? '', 10) || 0
+    if (url && (!best || width > best.width)) best = { url, width }
+  }
+  return best?.url ?? null
+}
+
+/** Where an <img> really points: a lazy loader's data-src, the largest of its srcset, or the full
+ * size its lightbox link opens. */
+function sourceOfImage(img: HTMLElement, pageUrl: string): string | null {
+  const link = img.closest('a')?.getAttribute('href')
+  if (link && IMAGE_FILE.test(link)) return absolute(link, pageUrl)
+  const src =
+    largestOfSrcset(img.getAttribute('data-srcset') ?? img.getAttribute('srcset')) ??
+    img.getAttribute('data-src') ??
+    img.getAttribute('data-lazy-src') ??
+    img.getAttribute('data-orig-file') ??
+    img.getAttribute('src')
+  return src && !src.startsWith('data:') ? absolute(src, pageUrl) : null
+}
+
+const tooSmall = (img: HTMLElement): boolean => {
+  const width = Number.parseInt(img.getAttribute('width') ?? '', 10)
+  const height = Number.parseInt(img.getAttribute('height') ?? '', 10)
+  return (width > 0 && width < MIN_POSTER_PX) || (height > 0 && height < MIN_POSTER_PX)
+}
+
+const looksLikePoster = (url: string, img?: HTMLElement): boolean =>
+  !NOT_A_POSTER.test(url) &&
+  !/\.(?:svg|gif)(?:$|\?)/i.test(url) &&
+  !(img && (tooSmall(img) || NOT_A_POSTER.test(`${img.getAttribute('class') ?? ''} ${img.getAttribute('alt') ?? ''}`)))
+
+/**
+ * The main image of an event's own page — its poster or visual, where obce often put what the text
+ * leaves out (the time, the place, the entry fee). The first real picture of the page's content (its
+ * <article> or <main>), never the site's logo, an icon or a thumbnail; else what the page names as its
+ * image for sharing (og:image), when that isn't the site's logo. Null when there's none.
+ */
+export function findMainImage(html: string, pageUrl: string): string | null {
+  const root = parse(html, { comment: false })
+  const shared = absolute(
+    root.querySelector('meta[property="og:image"]')?.getAttribute('content') ??
+      root.querySelector('meta[name="twitter:image"]')?.getAttribute('content'),
+    pageUrl,
+  )
+  const content =
+    root.querySelector('article') ??
+    root.querySelector('main') ??
+    root.querySelector('[role="main"]') ??
+    root.querySelector('.entry-content, .post-content, .content, #content') ??
+    root
+  const pictures: string[] = []
+  for (const img of content.querySelectorAll('img')) {
+    if (img.closest('nav, header, footer, aside, form')) continue
+    const url = sourceOfImage(img, pageUrl)
+    if (url && looksLikePoster(url, img)) pictures.push(url)
+  }
+  // The shared image is the page's own when it's among its pictures too (WordPress's featured image).
+  const fileOf = (url: string) => new URL(url).pathname.split('/').pop()!.replace(/-\d+x\d+(?=\.)/, '')
+  const featured = shared ? pictures.find((p) => fileOf(p) === fileOf(shared)) : undefined
+  if (featured) return featured
+  if (pictures.length > 0) return pictures[0]
+  return shared && looksLikePoster(shared) ? shared : null
+}
+
 // --- Page text for the AI ----------------------------------------------------------------
 
 const SKIPPED = new Set([

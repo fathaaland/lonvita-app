@@ -35,9 +35,11 @@ import {
   sniffFileType,
 } from '@/lib/import/fetch'
 import { computeUsageCost, getUsagePricing } from '@/lib/providers/usage-pricing'
+import sharp from 'sharp'
 import {
   extractJsonLdEvents,
   findCalendarFeeds,
+  findMainImage,
   googleCalendarIcalUrl,
   htmlToText,
 } from '@/lib/import/html'
@@ -50,6 +52,7 @@ import {
   storeCandidates,
   waiveRobotsFor,
   type ImportDeps,
+  type StoreInput,
 } from '@/lib/import/pipeline'
 import { addDays, pragueToday, pragueWallTimeToIso } from '@/lib/import/time'
 import { UNLIMITED_CAPACITY } from '@/lib/capacity'
@@ -429,7 +432,11 @@ describe('Import — candidates, approval and access', () => {
       })
     ).docs
 
-  const storeAsText = async (events: ExtractedEvent[], importDeps: ImportDeps = deps()) => {
+  const storeAsText = async (
+    events: ExtractedEvent[],
+    importDeps: ImportDeps = deps(),
+    extra: Partial<StoreInput> = {},
+  ) => {
     const context = (await loadImportContext(payload, obec.id))!
     return storeCandidates(
       payload,
@@ -440,6 +447,7 @@ describe('Import — candidates, approval and access', () => {
         originLabel: null,
         sourceId: null,
         requestedBy: admin.id,
+        ...extra,
       },
       importDeps,
     )
@@ -854,6 +862,136 @@ describe('Import — candidates, approval and access', () => {
       expect(kept.locationText).toBe('Šlakhamerský mlýn, Šlakhamry 222, Hamry nad Sázavou')
       expect(kept.endsAt).toBe(pragueWallTimeToIso(date, '17:00'))
     })
+  })
+
+  describe('the main image of an event\'s page — its poster — read by the stronger model', () => {
+    const detailUrl = 'https://www.import-obec.cz/akce/ples'
+    const posterUrl = 'https://www.import-obec.cz/wp-content/uploads/ples-plakat.png'
+    const page =
+      '<html><head><meta property="og:image" content="https://www.import-obec.cz/wp-content/uploads/ples-plakat-1200x630.png"></head>' +
+      '<body><header><img src="/logo.png" width="300" height="300"></header><article><h1>Hasičský ples</h1>' +
+      `<a href="${posterUrl}"><img src="/wp-content/uploads/ples-plakat-300x424.png" width="300" height="424"></a>` +
+      '<p>Zveme vás na ples.</p></article></body></html>'
+    const posterDeps = async (seen: { posters: number }) => {
+      const png = await sharp({
+        create: { width: 2400, height: 3400, channels: 3, background: { r: 200, g: 30, b: 30 } },
+      })
+        .png()
+        .toBuffer()
+      return deps({
+        fetchUrl: async (url) =>
+          url === posterUrl
+            ? { url, contentType: 'image/png', body: png }
+            : { url, contentType: 'text/html', body: Buffer.from(page) },
+        extractDetailsWithAi: async () => ({
+          locationName: 'Sokolovna',
+          address: null,
+          startTime: null,
+          endTime: null,
+          description: 'Ples.',
+          isPaid: null,
+          priceCzk: null,
+        }),
+        extractPosterWithAi: async (image, known) => {
+          seen.posters++
+          // Scaled down to what the model reads anyway — the 2400 px picture isn't sent as it is.
+          const { width, height } = await sharp(image.data).metadata()
+          expect(Math.max(width!, height!)).toBe(IMPORT_LIMITS.posterMaxEdgePx)
+          expect(image.mimeType).toBe('image/jpeg')
+          // Told what the page's text already said.
+          expect(known).toMatchObject({ title: 'Hasičský ples', locationName: 'Sokolovna' })
+          return {
+            locationName: 'Kulturní dům',
+            address: 'Náměstí 1, Import obec',
+            startTime: '20:00',
+            endTime: '03:00',
+            description: 'Tradiční hasičský ples s kapelou Sláva a bohatou tombolou. Vstupné 150 Kč.',
+            isPaid: true,
+            priceCzk: 150,
+          }
+        },
+      })
+    }
+
+    it('picks the poster, never the logo — the full size its link opens', () => {
+      expect(findMainImage(page, detailUrl)).toBe(posterUrl)
+      expect(findMainImage('<article><img src="/ikona-logo.png"><img src="/a.jpg" width="50"></article>', detailUrl)).toBeNull()
+      expect(
+        findMainImage('<meta property="og:image" content="/plakat.jpg"><main><p>bez obrázku</p></main>', detailUrl),
+      ).toBe('https://www.import-obec.cz/plakat.jpg')
+    })
+
+    it('fills what the text left out from the poster — what the text stated stays', async () => {
+      const seen = { posters: 0 }
+      const date = inDays(21)
+      await storeAsText(
+        [event({ title: 'Hasičský ples', description: null, locationName: null, detailUrl, start: { date, time: null } })],
+        await posterDeps(seen),
+        { readPosters: true },
+      )
+      expect(seen.posters).toBe(1)
+      const ples = (await candidatesOf(obec.id)).find((c) => c.title === 'Hasičský ples')!
+      expect(ples.locationText).toBe('Sokolovna, Náměstí 1, Import obec')
+      expect(ples.startsAt).toBe(pragueWallTimeToIso(date, '20:00'))
+      expect(ples.timeKnown).toBe(true)
+      expect(ples.isPaid).toBe(true)
+      expect(ples.priceCzk).toBe(150)
+      expect(ples.description).toContain('tombolou')
+      await payload.delete({ collection: 'event-import-candidates', id: ples.id, overrideAccess: true })
+    })
+
+    it('reads no poster once the source is over its month\'s budget — the page\'s text still is', async () => {
+      const seen = { posters: 0 }
+      await storeAsText(
+        [event({ title: 'Hasičský ples', description: null, locationName: null, detailUrl, start: { date: inDays(22), time: '20:00' } })],
+        await posterDeps(seen),
+        { readPosters: false },
+      )
+      expect(seen.posters).toBe(0)
+      const ples = (await candidatesOf(obec.id)).find((c) => c.title === 'Hasičský ples')!
+      expect(ples.locationText).toBe('Sokolovna')
+      await payload.delete({ collection: 'event-import-candidates', id: ples.id, overrideAccess: true })
+    })
+  })
+
+  it('reads a list as the browser shows it — every page of it — and falls back to the page as sent', async () => {
+    const context = (await loadImportContext(payload, obec.id))!
+    const ai = vi.fn<ImportDeps['extractWithAi']>(async () => [event({ title: 'Z prohlížeče' })])
+    const sent = '<main><h2>Akce</h2><p>20. 11. Koncert</p></main>'
+    const rendered = vi.fn<NonNullable<ImportDeps['renderPage']>>(async (url) => [
+      { url, html: '<main><p>20. 11. Koncert</p><p>27. 11. Jarmark (načteno tlačítkem)</p></main>' },
+      { url: `${url}?strana=2`, html: '<main><p>4. 12. Rozsvícení stromu</p></main>' },
+    ])
+    const read = await readUrl(
+      'https://obec.test/akce-prohlizec',
+      { aiContext: context.aiContext },
+      deps({
+        fetchUrl: async (url) => ({ url, contentType: 'text/html', body: Buffer.from(sent) }),
+        extractWithAi: ai,
+        renderPage: rendered,
+      }),
+    )
+    expect(rendered).toHaveBeenCalledWith('https://obec.test/akce-prohlizec', { expand: true })
+    expect(read.events.map((e) => e.title)).toEqual(['Z prohlížeče'])
+    const text = (ai.mock.calls[0][0] as { text: string }).text
+    expect(text).toContain('27. 11. Jarmark')
+    expect(text).toContain('4. 12. Rozsvícení stromu')
+    expect(text).toContain('obec.test/akce-prohlizec?strana=2')
+
+    // The browser failing is never the source's fault — the page is read as the server sent it.
+    ai.mockClear()
+    await readUrl(
+      'https://obec.test/akce-bez-prohlizece',
+      { aiContext: context.aiContext },
+      deps({
+        fetchUrl: async (url) => ({ url, contentType: 'text/html', body: Buffer.from(sent) }),
+        extractWithAi: ai,
+        renderPage: async () => {
+          throw new Error('Chromium crashed')
+        },
+      }),
+    )
+    expect((ai.mock.calls[0][0] as { text: string }).text).toContain('20. 11. Koncert')
   })
 
   it('reads a page through its embedded calendar or the AI — and skips an unchanged page', async () => {
