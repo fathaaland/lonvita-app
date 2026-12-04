@@ -1,6 +1,8 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query/keys";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   getEventCategories,
@@ -41,6 +43,9 @@ interface Category { id: string; name: string; icon: string; color: string }
 
 type HomeEvent = EventCardData & { municipality_id?: string };
 
+const EMPTY_EVENTS: HomeEvent[] = [];
+const EMPTY_CATEGORIES: Category[] = [];
+
 const MAP_POINTS_CLASS = "w-full rounded-2xl overflow-hidden border border-border";
 
 function IndexContent() {
@@ -68,11 +73,8 @@ function IndexContent() {
     if (needsOnboarding) router.replace("/onboarding");
   }, [authLoading, needsOnboarding, router]);
 
-  const [events, setEvents] = useState<HomeEvent[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
   const [categoryId, setCategoryId] = useState<string | null>(searchParams.get("kategorie"));
-  const [loading, setLoading] = useState(true);
 
   // Every municipality is fetched up front — the map needs all the pins anyway, and the
   // "Všechny obce" view uses the names for its cards.
@@ -153,34 +155,26 @@ function IndexContent() {
     router.replace(query ? `${pathname}?${query}` : pathname);
   };
 
-  useEffect(() => {
-    if (!viewingReady) return;
-    let active = true;
-    (async () => {
-      setLoading(true);
-      if (!viewing) {
-        setLoading(false);
-        return;
-      }
-
+  // The feed (lib/query): shared with every other view of events, refetched after a change anywhere
+  // (lib/query/invalidate) and when the tab comes back into view. Signed in, it's read past the CDN
+  // (getUpcomingEvents `fresh`) — an event just taken over or edited shows at once.
+  const feed = useQuery({
+    queryKey: queryKeys.events.upcoming(viewing ?? "none"),
+    enabled: viewingReady && !!viewing,
+    queryFn: async () => {
       // A failed load shows the empty state rather than an unhandled rejection and a stuck spinner.
       const [cats, ev] = await Promise.all([
         getEventCategories().catch(() => [] as Category[]),
         // The obec and the rest of its mikroregion — their events show to each other's residents.
         (viewing === ALL
-          ? getUpcomingEvents(null)
-          : getRegionMunicipalityIds(viewing)
-              .catch(() => [viewing])
-              .then((ids) => getUpcomingEvents(ids))
+          ? getUpcomingEvents(null, { fresh: !!user })
+          : getRegionMunicipalityIds(viewing!)
+              .catch(() => [viewing!])
+              .then((ids) => getUpcomingEvents(ids, { fresh: !!user }))
         ).catch(() => []),
       ]);
       const counts = await getActiveRegistrationCountsByEvent(ev.map((e) => e.id)).catch(() => new Map<string, number>());
-
-      if (!active) return;
-      setCategories(cats);
-
       const catMap = new Map(cats.map((c) => [c.id, c]));
-
       const mapped: HomeEvent[] = ev
         .filter((e) => !isPast(e.date_time))
         .map((e) => ({
@@ -201,11 +195,12 @@ function IndexContent() {
           co_organizations: e.co_organizations,
           categories: e.category_ids.map((id) => catMap.get(id)).filter((c): c is Category => Boolean(c)),
         }));
-      setEvents(mapped);
-      setLoading(false);
-    })();
-    return () => { active = false; };
-  }, [viewing, viewingReady]);
+      return { categories: cats, events: mapped };
+    },
+  });
+  const events = feed.data?.events ?? EMPTY_EVENTS;
+  const categories = feed.data?.categories ?? EMPTY_CATEGORIES;
+  const loading = !viewingReady || (!!viewing && feed.isPending);
 
   const filtered = useMemo(() => {
     return events.filter((e) => {
