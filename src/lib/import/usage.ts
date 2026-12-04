@@ -6,10 +6,11 @@ import { logger } from '@/lib/logger'
 
 import {
   ImportAiError,
-  importModel,
+  importModels,
   TOKEN_CAP_MESSAGE,
   type AiMeter,
   type extractEventDetailsWithAi,
+  type extractPosterDetailsWithAi,
   type extractEventsWithAi,
 } from './ai'
 import { pragueToday, pragueWallTimeToIso } from './time'
@@ -77,12 +78,14 @@ export const isAiHeldBack = (error: unknown): boolean =>
     error.code === 'disabled' ||
     error.code === 'unpriced' ||
     error.code === 'not_subscribed' ||
-    error.code === 'not_configured')
+    error.code === 'not_configured' ||
+    // Our API key or model, not the web (lib/import/ai isConfigurationError).
+    error.code === 'misconfigured')
 
 export type AiRefusal = keyof typeof REFUSALS
 
 /** Why the AI may not be called for the obec right now — or null when it may. A model the ledger
- * has no price for (IMPORT_AI_MODEL set to one usage-pricing doesn't list) would cost $0 on it and
+ * has no price for (IMPORT_AI_MODEL or IMPORT_AI_FILE_MODEL set to one usage-pricing doesn't list) would cost $0 on it and
  * hide what the imports cost us — so it isn't called at all. */
 export async function aiRefusalFor(
   payload: Payload,
@@ -91,10 +94,12 @@ export async function aiRefusalFor(
   if (municipality.suspended) return 'suspended'
   if (!municipality.aiEnabled) return 'not_subscribed'
   if (await isAiSwitchedOff(payload)) return 'disabled'
-  if (!getUsagePricing('anthropic', importModel())) {
+  // Both the page model and the PDF/image one — a run may call either.
+  const unpriced = importModels().filter((model) => !getUsagePricing('anthropic', model))
+  if (unpriced.length > 0) {
     logger.error('Import AI model has no price', {
       event: 'import.ai_model_unpriced',
-      model: importModel(),
+      models: unpriced,
     })
     return 'unpriced'
   }
@@ -107,6 +112,7 @@ type MeteredAi = {
     context: Parameters<typeof extractEventsWithAi>[1],
   ) => ReturnType<typeof extractEventsWithAi>
   extractDetailsWithAi: typeof extractEventDetailsWithAi
+  extractPosterWithAi?: typeof extractPosterDetailsWithAi
 }
 
 /**
@@ -176,5 +182,41 @@ export function meterAi<D extends MeteredAi>(
       check()
       return deps.extractDetailsWithAi(text, event, { ...context, meter })
     },
+    ...(deps.extractPosterWithAi
+      ? {
+          extractPosterWithAi: async (
+            ...[image, event, context]: Parameters<typeof extractPosterDetailsWithAi>
+          ) => {
+            check()
+            const left = maxInputTokens - spentBefore - totals.inputTokens
+            return deps.extractPosterWithAi!(image, event, {
+              ...context,
+              meter,
+              ...(Number.isFinite(left) ? { inputTokenBudget: left } : {}),
+            })
+          },
+        }
+      : {}),
   }
+}
+
+/** What the AI has cost reading `sourceId` since the month began (Prague), in USD — every call on the
+ * ledger, the failed ones' zero included. */
+export async function sourceSpendThisMonthUsd(
+  payload: Payload,
+  sourceId: number,
+  now: Date,
+): Promise<number> {
+  const monthStart = pragueWallTimeToIso(`${pragueToday(now).slice(0, 7)}-01`, '00:00')
+  const { docs } = await payload.find({
+    collection: 'usage-events',
+    where: {
+      and: [{ eventSource: { equals: sourceId } }, { createdAt: { greater_than_equal: monthStart } }],
+    },
+    select: { costUsd: true },
+    depth: 0,
+    pagination: false,
+    overrideAccess: true,
+  })
+  return docs.reduce((sum, d) => sum + (d.costUsd ?? 0), 0)
 }

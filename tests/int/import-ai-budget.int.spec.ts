@@ -54,6 +54,20 @@ describe('Import AI — a file past the run budget is refused before it is paid 
     expect(parse).toHaveBeenCalledTimes(1)
   })
 
+  it('reads a PDF or an image with the file model, a page with the cheaper one', async () => {
+    count.mockResolvedValue({ input_tokens: 900 } as never)
+    await extractEventsWithAi(pdf, { ...context, inputTokenBudget: 60_000 })
+    expect(count.mock.calls[0][0]).toMatchObject({ model: 'claude-sonnet-5-5' })
+    expect(parse.mock.calls[0][0]).toMatchObject({ model: 'claude-sonnet-5-5', output_config: { effort: 'medium' } })
+
+    await extractEventsWithAi({ kind: 'text', text: 'Program: 12. 12. jarmark', sourceUrl: 'https://obec.cz' }, context)
+    expect(parse.mock.calls[1][0]).toMatchObject({ model: 'claude-haiku-5-5' })
+
+    vi.stubEnv('IMPORT_AI_FILE_MODEL', 'claude-opus-5-5')
+    await extractEventsWithAi(pdf, context)
+    expect(parse.mock.calls[2][0]).toMatchObject({ model: 'claude-opus-5-5' })
+  })
+
   it('does not count a short page text', async () => {
     await extractEventsWithAi({ kind: 'text', text: 'Program: 12. 12. jarmark', sourceUrl: 'https://obec.cz' }, { ...context, inputTokenBudget: 60_000 })
     expect(count).not.toHaveBeenCalled()
