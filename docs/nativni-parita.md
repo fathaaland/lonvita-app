@@ -115,9 +115,9 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 
 | Funkce | Web | Mobil | Stav |
 |---|---|---|---|
-| Nabídka pomoci u akce | ✅ | ⬜ | ⬜ |
-| Moje pozvánky a žádosti | ✅ | ⬜ | ⬜ |
-| Přijetí / odmítnutí pozvánky | ✅ | ⬜ | ⬜ |
+| Nabídka pomoci u akce | ✅ | ✅ z detailu akce | ✅ |
+| Moje pozvánky a žádosti | ✅ | 🟡 u detailu akce | 🟡 |
+| Přijetí / odmítnutí pozvánky | ✅ | ✅ u detailu akce | ✅ |
 | Mapa dobrovolníků | ✅ | ⬜ | ⬜ |
 | Hodnocení dobrovolníka | ✅ | 🟡 jen pořadatel u správy akce | 🟡 |
 | Pool dobrovolníků, pozvánky obce | ✅ | ⬜ | ⬜ |

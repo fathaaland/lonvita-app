@@ -81,6 +81,7 @@ Proč ne Capacitor / WebView:
 - Domů: nadcházející akce, filtr „Moje obec“, filtry data a kategorií, doporučení podle zájmů,
   řazení podle vzdálenosti (expo-location),
 - detail akce, přihlášení/odhlášení, stav žádosti, sdílení, otevření v Mapy.cz, kontakt na pořadatele,
+  nabídka pomoci a odpověď na pozvánku pro dobrovolníky,
 - Moje akce: nadcházející/proběhlé, stav přihlášky, záložka „Pořádám“, hodnocení akce po účasti,
 - organizátor: vytvoření a úprava akce (fotka, hledání místa, kategorie, kapacita, schvalování,
   spolupořadatelé, koncept), správa přihlášek, docházka, nabídky dobrovolníků a jejich
@@ -276,7 +277,7 @@ eas submit -p ios --profile production
 - Push preference podle kategorií (`Profiles.emailMuted` dnes řeší jen e-mail) a tiché hodiny.
 - Sentry pro React Native.
 - Automatické testy (Jest + Testing Library, Maestro pro E2E).
-- Nabídka pomoci přímo z detailu akce pro dobrovolníky, export do kalendáře.
+- Export do kalendáře a seznam mých dobrovolnických pozvánek.
 - Ruční ořez a pozice fotky, sdílený obrázek akce a export přihlášených.
 - Nativní kalendář (`expo-calendar`) a „Přidat do kalendáře“.
 - Widgety / Live Activities pro nejbližší akci.

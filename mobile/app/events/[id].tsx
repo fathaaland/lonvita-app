@@ -5,11 +5,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Linking,
+  Modal,
   Pressable,
   ScrollView,
   Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -18,6 +20,13 @@ import { Button } from '@/components/Button'
 import { Chip } from '@/components/Chip'
 import { LoadingView } from '@/components/LoadingView'
 import { api, mediaUrl, where } from '@/lib/api'
+import {
+  decideVolunteerInvitation,
+  loadMyVolunteerRequest,
+  offerVolunteerHelp,
+  withdrawVolunteerOffer,
+  type MyVolunteerRequest,
+} from '@/lib/events'
 import {
   formatLongDate,
   formatPrice,
@@ -52,14 +61,18 @@ export default function EventDetailScreen() {
   const insets = useSafeAreaInsets()
   const {
     user,
+    profile,
     isSuperAdmin,
     administeredMunicipalityIds,
   } = useAuth()
 
   const [event, setEvent] = useState<EventRow | null>(null)
   const [registration, setRegistration] = useState<MyEventRegistration | null>(null)
+  const [volunteerRequest, setVolunteerRequest] = useState<MyVolunteerRequest | null>(null)
   const [contact, setContact] = useState<{ name: string | null; email: string | null; phone: string | null } | null>(null)
   const [categoryNames, setCategoryNames] = useState<Record<string, string>>({})
+  const [offerOpen, setOfferOpen] = useState(false)
+  const [offerMessage, setOfferMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -81,7 +94,7 @@ export default function EventDetailScreen() {
         }
         return api.get<RawEvent>(`/events/${id}/public`, { auth: false })
       })()
-      const [categories, registrations] = await Promise.all([
+      const [categories, registrations, myVolunteerRequest] = await Promise.all([
         api
           .get<{ docs: { id: number; name: string }[] }>(
             '/event-categories?limit=200&depth=0&sort=name',
@@ -95,6 +108,9 @@ export default function EventDetailScreen() {
               )
               .catch(() => ({ docs: [] }))
           : Promise.resolve({ docs: [] }),
+        user
+          ? loadMyVolunteerRequest(id, user.id).catch(() => null)
+          : Promise.resolve(null),
       ])
 
       setEvent(mapEvent(rawEvent))
@@ -103,6 +119,7 @@ export default function EventDetailScreen() {
       )
       const current = registrations.docs.find((row) => row.status !== 'cancelled')
       setRegistration(current ? { id: String(current.id), status: current.status } : null)
+      setVolunteerRequest(myVolunteerRequest)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Akci se nepodařilo načíst.')
     } finally {
@@ -187,6 +204,90 @@ export default function EventDetailScreen() {
     ])
   }
 
+  const offerHelp = async () => {
+    if (!event) return
+    setBusy(true)
+    try {
+      await offerVolunteerHelp(event.id, offerMessage)
+      setOfferOpen(false)
+      setOfferMessage('')
+      Alert.alert(
+        'Nabídka odeslána',
+        'Pořadatel vám dá vědět, jestli pomoc přijme.',
+      )
+      await load()
+    } catch (cause) {
+      Alert.alert(
+        'Nabídku se nepodařilo odeslat',
+        cause instanceof Error ? cause.message : 'Zkuste to prosím znovu.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const withdrawOffer = () => {
+    if (!volunteerRequest) return
+    Alert.alert('Stáhnout nabídku pomoci?', 'Pořadatel už ji neuvidí.', [
+      { text: 'Ponechat', style: 'cancel' },
+      {
+        text: 'Stáhnout',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setBusy(true)
+            try {
+              await withdrawVolunteerOffer(volunteerRequest.id)
+              Alert.alert('Nabídka stažena')
+              await load()
+            } catch (cause) {
+              Alert.alert(
+                'Nabídku se nepodařilo stáhnout',
+                cause instanceof Error ? cause.message : 'Zkuste to prosím znovu.',
+              )
+            } finally {
+              setBusy(false)
+            }
+          })()
+        },
+      },
+    ])
+  }
+
+  const answerInvitation = (accept: boolean) => {
+    if (!volunteerRequest) return
+    Alert.alert(
+      accept ? 'Přijmout pozvánku?' : 'Odmítnout pozvánku?',
+      accept
+        ? 'Budete na akci pomáhat jako dobrovolník.'
+        : 'Pořadatel se dozví, že pomoc odmítáte.',
+      [
+        { text: 'Zpět', style: 'cancel' },
+        {
+          text: accept ? 'Přijmout' : 'Odmítnout',
+          style: accept ? 'default' : 'destructive',
+          onPress: () => {
+            void (async () => {
+              setBusy(true)
+              try {
+                await decideVolunteerInvitation(volunteerRequest.id, accept)
+                Alert.alert(accept ? 'Pomáháte na akci' : 'Pozvánka odmítnuta')
+                await load()
+              } catch (cause) {
+                Alert.alert(
+                  'Rozhodnutí se nepodařilo uložit',
+                  cause instanceof Error ? cause.message : 'Zkuste to prosím znovu.',
+                )
+              } finally {
+                setBusy(false)
+              }
+            })()
+          },
+        },
+      ],
+    )
+  }
+
   const openMap = () => {
     if (!event) return
     const url =
@@ -249,9 +350,36 @@ export default function EventDetailScreen() {
   const canManage = isEventOrganizer || isAdminOfMunicipality
   const canEdit = (canManage || isSuperAdmin || coOrganizingNeighbour) && event.status !== 'finished'
 
+  // Someone from the volunteer pool may offer to help on an event that looks for volunteers —
+  // the event's creator answers. A member of the event's own team already takes part.
+  const started = new Date(event.date_time).getTime() <= Date.now()
+  const obecRunsOrCoOrganizes =
+    event.organization?.type === 'municipality' ||
+    event.co_organizations.some(
+      (organization) =>
+        organization.type === 'municipality' &&
+        organization.municipality_id === event.municipality_id,
+    )
+  const runsItForObec = isAdminOfMunicipality && obecRunsOrCoOrganizes
+  const takesPartAutomatically = isEventOrganizer || runsItForObec || coOrganizingNeighbour
+  const canOfferHelp = Boolean(
+    user &&
+      event.is_volunteering &&
+      profile?.is_volunteer &&
+      !takesPartAutomatically &&
+      !cancelled &&
+      !past,
+  )
+  const volunteerStillOpen = volunteerRequest?.status === 'pending' && !started
+  const pendingOffer =
+    volunteerStillOpen && volunteerRequest?.kind === 'application' ? volunteerRequest : null
+  const pendingInvitation =
+    volunteerStillOpen && volunteerRequest?.kind === 'invitation' ? volunteerRequest : null
+
   const actionLabel = (() => {
     if (cancelled) return 'Akce byla zrušena'
     if (past) return 'Akce už proběhla'
+    if (full && canOfferHelp && !registration) return 'Nabídnout pomoc'
     if (full) return 'Kapacita je plná'
     if (registration?.status === 'pending') return 'Zrušit žádost'
     if (registration?.status === 'approved') return 'Odhlásit se'
@@ -462,6 +590,80 @@ export default function EventDetailScreen() {
               </View>
             ) : null}
           </View>
+
+          {event.is_volunteering ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Pomoc s akcí</Text>
+              {pendingOffer ? (
+                <View style={styles.volunteerCard}>
+                  <Ionicons name="time-outline" size={20} color={colors.warning} />
+                  <View style={styles.volunteerText}>
+                    <Text style={styles.volunteerTitle}>Nabídka čeká na pořadatele</Text>
+                    <Text style={styles.volunteerHint}>
+                      Pořadatel se ozve, jakmile se rozhodne.
+                    </Text>
+                  </View>
+                  <Button
+                    label="Stáhnout"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onPress={withdrawOffer}
+                  />
+                </View>
+              ) : pendingInvitation ? (
+                <View style={styles.volunteerCard}>
+                  <Ionicons name="hand-left-outline" size={20} color={colors.purpleDark} />
+                  <View style={styles.volunteerText}>
+                    <Text style={styles.volunteerTitle}>Pozvánka pomáhat</Text>
+                    <Text style={styles.volunteerHint}>
+                      Pořadatel vás zve jako dobrovolníka na tuhle akci.
+                    </Text>
+                  </View>
+                  <View style={styles.volunteerActions}>
+                    <Button
+                      label="Přijmout"
+                      size="sm"
+                      loading={busy}
+                      onPress={() => answerInvitation(true)}
+                    />
+                    <Button
+                      label="Odmítnout"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onPress={() => answerInvitation(false)}
+                    />
+                  </View>
+                </View>
+              ) : canOfferHelp ? (
+                <View style={styles.volunteerCard}>
+                  <Ionicons name="hand-left-outline" size={20} color={colors.purpleDark} />
+                  <View style={styles.volunteerText}>
+                    <Text style={styles.volunteerTitle}>Máte chuť pomoci?</Text>
+                    <Text style={styles.volunteerHint}>
+                      Jste dobrovolník — nabídněte pořadateli pomoc s akcí.
+                    </Text>
+                  </View>
+                  <Button
+                    label="Nabídnout pomoc"
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => setOfferOpen(true)}
+                  />
+                </View>
+              ) : volunteerRequest?.kind === 'application' &&
+                volunteerRequest.status === 'declined' ? (
+                <Text style={styles.registrationText}>
+                  Pořadatel vaši poslední nabídku pomoci odmítl.
+                </Text>
+              ) : (
+                <Text style={styles.registrationText}>
+                  Dobrovolníky na tuhle akci zve pořadatel z poolu dobrovolníků.
+                </Text>
+              )}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -482,13 +684,61 @@ export default function EventDetailScreen() {
                 router.push('/(auth)/login')
                 return
               }
+              if (full && canOfferHelp) {
+                setOfferOpen(true)
+                return
+              }
               void register()
             }}
             loading={busy}
-            disabled={busy || !canRegister}
+            disabled={busy || (!canRegister && !(full && canOfferHelp))}
           />
         )}
       </View>
+
+      <Modal
+        visible={offerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!busy) setOfferOpen(false)
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Nabídnout pomoc</Text>
+            <Text style={styles.modalHint}>
+              Pořadatel uvidí vaši nabídku i hodnocení od jiných akcí. Napište mu, s čím
+              můžete pomoci.
+            </Text>
+            <TextInput
+              value={offerMessage}
+              onChangeText={setOfferMessage}
+              placeholder="Např. Pomohu s přípravou sálu a občerstvením."
+              placeholderTextColor={colors.inkFaint}
+              multiline
+              numberOfLines={4}
+              maxLength={1000}
+              style={styles.modalInput}
+            />
+            <View style={styles.modalActions}>
+              <Button
+                label="Zpět"
+                variant="ghost"
+                disabled={busy}
+                onPress={() => setOfferOpen(false)}
+                style={styles.modalButton}
+              />
+              <Button
+                label="Odeslat nabídku"
+                loading={busy}
+                onPress={() => void offerHelp()}
+                style={styles.modalButton}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   )
 }
@@ -658,6 +908,44 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   registrationStateText: { flex: 1, fontSize: fontSize.sm, color: colors.ink },
+  volunteerCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  volunteerText: { gap: 2 },
+  volunteerTitle: { fontSize: fontSize.sm, fontWeight: '800', color: colors.ink },
+  volunteerHint: { fontSize: fontSize.xs, color: colors.inkMuted, lineHeight: 18 },
+  volunteerActions: { flexDirection: 'row', gap: spacing.sm },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  modalTitle: { fontSize: fontSize.lg, fontWeight: '800', color: colors.ink },
+  modalHint: { fontSize: fontSize.sm, color: colors.inkMuted, lineHeight: 20 },
+  modalInput: {
+    minHeight: 110,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    fontSize: fontSize.sm,
+    color: colors.ink,
+    textAlignVertical: 'top',
+  },
+  modalActions: { flexDirection: 'row', gap: spacing.sm },
+  modalButton: { flex: 1 },
   footer: {
     position: 'absolute',
     left: 0,

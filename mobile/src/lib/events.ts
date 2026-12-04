@@ -211,6 +211,56 @@ export type PendingVolunteerInvitation = {
   created_at: string
 }
 
+export type MyVolunteerRequest = {
+  id: string
+  /** "invitation": the organizer asked them; "application": they offered to help. */
+  kind: 'invitation' | 'application'
+  status: 'pending' | 'accepted' | 'declined' | 'withdrawn'
+  message: string | null
+}
+
+/** A pending invitation or offer for this event, or the most recent declined offer. */
+export async function loadMyVolunteerRequest(
+  eventId: string,
+  userId: string,
+): Promise<MyVolunteerRequest | null> {
+  const params = new URLSearchParams({
+    'where[event][equals]': eventId,
+    'where[volunteer][equals]': userId,
+    sort: '-createdAt',
+    depth: '0',
+    limit: '10',
+  })
+  const result = await api.get<{
+    docs: { id: number; kind?: 'invitation' | 'application'; status: MyVolunteerRequest['status']; message?: string | null }[]
+  }>(`/volunteer-invitations?${params.toString()}`)
+  const row =
+    result.docs.find((item) => item.status === 'pending') ??
+    result.docs.find((item) => item.kind === 'application' && item.status === 'declined')
+  return row
+    ? {
+        id: String(row.id),
+        kind: row.kind ?? 'invitation',
+        status: row.status,
+        message: row.message ?? null,
+      }
+    : null
+}
+
+/** A volunteer from the pool offers to help on an event that looks for volunteers. */
+export async function offerVolunteerHelp(eventId: string, message: string): Promise<void> {
+  await api.post('/volunteer-invitations', {
+    kind: 'application',
+    event: Number(eventId),
+    message: message.trim() || undefined,
+  })
+}
+
+/** Takes back an offer the organizer hasn't answered yet. */
+export async function withdrawVolunteerOffer(applicationId: string): Promise<void> {
+  await api.patch(`/volunteer-invitations/${applicationId}`, { status: 'withdrawn' })
+}
+
 type VolunteerCard = {
   volunteer: {
     full_name: string
