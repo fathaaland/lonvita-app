@@ -158,10 +158,10 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 
 | Funkce | Web | Mobil | Stav |
 |---|---|---|---|
-| Dashboard obce | ✅ | ⬜ | ⬜ |
-| Žádosti o role a stížnosti | ✅ | ⬜ | ⬜ |
-| Akce obce, schvalování | ✅ | ⬜ | ⬜ |
-| Organizátoři obce | ✅ | ⬜ | ⬜ |
+| Dashboard obce | ✅ | ✅ přehled, období, komunitní zpráva | ✅ |
+| Žádosti o role a stížnosti | ✅ | ✅ role, spolupořádání, odchod, recenze | ✅ |
+| Akce obce, schvalování | ✅ | ✅ seznam, úprava, zrušení a správa v detailu | ✅ |
+| Organizátoři obce | ✅ | ✅ dobrovolníci i odebrání role | ✅ |
 | Dobrovolníci obce | ✅ | ⬜ | ⬜ |
 | Nastavení obce a služeb | ✅ | ⬜ | ⬜ |
 | Balíčky, SMS, import AI | ✅ | ⬜ | ⬜ |
@@ -169,7 +169,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Export dat obce | ✅ | ⬜ | ⬜ |
 | Mikroregiony | ✅ | ⬜ | ⬜ |
 | Fakturace / licence | ✅ | ⬜ | ⬜ |
-| Review complaints | ✅ | ⬜ | ⬜ |
+| Review complaints | ✅ | ✅ | ✅ |
 
 ## 11. Superadmin
 
@@ -202,9 +202,10 @@ Většina API už existuje. Mobil občas potřebuje jiný tvar než webové serv
 
 ## Doporučené pořadí
 
-1. Dokončit zbytek fáze 1 a 2: dobrovolnické nabídky u akce, hodnocení akce a dobrovolníka,
-   export do kalendáře, ruční ořez fotky, sdílený obrázek a export přihlášených.
-2. Fáze 3 — obec (dashboard, žádosti, organizátoři, balíčky, import, fakturace).
+1. Dokončit zbytek fáze 1 a 2: export do kalendáře, ruční ořez fotky, sdílený obrázek a export
+   přihlášených.
+2. Fáze 3 — obec: hotový dashboard, žádosti a organizátoři; zbývá nastavení obce, balíčky,
+   import, exporty, dobrovolníci obce a fakturace.
 3. Fáze 4 — superadmin, audit, compliance a billing.
 4. Před vydáním doplnit fyzické testy na iPhonu a Androidu a projít review.
 

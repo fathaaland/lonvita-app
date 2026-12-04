@@ -47,6 +47,8 @@ export default function ProfileScreen() {
     user,
     profile,
     roles,
+    isSuperAdmin,
+    administeredMunicipalityIds,
     signOut,
     refreshAccount,
     listPasskeys,
@@ -392,6 +394,25 @@ export default function ProfileScreen() {
           </Text>
         </View>
 
+        {isSuperAdmin || administeredMunicipalityIds.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/admin')}
+            style={styles.adminCard}
+          >
+            <View style={styles.adminIcon}>
+              <Ionicons name="business-outline" size={22} color={colors.purpleDark} />
+            </View>
+            <View style={styles.adminText}>
+              <Text style={styles.adminTitle}>Správa obce</Text>
+              <Text style={styles.adminHint}>
+                Přehled, žádosti, akce a organizátoři obce
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.inkFaint} />
+          </Pressable>
+        ) : null}
+
         <Button
           label="Upravit profil a notifikace"
           icon="create-outline"
@@ -649,6 +670,27 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: 4,
   },
+  adminCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.purplePale,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.purpleLight,
+    padding: spacing.lg,
+  },
+  adminIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  adminText: { flex: 1, gap: 2 },
+  adminTitle: { fontSize: fontSize.md, fontWeight: '800', color: colors.purpleDark },
+  adminHint: { fontSize: fontSize.xs, color: colors.inkMuted, lineHeight: 17 },
   cardTitle: { fontSize: fontSize.xs, fontWeight: '700', color: colors.inkMuted, textTransform: 'uppercase', letterSpacing: 0.6 },
   cardValue: { fontSize: fontSize.md, color: colors.ink, fontWeight: '600' },
   section: { gap: spacing.md },
