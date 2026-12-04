@@ -1,4 +1,4 @@
-import { buildQuery, buildWhereParams, del, get, patch, post, PayloadApiError } from './client'
+import { buildQuery, buildWhereParams, del, get, noteApiChange, patch, post, PayloadApiError } from './client'
 import type { PayloadListResponse } from './client'
 import { IMPORT_LIMITS, type ImportWarning, type SyncNotice } from '@/lib/import/contracts'
 import { relationId } from '@/lib/relations'
@@ -165,6 +165,7 @@ export async function importFromFile(
   if (!res.ok) {
     throw new PayloadApiError(body?.error ?? `Request failed with status ${res.status}`, res.status)
   }
+  noteApiChange('/import/file')
   return { jobId: body?.jobId ?? null }
 }
 

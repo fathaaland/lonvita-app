@@ -1,3 +1,5 @@
+import { eventBox, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import type {
   Access,
   Payload,
@@ -20,7 +22,7 @@ import {
   obecRole,
   runsByRegionRules,
 } from './Events'
-import { escapeHtml, getMunicipalityAdminUserIds, sendNotification } from './shared/notify'
+import { getMunicipalityAdminUserIds, sendNotification } from './shared/notify'
 import { canCancelEvent, eventCancellationDeadline, EVENT_CANCELLATION_CUTOFF_HOURS } from '@/lib/eventCancellation'
 import { formatPragueDateTime } from '@/lib/date'
 import type { EventDeletionRequest } from '@/payload-types'
@@ -173,7 +175,10 @@ export async function askForDeletionConsent(
 ): Promise<void> {
   const until = formatPragueDateTime(doc.expiresAt)
   const eventId = relationId(doc.event)
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''
+  const event = eventId
+    ? await payload.findByID({ collection: 'events', id: eventId, depth: 0, overrideAccess: true, req }).catch(() => null)
+    : null
+  const mail = await loadEmailEvent(payload, event ?? { title: doc.eventTitle }, req)
   const ask = async (userIds: (number | string)[], whose: string, consent: string) => {
     for (const userId of userIds) {
       await sendNotification(payload, {
@@ -182,13 +187,16 @@ export async function askForDeletionConsent(
         title: 'Žádost o smazání akce',
         link: `/akce/${eventId}`,
         message: `${lead} chce smazat akci „${doc.eventTitle}“, ${whose}. Bez ${consent} se nesmaže — odpovězte do ${until}.`,
-        email: {
-          subject: `Žádost o smazání akce: ${doc.eventTitle}`,
-          body:
-            `<p><strong>${escapeHtml(lead)}</strong> chce smazat akci <strong>${escapeHtml(doc.eventTitle)}</strong>, ${whose}.</p>` +
-            `<p>Bez ${consent} se akce nesmaže. Odpovědět můžete do ${until} — když nikdo neodpoví, akce zůstane.</p>` +
-            `<p><a href="${appUrl}/akce/${eventId}">Otevřít akci a rozhodnout</a></p>`,
-        },
+        email: composeEmail(`Žádost o smazání akce ${doc.eventTitle}`, {
+          preheader: `Odpovězte do ${until}.`,
+          footer: { kind: 'settings', obec: mail.obec },
+          blocks: [
+            `${lead} chce smazat akci ${doc.eventTitle}, ${whose}.`,
+            eventBox(mail),
+            `Bez ${consent} se akce nesmaže. Rozhodněte prosím do ${until} — když nikdo neodpoví, akce zůstane. Pokud akci smažete, přihlášení dostanou zprávu o zrušení.`,
+            { button: ['Rozhodnout o žádosti', `/akce/${eventId}`] },
+          ],
+        }),
       })
     }
   }

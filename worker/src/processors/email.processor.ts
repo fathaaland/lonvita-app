@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { UnrecoverableError } from 'bullmq'
 import { Resend } from 'resend'
 
+import { renderEmail } from '@/lib/email/layout'
 import { logger } from '@/lib/logger'
 import { EMAIL_BATCH_MAX } from '@/lib/queue/contracts'
 import { emailsAlreadySent, markEmailsSent } from '@/lib/queue/email-sent-marker'
@@ -63,7 +64,7 @@ export const processEmailJob = async (
   payload: EmailJobData,
   context?: QueueJobContext,
 ): Promise<EmailJobResult> => {
-  const { to, subject, body, replyTo, from } = payload
+  const { to, subject, body, replyTo, from, headers } = payload
   const recipients = normalizeRecipients(to)
   const fromAddress = getFromAddress(from)
 
@@ -83,8 +84,9 @@ export const processEmailJob = async (
         from: fromAddress,
         to: recipients,
         subject,
-        html: body,
+        html: renderEmail(subject, body),
         ...(replyTo ? { reply_to: replyTo } : {}),
+        ...(headers ? { headers } : {}),
       },
       // Resend keeps the key a day: a retry after a timeout or a worker restart mid-send — the
       // e-mail may have gone out already — is answered with the first send instead of a second one.
@@ -96,6 +98,8 @@ export const processEmailJob = async (
               subject,
               body,
               replyTo,
+              // Only when there are any, so the keys of the e-mails without them stay as they were.
+              ...(headers ? [JSON.stringify(headers)] : []),
             ]),
           }
         : undefined,
@@ -188,13 +192,18 @@ export const processEmailBatchJob = async (
   const resend = getResendClient()
   const { data, error } = await withTimeout(
     resend.batch.send(
-      pending.map((r) => ({
-        from: fromAddress,
-        to: [r.to],
-        subject,
-        html: body,
-        ...(replyTo ? { replyTo } : {}),
-      })),
+      pending.map((r) => {
+        // A digest's recipient carries their own content (EmailBatchRecipient); a broadcast's shares it.
+        const ownSubject = r.subject ?? subject
+        return {
+          from: fromAddress,
+          to: [r.to],
+          subject: ownSubject,
+          html: renderEmail(ownSubject, r.body ?? body),
+          ...(replyTo ? { replyTo } : {}),
+          ...(r.headers ? { headers: r.headers } : {}),
+        }
+      }),
       {
         batchValidation: 'permissive',
         ...(context?.jobId
@@ -205,6 +214,10 @@ export const processEmailBatchJob = async (
                 subject,
                 body,
                 replyTo,
+                // Each one's own content, when any — the same people with other content never collide.
+                ...pending.flatMap((r) =>
+                  r.subject || r.body || r.headers ? [JSON.stringify([r.subject, r.body, r.headers])] : [],
+                ),
               ]),
             }
           : {}),

@@ -9,6 +9,7 @@ import type { EventImportCandidate } from '@/payload-types'
 import {
   extractEventDetailsWithAi,
   extractEventsWithAi,
+  extractPosterDetailsWithAi,
   ImportAiError,
   isAiConfigured,
   type AiContext,
@@ -20,6 +21,7 @@ import {
   type ImportOrigin,
   type ImportWarning,
 } from './contracts'
+import { createPageRenderer, type RenderedPage, type RenderOptions } from './browser'
 import {
   assertRobotsAllow,
   decodeBody,
@@ -40,6 +42,7 @@ import {
   extractJsonLdEvents,
   feedToText,
   findCalendarFeeds,
+  findMainImage,
   htmlToText,
   looksLikeFeed,
 } from './html'
@@ -54,6 +57,7 @@ import {
   sourceRefOf,
   withoutContacts,
 } from './normalize'
+import { loadPoster } from './poster'
 import { markMissing, syncTakenOver, type SyncPair } from './sync'
 import { addDays, pragueToday, pragueWallTimeToIso } from './time'
 import { servicesHeld } from '@/lib/billing/status'
@@ -78,6 +82,13 @@ export type ImportDeps = {
   ) => Promise<FetchedResource>
   extractWithAi: (input: AiInput, context: AiContext) => Promise<ExtractedEvent[]>
   extractDetailsWithAi: typeof extractEventDetailsWithAi
+  /** The stronger model reading an event page's main image (its poster). Absent: never read. */
+  extractPosterWithAi?: typeof extractPosterDetailsWithAi
+  /** A page as a browser shows it (lib/import/browser) — null, or absent, where there's no browser:
+   * the page is read as the server sends it. */
+  renderPage?: (url: string, options?: RenderOptions) => Promise<RenderedPage[] | null>
+  /** Lets go of what the deps hold (the browser) — called once the job is done. */
+  release?: () => Promise<void>
   aiAvailable: () => boolean
   geocode: GeocodeFn
   now: () => Date
@@ -86,7 +97,11 @@ export type ImportDeps = {
 /** The real world: the public internet (robots.txt respected), Claude and Nominatim. */
 export function defaultImportDeps(): ImportDeps {
   const robots: RobotsCache = new Map()
+  const renderer = createPageRenderer({ checkRobots: (url) => assertRobotsAllow(url, robots) })
   return {
+    renderPage: renderer.render,
+    release: renderer.close,
+    extractPosterWithAi: extractPosterDetailsWithAi,
     fetchUrl: async (url, options) => {
       if (!options?.ignoreRobots) await assertRobotsAllow(url, robots)
       return fetchPublic(url, {
@@ -137,6 +152,12 @@ export function waiveRobotsFor(deps: ImportDeps, sourceUrl: string): ImportDeps 
     ...deps,
     fetchUrl: (url, options) =>
       deps.fetchUrl(url, { ...options, ignoreRobots: siteOf(url) === site }),
+    ...(deps.renderPage
+      ? {
+          renderPage: (url: string, options?: RenderOptions) =>
+            deps.renderPage!(url, { ...options, ignoreRobots: siteOf(url) === site }),
+        }
+      : {}),
   }
 }
 
@@ -214,6 +235,27 @@ const BROWSER_TEMPLATE =
   /\s(?:data-bind|v-for|v-if|ng-repeat|ng-if|x-for|x-data)=|<div id="(?:root|app|__next)">\s*<\/div>/i
 
 const rendersInBrowser = (html: string): boolean => BROWSER_TEMPLATE.test(html)
+
+/** `url` through the browser — null when there's none, or it couldn't show the page (the page is then
+ * read as the server sends it: a browser failing is never the source's fault). */
+async function renderPage(
+  url: string,
+  options: RenderOptions,
+  deps: ImportDeps,
+): Promise<RenderedPage[] | null> {
+  if (!deps.renderPage) return null
+  try {
+    const pages = await deps.renderPage(url, options)
+    return pages && pages.length > 0 ? pages : null
+  } catch (error) {
+    logger.info('Page not rendered — read as sent', {
+      event: 'import.render_failed',
+      url,
+      ...serializeError(error),
+    })
+    return null
+  }
+}
 
 /** A calendar that doesn't parse is the source's fault — said to its owner, not retried. */
 function readIcal(text: string, now: Date, until?: string): ExtractedEvent[] {
@@ -310,11 +352,19 @@ async function readResource(
       unchanged: false,
     }
 
-  const pageText = htmlToText(text, resource.url)
+  // As a person sees it: the list scrolled to its end, "Načíst další" clicked, its further pages
+  // followed (lib/import/browser). Where there's no browser, as the server sent it.
+  const rendered = await renderPage(resource.url, { expand: true }, deps)
+  const pageText = rendered
+    ? rendered
+        .map((p, i) => (i === 0 ? '' : `\n\n--- Další stránka seznamu: ${p.url} ---\n\n`) + htmlToText(p.html, p.url))
+        .join('')
+        .slice(0, IMPORT_LIMITS.aiTextMaxChars)
+    : htmlToText(text, resource.url)
   const datedLines = eventLinesOf(pageText)
   // A page that fills its calendar in the browser (knockout, Vue, Angular…) holds only the empty
   // template — not a date on it. Read as it is, it'd be "0 events" every night, at the AI's price.
-  if (!datedLines && rendersInBrowser(text)) {
+  if (!datedLines && !rendered && rendersInBrowser(text)) {
     throw new ImportReadError(
       'Stránka načítá akce až v prohlížeči (JavaScriptem), takže je import nevidí. Zkuste adresu, kde je program přímo v textu stránky (třeba program kulturního domu), nebo kalendář iCal.',
     )
@@ -351,6 +401,9 @@ export type StoreInput = {
   until?: string
   /** The weekly or a hand-started pass — taken-over events are checked on their own pages too. */
   fullPass?: boolean
+  /** Read the main image (poster) of the detail pages opened for new and incomplete events
+   * (IMPORT_LIMITS.postersPerRun) — off once the source's AI went over its month's budget. */
+  readPosters?: boolean
   /** What the source was read as — a calendar's titles are exact enough to sync (lib/import/sync). */
   format?: SourceFormat
 }
@@ -387,44 +440,62 @@ function timesOf(
   return { startsAt, endsAt }
 }
 
-/** What the list page left out — the place or the time — from the event's own page: its schema.org
- * Event when it declares one, the AI otherwise. Best effort; the candidate keeps its warning if not. */
+/** An event the calendar links to a page of its own: that page is read — it says what the list
+ * only names (the street address, the end, the program, who organizes it, the entry fee). */
+const worthOpening = (event: ExtractedEvent): boolean => Boolean(event.detailUrl)
+
+/** The fuller of two descriptions — the list's one line or the event page's own words. */
+const fuller = (a: string | null, b: string | null): string | null =>
+  !a ? b : !b ? a : b.length > a.length ? b : a
+
+/** The posters one run may still have read — null where none are (a pass checking taken-over
+ * events, a source over its month's AI budget). */
+export type PosterBudget = { left: number } | null
+
+/** `event` with the gaps filled from `details`: what's already known stays, the fuller description
+ * wins. */
+const withDetails = (
+  event: ExtractedEvent,
+  details: Pick<ExtractedEvent, 'locationName' | 'address' | 'description' | 'isPaid' | 'priceCzk'> & {
+    startTime: string | null
+    endTime: string | null
+  },
+): ExtractedEvent => ({
+  ...event,
+  locationName: event.locationName ?? details.locationName,
+  address: event.address ?? details.address,
+  start: { date: event.start.date, time: event.start.time ?? details.startTime },
+  end: event.end ?? (details.endTime ? { date: event.start.date, time: details.endTime } : null),
+  description: fuller(event.description, details.description),
+  isPaid: event.isPaid ?? details.isPaid,
+  priceCzk: event.priceCzk ?? details.priceCzk,
+})
+
+/** A page this short as the server sends it is most likely filled in by a script. */
+const THIN_PAGE_CHARS = 300
+
+/** What the event's own page adds to the list — the place and its address, the time and the end,
+ * what the event is and who runs it, the entry fee: its schema.org Event when it declares one, the AI
+ * otherwise; then its main image (the poster, where obce often put exactly that), read by the
+ * stronger model while the run's `posters` last. What the list stated stays (the page fills gaps;
+ * its description wins when it says more). Best effort; the candidate keeps its warning if the page
+ * can't be read. */
 async function completeFromDetailPage(
   event: ExtractedEvent,
   municipalityName: string,
   deps: ImportDeps,
+  posters: PosterBudget = null,
 ): Promise<ExtractedEvent> {
+  let html: string
+  let pageUrl: string
   try {
     const resource = await deps.fetchUrl(event.detailUrl!)
-    const html = decodeBody(resource)
-    const declared = extractJsonLdEvents(html, resource.url).find(
-      (d) => d.start.date === event.start.date,
-    )
-    if (declared) {
-      return {
-        ...event,
-        locationName: event.locationName ?? declared.locationName,
-        address: event.address ?? declared.address,
-        lat: event.lat ?? declared.lat,
-        lng: event.lng ?? declared.lng,
-        start: { date: event.start.date, time: event.start.time ?? declared.start.time },
-        description: event.description ?? declared.description,
-      }
-    }
-    if (!deps.aiAvailable()) return event
-    const details = await deps.extractDetailsWithAi(htmlToText(html, resource.url), event, {
-      municipalityName,
-    })
-    return {
-      ...event,
-      locationName: event.locationName ?? details.locationName,
-      address: event.address ?? details.address,
-      start: { date: event.start.date, time: event.start.time ?? details.startTime },
-      end:
-        event.end ?? (details.endTime ? { date: event.start.date, time: details.endTime } : null),
-      description: event.description ?? details.description,
-      isPaid: event.isPaid ?? details.isPaid,
-      priceCzk: event.priceCzk ?? details.priceCzk,
+    html = decodeBody(resource)
+    pageUrl = resource.url
+    // Filled in by a script (or next to nothing as sent): as the browser shows it, where there's one.
+    if (rendersInBrowser(html) || htmlToText(html, pageUrl).length < THIN_PAGE_CHARS) {
+      const rendered = await renderPage(pageUrl, { expand: false }, deps)
+      if (rendered) ({ html, url: pageUrl } = rendered[0])
     }
   } catch (error) {
     logger.info('Event detail page not read', {
@@ -433,6 +504,48 @@ async function completeFromDetailPage(
       ...serializeError(error),
     })
     return event
+  }
+
+  let completed = event
+  try {
+    const declared = extractJsonLdEvents(html, pageUrl).find((d) => d.start.date === event.start.date)
+    if (declared) {
+      completed = withDetails(
+        { ...event, lat: event.lat ?? declared.lat, lng: event.lng ?? declared.lng },
+        { ...declared, startTime: declared.start.time, endTime: declared.end?.time ?? null },
+      )
+      if (!completed.end && declared.end) completed = { ...completed, end: declared.end }
+    } else if (deps.aiAvailable()) {
+      const details = await deps.extractDetailsWithAi(htmlToText(html, pageUrl), event, {
+        municipalityName,
+      })
+      completed = withDetails(event, details)
+    }
+  } catch (error) {
+    logger.info('Event detail page not read', {
+      event: 'import.detail_unreadable',
+      url: event.detailUrl,
+      ...serializeError(error),
+    })
+  }
+
+  const posterUrl = posters && posters.left > 0 && deps.extractPosterWithAi && deps.aiAvailable()
+    ? findMainImage(html, pageUrl)
+    : null
+  if (!posterUrl) return completed
+  try {
+    const poster = await loadPoster(posterUrl, (url) => deps.fetchUrl(url))
+    if (!poster) return completed
+    posters!.left--
+    const details = await deps.extractPosterWithAi!(poster, completed, { municipalityName })
+    return withDetails(completed, details)
+  } catch (error) {
+    logger.info('Event poster not read', {
+      event: 'import.poster_unreadable',
+      url: posterUrl,
+      ...serializeError(error),
+    })
+    return completed
   }
 }
 
@@ -444,6 +557,7 @@ type Known = Pick<
   | 'sourceRef'
   | 'status'
   | 'title'
+  | 'description'
   | 'startsAt'
   | 'endsAt'
   | 'timeKnown'
@@ -524,6 +638,7 @@ export async function storeCandidates(
     sourceRef: true,
     status: true,
     title: true,
+    description: true,
     startsAt: true,
     endsAt: true,
     timeKnown: true,
@@ -634,9 +749,12 @@ export async function storeCandidates(
 
   const toSync: SyncPair[] = []
   let detailBudget = IMPORT_LIMITS.detailPagesPerRun
+  const posters: PosterBudget = input.readPosters ? { left: IMPORT_LIMITS.postersPerRun } : null
   let syncDetailBudget = IMPORT_LIMITS.syncDetailPagesPerRun
 
-  for (const { event: extracted, key, ref, startsAt, endsAt } of upcoming) {
+  for (const item of upcoming) {
+    const { key, ref } = item
+    let { event: extracted, startsAt, endsAt } = item
     const existing = findKnown(key, ref, extracted.title, startsAt)
     if (existing) {
       matched.add(existing.id)
@@ -661,6 +779,19 @@ export async function storeCandidates(
       }
       // Rejected: left alone for good. Still undecided: kept in step with the source.
       if (existing.status !== 'pending') continue
+      // One still waiting with a gap the list doesn't fill (found before its page was read, or the
+      // page couldn't be read then) — completed from its page on a full pass, as a new one would be.
+      const gaps = new Set((existing.warnings as string[] | null) ?? [])
+      const lacking =
+        !existing.description ||
+        gaps.has('time_missing') ||
+        LOCATION_WARNINGS.some((w) => gaps.has(w))
+      if (input.fullPass && lacking && worthOpening(extracted) && detailBudget > 0) {
+        detailBudget--
+        extracted = await completeFromDetailPage(extracted, municipality.name, deps, posters)
+        const completed = timesOf(extracted, now)
+        if (completed) ({ startsAt, endsAt } = completed)
+      }
       const warnings = new Set((existing.warnings as string[] | null) ?? [])
       const cancelledBefore = warnings.has('cancelled_at_source')
       const wasMissing = warnings.has('missing_at_source') || (existing.missingCount ?? 0) > 0
@@ -669,10 +800,18 @@ export async function storeCandidates(
       warnings.delete('missing_at_source')
       const moved = existing.externalKey !== key
       // A place the source now gives (or gives differently) — looked up again, its warning with it.
+      // The list's "Šlakhamerský mlýn" isn't a change from "Šlakhamerský mlýn, Šlakhamry 222" its
+      // own page gave last time — the address isn't thrown away again.
       const place = locationTextOf(extracted)
       const placeChanged =
-        Boolean(place) && normalizeText(place!) !== normalizeText(existing.locationText ?? '')
+        Boolean(place) &&
+        !normalizeText(existing.locationText ?? '').includes(normalizeText(place!))
+      const described = !existing.description && Boolean(extracted.description)
+      // An end the list doesn't state keeps the one the page gave.
+      endsAt = endsAt ?? existing.endsAt ?? null
       const changed =
+        described ||
+        (existing.endsAt ?? null) !== endsAt ||
         existing.startsAt !== startsAt ||
         existing.title !== extracted.title ||
         cancelledBefore !== extracted.cancelled ||
@@ -729,10 +868,9 @@ export async function storeCandidates(
     if (result.created >= IMPORT_LIMITS.candidatesPerRun) continue
 
     let event = extracted
-    const incomplete = !locationTextOf(event) || !event.start.time
-    if (incomplete && event.detailUrl && detailBudget > 0) {
+    if (worthOpening(event) && detailBudget > 0) {
       detailBudget--
-      event = await completeFromDetailPage(event, municipality.name, deps)
+      event = await completeFromDetailPage(event, municipality.name, deps, posters)
     }
     const times = timesOf(event, now)
     if (!times) continue

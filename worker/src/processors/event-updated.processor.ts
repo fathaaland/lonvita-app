@@ -4,9 +4,12 @@ import {
   changedNotifiableFields,
   getEventRegistrants,
 } from '@/collections/shared/eventNotifications'
-import { escapeHtml, sendNotificationToMany } from '@/collections/shared/notify'
+import { sendNotificationToMany } from '@/collections/shared/notify'
 import { rescheduleEventReminders } from '@/collections/shared/reminders'
 import { formatPragueDateTime } from '@/lib/date'
+import { eventBox, loadEmailEvent } from '@/lib/email/event'
+import { summarizeEventChanges } from '@/lib/email/event-changes'
+import { composeEmail } from '@/lib/email/layout'
 import { logger } from '@/lib/logger'
 
 import { getWorkerPayload } from '../runtime/payload'
@@ -61,7 +64,7 @@ export const processEventUpdatedJob = async (
 
   const changedLabels = [...new Set(changedFields.map((field) => NOTIFIABLE_EDIT_FIELDS[field]))].join(', ')
   const when = formatPragueDateTime(event.dateTime)
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''
+  const mail = await loadEmailEvent(payload, event)
   // Stable across retries of this job, unique to it — dedupes the queued e-mails.
   const announcementId = `event-updated-${event.id}-${context.jobId ?? Date.now()}`
 
@@ -73,14 +76,18 @@ export const processEventUpdatedJob = async (
       title: 'Akce byla upravena',
       message: `Akce „${event.title}“, na kterou jste přihlášeni, byla upravena (změna: ${changedLabels}). Nově: ${when}, ${event.locationText}.`,
       link: `/akce/${event.id}`,
-      email: {
-        subject: `Akce upravena: ${event.title}`,
-        body:
-          `<p>Akce <strong>${escapeHtml(event.title)}</strong>, na kterou jste přihlášeni, byla upravena.</p>` +
-          `<p>Změna: ${changedLabels}</p>` +
-          `<p><strong>Kdy:</strong> ${when}<br/><strong>Kde:</strong> ${escapeHtml(event.locationText)}</p>` +
-          `<p><a href="${appUrl}/akce/${event.id}">Zobrazit detail akce</a></p>`,
-      },
+      email: composeEmail(`Změna u akce ${event.title}`, {
+        preheader: 'Podívejte se, co se změnilo. Vaše přihláška platí dál.',
+        footer: { kind: 'critical' },
+        blocks: [
+          'pořadatel upravil akci, na kterou jste přihlášeni. Vaše přihláška platí dál.',
+          'Co se změnilo:',
+          { list: summarizeEventChanges(data.before, event as unknown as Record<string, unknown>, changedFields) },
+          eventBox(mail),
+          'Pokud vám změna nevyhovuje, odhlaste se prosím v aplikaci v části Moje akce.',
+          { button: ['Zobrazit akci', `/akce/${event.id}`] },
+        ],
+      }),
       critical: true,
     },
     { jobIdPrefix: announcementId },

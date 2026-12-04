@@ -217,7 +217,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (requesterObec) {
       await announceObecRemoved(payload, { event: updated, municipalityId: requesterObec, deciderId: uid, byObec: false })
     } else {
-      await announceRequesterRemoved(payload, { event: updated, requesterId, successorId, deciderId: uid, byObec: false })
+      await announceRequesterRemoved(payload, { event: updated, requesterId, successorId, deciderId: uid, byObec: false, obecTakesOver })
     }
     writeAuditLog(payload, {
       source: request,

@@ -137,8 +137,29 @@ export const IMPORT_LIMITS = {
   aiTextMaxChars: 150_000,
   /** New candidates one run may add. */
   candidatesPerRun: 200,
-  /** Detail pages one run may open to complete what the list page doesn't say. */
-  detailPagesPerRun: 10,
+  /** Detail pages one run may open to complete what the list page doesn't say — the address and
+   * what the event is, most often (a list of names and dates links to them). Shared by new events
+   * and the ones still waiting with a gap, soonest first. */
+  detailPagesPerRun: 30,
+  /** Main images (the poster, most often) of detail pages one run may have read — each one a call to
+   * the stronger model, so it's the run's priciest part. */
+  postersPerRun: 30,
+  /** The longest edge a poster is sent at — what the model reads at full detail anyway; anything
+   * bigger only costs more tokens. */
+  posterMaxEdgePx: 1568,
+  /** What one source's AI may cost a month (USD, about 50 Kč) before its posters stop being read —
+   * the text of its pages still is. */
+  posterMonthlyUsdPerSource: 2,
+  /** Pages of a paginated list ("Další", "2", "3"…) read in one run, the first one included. */
+  listPagesPerRun: 5,
+  /** "Načíst další" clicks on one list page. */
+  loadMoreClicks: 10,
+  /** Scrolls to the bottom of one list page, for lists that grow as they're scrolled. */
+  scrollSteps: 12,
+  /** Requests the browser may make while rendering one page — scripts, data, styles. */
+  browserRequestsPerPage: 150,
+  /** How long rendering one page may take in all, scrolling and clicking included. */
+  browserPageTimeoutMs: 45_000,
   /** Detail pages of taken-over events a full pass may open to check them. */
   syncDetailPagesPerRun: 20,
   /** Passes in a row an event has to be missing from its source before anybody is told. */

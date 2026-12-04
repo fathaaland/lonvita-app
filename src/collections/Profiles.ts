@@ -493,6 +493,21 @@ export const Profiles: CollectionConfig = {
         description: "The number organizers call — separate from `phone`, which event cancellation SMS go to.",
       },
     },
+    {
+      // The "Novinky a tipy na akce" e-mail (lib/notifications/event-tips): when the last one went —
+      // one every 14 days — and the events it held, which go last in the next one. Only the worker
+      // writes them.
+      name: 'lastTipsSentAt',
+      type: 'date',
+      access: { read: () => false, create: () => false, update: () => false },
+      admin: { hidden: true },
+    },
+    {
+      name: 'lastTipsEventIds',
+      type: 'json',
+      access: { read: () => false, create: () => false, update: () => false },
+      admin: { hidden: true },
+    },
     deletedAtField,
   ],
   hooks: {

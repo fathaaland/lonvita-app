@@ -1,3 +1,5 @@
+import { inBrackets, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import type {
   Access,
   CollectionAfterChangeHook,
@@ -21,7 +23,7 @@ import {
 import { ensureMunicipalityOrganization, findOrganizationId, municipalityOrganizationIds } from './Organizations'
 import { auditDeletion, writeAuditLog } from './shared/auditLog'
 import { notDeleted } from './shared/softDelete'
-import { escapeHtml, getEventTeamUserIds, getMunicipalityAdminUserIds, sendNotification, sendNotificationToMany } from './shared/notify'
+import { getEventTeamUserIds, getMunicipalityAdminUserIds, sendNotification, sendNotificationToMany } from './shared/notify'
 import { scheduleAttendanceReminder } from './shared/reminders'
 import { guardCancellationWindow, sealCancellation } from './shared/eventCancellation'
 import {
@@ -1034,7 +1036,14 @@ async function notifyOrganizersOfObecAction(
         title: 'Už akci nespolupořádáte',
         message: what,
         link: `/akce/${event.id}`,
-        email: { subject: `Už akci nespolupořádáte: ${event.title}`, body: `<p>${escapeHtml(what)}</p>` },
+        email: composeEmail(`Obec ${neighbour.name} vás odebrala ze spolupořádání akce ${event.title}`, {
+          preheader: 'Akci už nespolupořádáte.',
+          footer: { kind: 'settings', obec: neighbour.name },
+          blocks: [
+            `obec ${neighbour.name} vás odebrala ze spolupořádání akce ${event.title}${inBrackets((await loadEmailEvent(payload, event, req)).date)}. Akce už nebude mezi vašimi a oznámení k ní vám chodit nebudou.`,
+            `Pokud chcete vědět proč, obraťte se na obecní úřad obce ${neighbour.name}.`,
+          ],
+        }),
       })
     }
     return
@@ -1069,8 +1078,21 @@ async function notifyOrganizersOfObecAction(
   const who = byObecAdmin ? 'Obec' : 'Správce Lonvity'
   const change = changedLabels.length > 0 ? ` (změna: ${changedLabels.join(', ')})` : ''
   const link = action === 'edited' ? `/akce/${event.id}` : undefined
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''
-  const title = escapeHtml(event.title)
+  const mail = await loadEmailEvent(payload, event)
+  const subjectOf = `${byObecAdmin && mail.obec ? `Obec ${mail.obec}` : who} ${did} vaši akci ${event.title}`
+  const ownerEmail = composeEmail(subjectOf, {
+    preheader: action === 'edited' ? 'Přihlášení dostali zprávu o změně.' : 'Přihlášení dostali zprávu o zrušení.',
+    footer: { kind: 'settings', obec: mail.obec },
+    blocks: [
+      `${actor} ${did} vaši akci ${event.title}${inBrackets(mail.date)}.`,
+      action === 'edited' && changedLabels.length > 0 ? 'Co se změnilo:' : null,
+      action === 'edited' ? { list: changedLabels } : null,
+      action === 'edited'
+        ? `Přihlášení dostali zprávu o změně. Pokud změně nerozumíte nebo s ní nesouhlasíte, obraťte se přímo na ${byObecAdmin ? 'obecní úřad' : 'info@lonvita.cz'}.`
+        : `Přihlášení dostali zprávu o zrušení. S dotazy se obraťte přímo na ${byObecAdmin ? 'obecní úřad' : 'info@lonvita.cz'}.`,
+      link ? { button: ['Zobrazit akci', link] } : null,
+    ],
+  })
 
   await Promise.all(
     recipients.map((userId) =>
@@ -1080,12 +1102,7 @@ async function notifyOrganizersOfObecAction(
         title: `${who} ${did} vaši akci`,
         message: `Vaši akci „${event.title}“ ${did} ${actor}${change}.`,
         link,
-        email: {
-          subject: `${who} ${did} vaši akci: ${event.title}`,
-          body:
-            `<p>Vaši akci <strong>${title}</strong> ${did} ${escapeHtml(actor)}${escapeHtml(change)}.</p>` +
-            (link ? `<p><a href="${appUrl}${link}">Zobrazit akci</a></p>` : ''),
-        },
+        email: ownerEmail,
       }),
     ),
   )

@@ -106,7 +106,7 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
     expect(catalog.smsPackages.s).toEqual(DEFAULT_CATALOG.smsPackages.s)
     // In order, the open-ended one last.
     expect(catalog.licenceTiers.map((t) => t.maxPopulation)).toEqual([10, null])
-    expect(catalog.maxInputTokensPerRun).toBe(60_000)
+    expect(catalog.maxInputTokensPerRun).toBe(DEFAULT_CATALOG.maxInputTokensPerRun)
     // A list saved before 1. 11. 2026 (bands by users, no floor) counts for nothing.
     const old = catalogFrom({ licenceTiers: [{ yearlyPriceCzk: 36_000 }, { yearlyPriceCzk: 70_000 }] })
     expect(old.licenceTiers).toEqual(DEFAULT_CATALOG.licenceTiers)
@@ -456,7 +456,9 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
   })
 
   it("puts every obec in the month's overview and its CSV — opened by Czech Excel, no formulas", async () => {
-    const rows = await billingRowsFor(payload, '2026-11', new Date('2026-11-15T10:00:00Z'))
+    // The month the snapshot above was taken in — with the real clock, so not a fixed one.
+    const now = new Date()
+    const rows = await billingRowsFor(payload, pragueMonthKey(now), now)
     const row = rows.find((r) => r.municipalityId === obec.id)
     expect(row).toMatchObject({ snapshotUsers: 2, smsPackage: 'M', scrapingPackage: 'L' })
 
@@ -566,11 +568,11 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
         overrideAccess: true,
       })
     try {
-      // S: 3 sources × $0.5 = $1.5 a month.
-      await spend(1)
+      // S: 3 sources × $2.5 = $7.5 a month.
+      await spend(5)
       await checkScrapingCost(payload, fresh.id, new Date())
       expect(await alerts()).toBe(0)
-      await spend(1)
+      await spend(5)
       await checkScrapingCost(payload, fresh.id, new Date())
       await checkScrapingCost(payload, fresh.id, new Date())
       expect(await alerts()).toBe(1)

@@ -1,8 +1,9 @@
+import { inBrackets, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
 import type { Payload, PayloadRequest } from 'payload'
 import { APIError } from 'payload'
 
 import {
-  escapeHtml,
   getEventTeamUserIds,
   getMunicipalityAdminUserIds,
   sendNotification,
@@ -178,7 +179,10 @@ export async function announceRequesterRemoved(
     successorId,
     deciderId,
     byObec,
+    obecTakesOver = false,
   }: {
+    /** Nobody among the spolupořadatelé could run it — the event's obec took it over (handOverToObec). */
+    obecTakesOver?: boolean
     event: Event
     requesterId: string
     successorId: string | null
@@ -195,10 +199,17 @@ export async function announceRequesterRemoved(
   })
   const who = profile.docs[0]?.fullName || 'Spolupořadatel'
   const link = `/akce/${event.id}`
-  const title = escapeHtml(event.title)
   const reason = byObec
     ? 'Obec vyhověla vaší žádosti'
     : 'Spolupořadatel nechce akci smazat, ale souhlasil, že ji opustíte'
+
+  const mail = await loadEmailEvent(payload, event)
+  const takenOverEmail = (text: string) =>
+    composeEmail(`Akci ${event.title} převzala obec ${mail.obec}`, {
+      preheader: 'Přihlášky platí dál.',
+      footer: { kind: 'settings', obec: mail.obec },
+      blocks: [text, { button: ['Zobrazit akci', link] }],
+    })
 
   if (requesterId !== deciderId) {
     sendNotification(payload, {
@@ -206,10 +217,12 @@ export async function announceRequesterRemoved(
       category: 'my_events',
       title: 'Akci už nepořádáte',
       message: `${reason} — akci „${event.title}“ už nepořádáte, pokračuje beze vás.`,
-      email: {
-        subject: `Akci už nepořádáte: ${event.title}`,
-        body: `<p>${escapeHtml(reason)} — akci <strong>${title}</strong> už nepořádáte, pokračuje beze vás.</p>`,
-      },
+      email: obecTakesOver
+        ? takenOverEmail(`akci ${event.title}${inBrackets(mail.date)}, kterou jste pořádali, převzala obec ${mail.obec}. Už ji nepořádáte a oznámení k ní vám chodit nebudou.`)
+        : composeEmail(`Akci už nepořádáte: ${event.title}`, {
+            footer: { kind: 'settings', obec: mail.obec },
+            blocks: [`${reason} — akci ${event.title}${inBrackets(mail.date)} už nepořádáte, pokračuje beze vás.`],
+          }),
     })
   }
   if (successorId && successorId !== deciderId) {
@@ -227,6 +240,13 @@ export async function announceRequesterRemoved(
     title: 'Změna pořadatelů akce',
     link,
     message: `${who} akci „${event.title}“ už nepořádá${byObec ? ' — rozhodla tak obec' : ''}.${successorId ? ' Hlavním pořadatelem je teď její dosavadní spolupořadatel.' : ''}`,
+    ...(obecTakesOver
+      ? {
+          email: takenOverEmail(
+            `pořadatel akce ${event.title}${inBrackets(mail.date)} odešel a nikdo ze spolupořadatelů ji nemohl převzít. Akci proto převzala obec ${mail.obec} a dál ji pořádá za obec. Přihlášky platí dál.`,
+          ),
+        }
+      : {}),
   })
 }
 
@@ -294,10 +314,14 @@ export async function announceObecRemoved(
     title: 'Obec akci už nespolupořádá',
     link,
     message: `${reason} — obec ${name} akci „${event.title}“ už nespolupořádá, pokračuje bez ní.`,
-    email: {
-      subject: `Obec akci už nespolupořádá: ${event.title}`,
-      body: `<p>${escapeHtml(reason)} — obec ${escapeHtml(name)} akci <strong>${escapeHtml(event.title)}</strong> už nespolupořádá, pokračuje bez ní.</p>`,
-    },
+    email: composeEmail(`Obec ${name} už nespolupořádá akci ${event.title}`, {
+      preheader: 'Akce pokračuje beze změny.',
+      footer: { kind: 'settings', obec: name },
+      blocks: [
+        `${reason} — obec ${name} akci ${event.title} už nespolupořádá, pokračuje bez ní.`,
+        { button: ['Zobrazit akci', link] },
+      ],
+    }),
   })
   const team = await getEventTeamUserIds(payload, event, { exclude: [deciderId, ...admins] })
   await sendNotificationToMany(payload, team, {

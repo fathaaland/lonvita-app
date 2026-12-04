@@ -1,4 +1,5 @@
-import { escapeHtml, sendNotification } from '@/collections/shared/notify'
+import { composeEmail } from '@/lib/email/layout'
+import { sendNotification } from '@/collections/shared/notify'
 import { EXPORT_KIND_LABELS, EXPORT_RETENTION_DAYS } from '@/lib/exports/contracts'
 import { logger } from '@/lib/logger'
 
@@ -28,7 +29,6 @@ export const processExportReadyJob = async (data: ExportReadyJobData): Promise<E
 
   const label = `${EXPORT_KIND_LABELS[record.kind]} (${record.format.toUpperCase()})`
   const link = `/api/exports/${record.id}/download`
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''
 
   await sendNotification(payload, {
     userId: requiredRelationNumber(record.owner),
@@ -36,13 +36,14 @@ export const processExportReadyJob = async (data: ExportReadyJobData): Promise<E
     title: 'Report je připraven',
     message: `${label} je připraven ke stažení. Odkaz platí ${EXPORT_RETENTION_DAYS} dní.`,
     link,
-    email: {
-      subject: `Report je připraven — ${EXPORT_KIND_LABELS[record.kind]}`,
-      body:
-        `<p>Váš export <strong>${escapeHtml(label)}</strong> je připraven ke stažení.</p>` +
-        (appUrl ? `<p><a href="${appUrl}${link}">Stáhnout soubor</a></p>` : '') +
-        `<p style="color:#666;font-size:13px;">Odkaz platí ${EXPORT_RETENTION_DAYS} dní, pak soubor smažeme — vygenerovat ho můžete kdykoli znovu.</p>`,
-    },
+    email: composeEmail(`Export je připravený: ${label}`, {
+      preheader: `Ke stažení je ${EXPORT_RETENTION_DAYS} dní.`,
+      blocks: [
+        `${label} je připravený ke stažení.`,
+        `Soubor bude ke stažení ${EXPORT_RETENTION_DAYS} dní, potom ho smažeme. Nový si můžete vytvořit kdykoli.`,
+        { button: ['Stáhnout', link] },
+      ],
+    }),
   })
 
   logger.info('Export ready notification sent', { event: 'export.ready_notified', exportId: record.id })

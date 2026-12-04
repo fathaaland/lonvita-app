@@ -87,4 +87,21 @@ describe('E-mail batch job (one Resend request for up to a hundred people)', () 
       rejected: 0,
     })
   })
+
+  it("a recipient's own subject, body and headers (the tips digest) reach Resend as theirs", async () => {
+    const own = {
+      ...batch([1, 2], 'own'),
+      recipients: [
+        { to: `own-1-${STAMP}@test.local`, key: `batch-own-1-${STAMP}`, subject: 'Pro jedničku', body: '<p>1</p>', headers: { 'List-Unsubscribe': '<https://x/1>' } },
+        { to: `own-2-${STAMP}@test.local`, key: `batch-own-2-${STAMP}` },
+      ],
+    }
+    await processEmailBatchJob(own, { jobId: `j-own-${STAMP}` })
+    const [first, second] = batchSend.mock.calls[0][0] as { subject: string; html: string; headers?: Record<string, string> }[]
+    expect(first.subject).toBe('Pro jedničku')
+    expect(first.html).toContain('<p')
+    expect(first.headers).toEqual({ 'List-Unsubscribe': '<https://x/1>' })
+    expect(second.subject).toBe('Oznámení')
+    expect(second.headers).toBeUndefined()
+  })
 })

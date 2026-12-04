@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   CalendarPlus,
@@ -55,8 +56,10 @@ import {
   SYNC_FIELD_LABELS,
   SYNC_NOTICES,
 } from '@/lib/import/contracts'
-import { formatEventDate, formatEventDateTime } from '@/lib/date'
+import { formatEventDate, formatEventDateTime, formatPragueEventWhen } from '@/lib/date'
 import { useMunicipalityFeatures } from '@/hooks/useMunicipalityFeatures'
+import { queryKeys } from '@/lib/query/keys'
+import { invalidateEvents, invalidateImports } from '@/lib/query/invalidate'
 
 /** While anything is being read, the panel looks again this often. */
 const POLL_EVERY_MS = 5_000
@@ -383,7 +386,7 @@ function CandidateRow({
   }
 
   const when = candidate.time_known
-    ? formatEventDateTime(candidate.starts_at)
+    ? formatPragueEventWhen(candidate.starts_at, candidate.ends_at)
     : formatEventDate(candidate.starts_at)
   const origin =
     candidate.origin === 'text'
@@ -401,6 +404,9 @@ function CandidateRow({
       <p className="text-sm">
         {candidate.location_text ?? <span className="text-muted-foreground">Místo neuvedeno</span>}
       </p>
+      {candidate.description && (
+        <p className="text-sm text-muted-foreground line-clamp-3">{candidate.description}</p>
+      )}
       {candidate.category_ids.length > 0 && (
         <p className="text-xs text-muted-foreground">
           {candidate.category_ids
@@ -543,6 +549,11 @@ function SyncRow({ row, onDecided }: { row: ImportSyncRow; onDecided: () => void
   )
 }
 
+const EMPTY_SOURCES: ImportSourceRow[] = []
+const EMPTY_CANDIDATES: ImportCandidateRow[] = []
+const EMPTY_SYNC: ImportSyncRow[] = []
+const EMPTY_RUNS: ImportRunRow[] = []
+
 /**
  * "Import akcí" (docs/import-akci-z-webu.md) of an obec, in its dashboard — or, with
  * `organizationId`, of one of its organizers, on their Import page (the same tools, on the same
@@ -561,17 +572,13 @@ export function ImportPanel({
   onPendingCountChange?: (n: number) => void
 }) {
   const asOrganization = Boolean(organizationId)
-  const [sources, setSources] = useState<ImportSourceRow[]>([])
-  const [candidates, setCandidates] = useState<ImportCandidateRow[]>([])
-  const [syncRows, setSyncRows] = useState<ImportSyncRow[]>([])
+  const queryClient = useQueryClient()
   const [categoryNames, setCategoryNames] = useState<Map<string, string>>(new Map())
-  const [loading, setLoading] = useState(true)
   const [url, setUrl] = useState('')
   const [consent, setConsent] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState<'source' | 'text' | 'file' | 'bulk' | null>(null)
   const [manualJobs, setManualJobs] = useState<ManualJob[]>([])
-  const [runningManual, setRunningManual] = useState<ImportRunRow[]>([])
   const pollUntil = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
   /** What each source was up to at the last look — a read that just ended is announced. */
@@ -579,30 +586,54 @@ export function ImportPanel({
   // Without the AI import (lib/services) only calendars are read — no pasting, no files.
   const { importAi } = useMunicipalityFeatures(municipalityId)
 
-  const load = useCallback(async () => {
-    const [s, c, r, m] = await Promise.all([
-      listImportSources(municipalityId, organizationId),
-      listPendingImportCandidates(municipalityId, organizationId),
-      listSyncNotices(municipalityId, organizationId),
-      listRunningManualImports(municipalityId, organizationId).catch(() => []),
-    ])
-    for (const source of s) {
-      const now = sourceActivity(source)
-      if (lastActivity.current.get(source.id) && !now) void announceSourceRun(source)
-      lastActivity.current.set(source.id, now)
-    }
-    setSources(s)
-    setCandidates(c)
-    setSyncRows(r)
-    setRunningManual(m)
-    onPendingCountChange?.(c.length + r.length)
-    setLoading(false)
-  }, [municipalityId, organizationId, onPendingCountChange])
+  // The panel's data (lib/query) — read again every few seconds while the worker is at it (a source
+  // read, a pasted text or a file), and stopped once nothing is running: no timer of its own.
+  const panelKey = [...queryKeys.imports.panel(municipalityId), organizationId ?? null] as const
+  const panel = useQuery({
+    queryKey: panelKey,
+    queryFn: async () => {
+      const [s, c, r, m] = await Promise.all([
+        listImportSources(municipalityId, organizationId),
+        listPendingImportCandidates(municipalityId, organizationId),
+        listSyncNotices(municipalityId, organizationId),
+        listRunningManualImports(municipalityId, organizationId).catch(() => [] as ImportRunRow[]),
+      ])
+      let finished = false
+      for (const source of s) {
+        const now = sourceActivity(source)
+        if (lastActivity.current.get(source.id) && !now) {
+          void announceSourceRun(source)
+          finished = true
+        }
+        lastActivity.current.set(source.id, now)
+      }
+      // A read that just ended may have changed events already taken over (lib/import/sync).
+      if (finished) void invalidateEvents(queryClient)
+      return { sources: s, candidates: c, syncRows: r, runningManual: m }
+    },
+    refetchInterval: (query) => {
+      const data = query.state.data
+      const running =
+        !!data && (data.sources.some((source) => sourceActivity(source)) || data.runningManual.length > 0)
+      return running || manualJobs.length > 0 || Date.now() < pollUntil.current ? POLL_EVERY_MS : false
+    },
+  })
+  const sources = panel.data?.sources ?? EMPTY_SOURCES
+  const candidates = panel.data?.candidates ?? EMPTY_CANDIDATES
+  const syncRows = panel.data?.syncRows ?? EMPTY_SYNC
+  const runningManual = panel.data?.runningManual ?? EMPTY_RUNS
+  const loading = panel.isPending && !panel.isError
+  useEffect(() => {
+    if (panel.data) onPendingCountChange?.(panel.data.candidates.length + panel.data.syncRows.length)
+  }, [panel.data, onPendingCountChange])
+
+  /** After anything decided or started here: the panel, the obec's badge and every view of events
+   * (lib/query/invalidate) — a taken-over event shows on the dashboard and the feed at once. */
+  const load = useCallback(() => invalidateImports(queryClient), [queryClient])
 
   useEffect(() => {
-    load().catch(() => setLoading(false))
     getEventCategories().then((cats) => setCategoryNames(new Map(cats.map((c) => [c.id, c.name]))))
-  }, [load])
+  }, [])
 
   /** The manual imports whose run is over — announced and let go. */
   const checkManualJobs = useCallback(async () => {
@@ -620,24 +651,22 @@ export function ImportPanel({
         }
       }),
     )
-    if (done.size > 0) setManualJobs((jobs) => jobs.filter((j) => !done.has(j.key)))
-  }, [manualJobs])
+    if (done.size > 0) {
+      setManualJobs((jobs) => jobs.filter((j) => !done.has(j.key)))
+      void load()
+    }
+  }, [manualJobs, load])
 
-  const active =
-    sources.some((s) => sourceActivity(s)) || manualJobs.length > 0 || runningManual.length > 0
-
+  // A pasted text or a file being read: asked after until its run is on the record as over.
   useEffect(() => {
-    const timer = setInterval(() => {
-      if (!active && Date.now() >= pollUntil.current) return
-      load().catch(() => {})
-      void checkManualJobs()
-    }, POLL_EVERY_MS)
+    if (manualJobs.length === 0) return
+    const timer = setInterval(() => void checkManualJobs(), POLL_EVERY_MS)
     return () => clearInterval(timer)
-  }, [load, active, checkManualJobs])
+  }, [manualJobs.length, checkManualJobs])
 
   const startPolling = () => {
     pollUntil.current = Date.now() + POLL_GRACE_MS
-    load().catch(() => {})
+    void panel.refetch()
   }
 
   const watchManual = (jobId: string | null, label: string) => {

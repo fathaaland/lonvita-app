@@ -8,6 +8,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { FontSizeProvider } from "@/contexts/FontSizeContext";
 import { AppShell } from "@/components/AppShell";
 import { ClientErrorReporter } from "@/components/ClientErrorReporter";
+import { QueryProvider } from "@/lib/query/provider";
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
@@ -17,9 +18,11 @@ export function Providers({ children }: { children: ReactNode }) {
         <TooltipProvider>
           <ClientErrorReporter />
           <Sonner />
-          <AuthProvider>
-            <AppShell>{children}</AppShell>
-          </AuthProvider>
+          <QueryProvider>
+            <AuthProvider>
+              <AppShell>{children}</AppShell>
+            </AuthProvider>
+          </QueryProvider>
         </TooltipProvider>
       </FontSizeProvider>
     </ThemeProvider>

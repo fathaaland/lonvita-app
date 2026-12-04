@@ -16,6 +16,9 @@ export type WorkerSchedule = {
   checkinMarginMinutes?: number
   /** Minutes a run may take before Sentry calls it timed out. */
   maxRuntimeMinutes?: number
+  /** Added to the heavy queue (HEAVY_QUEUE_NAME) instead of the main one — a long run that would
+   * otherwise hold a slot of the main queue. */
+  heavy?: boolean
 }
 
 /**
@@ -119,6 +122,18 @@ export const WORKER_SCHEDULES: WorkerSchedule[] = [
     logMessage: 'Reminder restore schedule registered',
     checkinMarginMinutes: 10,
     maxRuntimeMinutes: 30,
+  },
+  {
+    // "Novinky a tipy na akce" (lib/notifications/event-tips) — Thursday morning, weekly; each person
+    // gets one every 14 days (cron can't count fortnights, Profiles.lastTipsSentAt does). Heavy: it
+    // reads every obec's events and writes a profile per e-mail.
+    jobType: JOB_NAMES.EVENT_TIPS_DIGEST,
+    pattern: '0 9 * * 4',
+    logEvent: 'worker.event_tips_schedule_registered',
+    logMessage: 'Event tips digest schedule registered',
+    heavy: true,
+    checkinMarginMinutes: 30,
+    maxRuntimeMinutes: 60,
   },
 ]
 

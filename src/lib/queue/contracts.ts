@@ -35,6 +35,7 @@ export const JOB_NAMES = {
   RESTORE_REMINDERS: 'restore-reminders',
   REGISTRATION_DIGEST: 'registration-digest',
   BILLING_STATUS: 'billing-status',
+  EVENT_TIPS_DIGEST: 'event-tips-digest',
 } as const
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES]
@@ -45,6 +46,8 @@ export type EmailJobData = {
   body: string
   replyTo?: string
   from?: string
+  /** Extra MIME headers — e.g. List-Unsubscribe on a newsletter (lib/email/unsubscribe). */
+  headers?: Record<string, string>
 }
 
 export type EmailJobResult = {
@@ -67,7 +70,19 @@ export type EmailBatchJobData = {
   body: string
   replyTo?: string
   from?: string
-  recipients: { to: string; key?: string }[]
+  recipients: EmailBatchRecipient[]
+}
+
+/**
+ * One person of a batch. `subject`, `body` and `headers` are theirs alone when given — a digest whose
+ * content differs per person (the event tips) still goes out as one request for a hundred of them.
+ */
+export type EmailBatchRecipient = {
+  to: string
+  key?: string
+  subject?: string
+  body?: string
+  headers?: Record<string, string>
 }
 
 export type EmailBatchJobResult = { sent: number; skipped: number; rejected: number }
@@ -228,6 +243,9 @@ export type EventUpdatedJobResult = {
 export type EventCancelledJobData = {
   eventId: number | string
   title: string
+  /** When it was to start — said in the SMS and e-mail. Optional: jobs queued before it existed
+   * carry none (then the event row, if still there, says). */
+  startsAt?: string
   /** Whose SMS service texts the registrants. Optional: jobs queued before it existed carry none. */
   municipalityId?: number
   /** The event's capacity — SMS go out only below SMS_LARGE_EVENT_CAPACITY places (lib/capacity). Optional:
@@ -410,6 +428,21 @@ export type RegistrationDigestJobData = { eventId: number | string; windowStart:
 export type RegistrationDigestJobResult = { recipients: number; registrations: number; emails: number }
 
 /**
+ * "Novinky a tipy na akce" (lib/notifications/event-tips) — every Thursday morning; each person gets
+ * one every 14 days (Profiles.lastTipsSentAt). Enqueued only by the worker's own scheduler.
+ */
+export type EventTipsDigestJobData = Record<string, never>
+export type EventTipsDigestJobResult = {
+  /** With an active marketing consent and a home obec, due for one. */
+  candidates: number
+  emails: number
+  /** Due, but nothing coming in their obec — no e-mail rather than an empty one. */
+  nothingToSend: number
+  /** Due, but their obec is read-only or terminated (lib/billing/status) — no newsletter. */
+  obecInactive: number
+}
+
+/**
  * Carried on every job so a failure in the worker can be traced back to the web request that
  * produced it — the same id the proxy put on the original request. Without it the two halves
  * of a send ("user asked for a password reset" on Vercel, "Resend rejected it" on Railway) are
@@ -445,3 +478,4 @@ export type QueueJobEnvelope =
   | ({ jobType: typeof JOB_NAMES.OUTBOX_RELAY; payload: OutboxRelayJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.RESTORE_REMINDERS; payload: RestoreRemindersJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.REGISTRATION_DIGEST; payload: RegistrationDigestJobData } & Traced)
+  | ({ jobType: typeof JOB_NAMES.EVENT_TIPS_DIGEST; payload: EventTipsDigestJobData } & Traced)

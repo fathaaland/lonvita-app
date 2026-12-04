@@ -3,6 +3,7 @@ import { createHmac, randomInt } from 'node:crypto'
 import Redis from 'ioredis'
 import type { Payload } from 'payload'
 
+import { renderEmail } from '@/lib/email/layout'
 import type { User } from '@/payload-types'
 
 /**
@@ -143,7 +144,7 @@ export async function sendEmailVerificationCode(
   await payload.sendEmail({
     to: user.email,
     subject: `${code} je váš ověřovací kód — Lonvita`,
-    html: buildEmailHtml(code),
+    html: renderEmail('Ověření e-mailové adresy', buildEmailHtml(code)),
   })
   await issueEmailCode(user.id, codeStore, code)
   await payload.update({

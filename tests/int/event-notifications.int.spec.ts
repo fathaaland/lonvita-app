@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { getPayload, Payload } from 'payload'
+import { cancellationSmsText } from '@/lib/billing/sms'
 import config from '@/payload.config'
 
 import { describe, it, beforeAll, afterAll, beforeEach, expect, vi } from 'vitest'
@@ -325,7 +326,7 @@ describe('Event edit/cancel notifications fanned out by the worker', () => {
       expect(notification.message).toContain(event.title)
       expect(emailed()).toHaveLength(2)
       expect(vi.mocked(enqueueSms).mock.calls[0][0]).toMatchObject({
-        message: `Lonvita: akce "${event.title}" byla zrusena.`,
+        message: cancellationSmsText(event.title, event.dateTime),
       })
     })
 

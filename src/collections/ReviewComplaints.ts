@@ -1,8 +1,11 @@
+import { inBrackets, loadEmailEvent } from '@/lib/email/event'
+import { composeEmail } from '@/lib/email/layout'
+import { describeUser } from './shared/notify'
 import type { CollectionAfterChangeHook, CollectionBeforeValidateHook, CollectionConfig } from 'payload'
 import { APIError } from 'payload'
 
 import { canReadOwnOrAdministered } from './access/shared'
-import { escapeHtml, getObecDeciders, getPlatformDeciders, sendNotificationToMany } from './shared/notify'
+import { getObecDeciders, getPlatformDeciders, sendNotificationToMany } from './shared/notify'
 import {
   complainantContext,
   complaintsDecidedByPlatform,
@@ -88,15 +91,37 @@ const notifyObecOfComplaint: CollectionAfterChangeHook = async ({ doc, operation
     const { userIds: adminIds, requestsLink } = byPlatform
       ? await getPlatformDeciders(req.payload)
       : await getObecDeciders(req.payload, relationId(doc.municipality)!)
+    const reviewId = relationId(doc.reviewType === 'volunteer-rating' ? doc.volunteerRating : doc.eventFeedback)
+    const review = reviewId
+      ? await req.payload
+          .findByID({ collection: doc.reviewType === 'volunteer-rating' ? 'volunteer-ratings' : 'event-feedback', id: reviewId, depth: 0, overrideAccess: true, req })
+          .catch(() => null)
+      : null
+    const complainant = await describeUser(req.payload, relationId(doc.complainant)!)
+    const mail = await loadEmailEvent(req.payload, event ?? { title }, req)
     sendNotificationToMany(req.payload, adminIds, {
       category: 'obec_requests',
       title: 'Nová stížnost na recenzi',
       link: requestsLink,
       message: `Někdo nahlásil ${what} „${title}“. Posuďte, jestli recenzi odstranit.`,
-      email: {
-        subject: 'Nová stížnost na recenzi',
-        body: `<p>Někdo nahlásil ${what} <strong>${escapeHtml(title)}</strong>. Posuďte to v sekci Žádosti.</p>`,
-      },
+      email: composeEmail(`Nahlášená recenze u akce ${title}`, {
+        preheader: 'Posuďte prosím, jestli recenzi ponechat.',
+        footer: { kind: 'settings', obec: mail.obec },
+        blocks: [
+          doc.reviewType === 'volunteer-rating'
+            ? `dobrovolník ${complainant} nahlásil(a) hodnocení své pomoci na akci ${title} jako nespravedlivé.`
+            : `${complainant} nahlásil(a) hodnocení u akce ${title}${inBrackets(mail.date)} jako nespravedlivé.`,
+          {
+            facts: [
+              ['Hodnocení', review && 'rating' in review && review.rating != null ? `${review.rating} z 5` : null],
+              ['Komentář', review?.comment],
+              ['Důvod nahlášení', doc.reason],
+            ],
+          },
+          'Posuďte prosím, jestli recenzi ponechat, nebo odstranit. Výsledek dostane ten, kdo recenzi nahlásil. Autor recenze žádnou zprávu nedostane.',
+          { button: ['Posoudit stížnost', requestsLink] },
+        ],
+      }),
     })
   } catch (error) {
     req.payload.logger.error(`Failed to notify about review complaint ${doc.id}: ${error}`)

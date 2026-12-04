@@ -62,6 +62,8 @@ import * as migration_20261121_061600_volunteer_pool_access from './20261121_061
 import * as migration_20261121_073931_email_notification_categories from './20261121_073931_email_notification_categories';
 import * as migration_20261121_081033_sms_organization from './20261121_081033_sms_organization';
 import * as migration_20261122_213731_email_verified_at from './20261122_213731_email_verified_at';
+import * as migration_20261201_203830_event_tips_digest from './20261201_203830_event_tips_digest';
+import * as migration_20261204_145142_import_browser_defaults from './20261204_145142_import_browser_defaults';
 
 export const migrations = [
   {
@@ -382,6 +384,16 @@ export const migrations = [
   {
     up: migration_20261122_213731_email_verified_at.up,
     down: migration_20261122_213731_email_verified_at.down,
-    name: '20261122_213731_email_verified_at'
+    name: '20261122_213731_email_verified_at',
+  },
+  {
+    up: migration_20261201_203830_event_tips_digest.up,
+    down: migration_20261201_203830_event_tips_digest.down,
+    name: '20261201_203830_event_tips_digest',
+  },
+  {
+    up: migration_20261204_145142_import_browser_defaults.up,
+    down: migration_20261204_145142_import_browser_defaults.down,
+    name: '20261204_145142_import_browser_defaults'
   },
 ];

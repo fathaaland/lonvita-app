@@ -86,9 +86,11 @@ export const DEFAULT_CATALOG: BillingCatalog = {
     l: { maxSources: 25, yearlyPriceCzk: 26_400 },
   },
   sourceSetupFeeCzk: 500,
-  maxInputTokensPerRun: 60_000,
-  // A source read weekly costs about $0.01 a run; ten times what's expected before anyone looks.
-  scrapingCostAlertUsdPerSource: 0.5,
+  // A list read in a browser (several pages of it) plus up to 30 detail pages and their posters.
+  maxInputTokensPerRun: 250_000,
+  // A source's posters stop being read at IMPORT_LIMITS.posterMonthlyUsdPerSource ($2, about 50 Kč);
+  // past that the platform is told.
+  scrapingCostAlertUsdPerSource: 2.5,
 }
 
 type StoredPackage = Record<string, number | null | undefined> | null | undefined

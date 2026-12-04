@@ -14,13 +14,15 @@ import { isUnlimitedCapacity } from '@/lib/capacity'
 import { hasEventEnded } from '@/lib/eventEnded'
 import { isRegistrationOpen, REGISTRATION_CUTOFF_HOURS } from '@/lib/registrationCutoff'
 import { formatRestrictedUntil, RELIABILITY_WINDOW_MONTHS } from '@/lib/reliability'
-import { describeUser, escapeHtml, getEventTeamUserIds, sendNotification, sendNotificationToMany } from './shared/notify'
+import { describeUser, getEventTeamUserIds, sendNotification, sendNotificationToMany } from './shared/notify'
 import { reliabilityOf } from './shared/reliability'
 import { cancelParticipantReminder, scheduleFeedbackRequest, scheduleParticipantReminder } from './shared/reminders'
 
 import { getAdministeredMunicipalityIds, isPlatformOrMunicipalityAdmin, perRequest } from './access/shared'
 import { eventCreatorUserIds, isEventCreator } from './Events'
-import { addToRegistrationDigest, digestEmail } from '@/lib/notifications/registration-digest'
+import { addToRegistrationDigest, digestDetails, digestEmail } from '@/lib/notifications/registration-digest'
+import { composeEmail } from '@/lib/email/layout'
+import { eventBox, inBrackets, loadEmailEvent } from '@/lib/email/event'
 import { municipalityOrganizationIds } from './Organizations'
 import { deletedAtField } from './shared/softDelete'
 import { requiredRelationNumber } from '@/lib/relations'
@@ -130,6 +132,8 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
         const heldReason = restrictedUntil
           ? ` Za posledních ${RELIABILITY_WINDOW_MONTHS} měsíců jste ${noShows}× nedorazil(a) bez omluvy, a tak vám přihlášky do ${formatRestrictedUntil(restrictedUntil)} potvrzuje pořadatel.`
           : ''
+        const mail = await loadEmailEvent(req.payload, event, req)
+        const footer = { kind: 'settings' as const, obec: mail.obec }
         await sendNotification(req.payload, {
           userId,
           category: 'my_registrations',
@@ -138,12 +142,30 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
             ? `Vaše přihláška na akci „${event.title}“ čeká na schválení organizátorem.${heldReason}`
             : `Jste přihlášeni na akci „${event.title}“.`,
           link: `/akce/${eventId}`,
-          email: {
-            subject: pending ? `Přihláška odeslána: ${event.title}` : `Přihláška potvrzena: ${event.title}`,
-            body: pending
-              ? `<p>Vaše přihláška na akci <strong>${escapeHtml(event.title)}</strong> čeká na schválení organizátorem.${escapeHtml(heldReason)}</p>`
-              : `<p>Jste přihlášeni na akci <strong>${escapeHtml(event.title)}</strong>.</p>`,
-          },
+          email: pending
+            ? composeEmail(`Přihláška čeká na potvrzení: ${event.title}`, {
+                preheader: 'Jakmile pořadatel rozhodne, dáme vám vědět.',
+                footer,
+                blocks: [
+                  restrictedUntil
+                    ? `vaše přihláška na akci čeká na potvrzení pořadatele, protože jste za posledních ${RELIABILITY_WINDOW_MONTHS} měsíců ${noShows}× nedorazili na akci bez omluvy. Omezení skončí ${formatRestrictedUntil(restrictedUntil)}. Do té doby vaše přihlášky potvrzuje pořadatel i u akcí, kde se jinak nic nepotvrzuje.`
+                    : 'vaši přihlášku na akci jsme přijali. Pořadatel přihlášky na tuto akci potvrzuje sám, takže teď čeká na jeho rozhodnutí.',
+                  eventBox(mail),
+                  'Jakmile pořadatel rozhodne, pošleme vám e-mail. Pokud o účast přestanete mít zájem, přihlášku zrušíte v aplikaci v části Moje akce.',
+                  { button: ['Zobrazit přihlášku', `/akce/${eventId}`] },
+                ],
+              })
+            : composeEmail(`Jste přihlášeni: ${event.title}`, {
+                preheader: `${mail.date} v ${mail.time}, ${mail.place}`,
+                footer,
+                blocks: [
+                  'vaše přihláška na akci je potvrzená. Těšíme se na vás.',
+                  eventBox(mail),
+                  'Den před akcí vám pošleme připomínku. Kontakt na pořadatele najdete v detailu akce.',
+                  'Pokud nebudete moct přijít, odhlaste se prosím v aplikaci v části Moje akce. Uvolníte místo dalším a odhlášení se vám nepočítá jako absence.',
+                  { button: ['Zobrazit akci', `/akce/${eventId}`] },
+                ],
+              }),
         })
 
         // Brief §7 "Nové přihlášení na akci → organizátor". One waiting for approval goes to the event's
@@ -175,7 +197,7 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
           await sendNotificationToMany(
             req.payload,
             recipients,
-            { category: 'my_events', title: 'Nová přihláška na akci', message: '', email: digestEmail(event.title, [{ registrationId: doc.id, who, awaiting }]) },
+            { category: 'my_events', title: 'Nová přihláška na akci', message: '', email: digestEmail(event.title, [{ registrationId: doc.id, who, awaiting }], await digestDetails(req.payload, event, req)) },
             { inApp: false },
           )
         }
@@ -196,10 +218,18 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
         category: 'my_registrations',
         title: doc.role === 'volunteer' ? 'Můžete znovu nabídnout pomoc' : 'Můžete se znovu přihlásit',
         message: `Pořadatel akce „${event.title}“ změnil své rozhodnutí — můžete se na ni ${again}.`,
-        email: {
-          subject: `Akce ${event.title}: můžete se ${again}`,
-          body: `<p>Pořadatel akce <strong>${escapeHtml(event.title)}</strong> změnil své rozhodnutí — můžete se na ni ${again}.</p>`,
-        },
+        email: await (async () => {
+          const mail = await loadEmailEvent(req.payload, event, req)
+          return composeEmail(`Na akci ${event.title} se můžete znovu ${doc.role === 'volunteer' ? 'nabídnout jako dobrovolník' : 'přihlásit'}`, {
+            preheader: `Pořadatel vám znovu povolil ${doc.role === 'volunteer' ? 'nabídnout pomoc' : 'přihlášení'}.`,
+            footer: { kind: 'settings', obec: mail.obec },
+            blocks: [
+              `pořadatel akce ${event.title} vám znovu povolil ${doc.role === 'volunteer' ? 'nabídnout pomoc' : 'přihlášení'}. Pokud o akci stále máte zájem, ${doc.role === 'volunteer' ? 'nabídněte pomoc' : 'přihlaste se'} v aplikaci. Místo vám zatím nedržíme, záleží tedy na volné kapacitě.`,
+              eventBox(mail),
+              { button: [doc.role === 'volunteer' ? 'Nabídnout pomoc' : 'Přihlásit se', `/akce/${eventId}`] },
+            ],
+          })
+        })(),
       })
       return doc
     }
@@ -213,12 +243,20 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
       // Cancelled because they deleted their account (shared/anonymizeUser) — said without a name.
       if (recipients.length > 0 && context?.accountDeleted) {
         const message = `${doc.role === 'volunteer' ? 'Dobrovolník' : 'Účastník'} si smazal(a) účet — na akci „${event.title}“ nepřijde.`
+        const mail = await loadEmailEvent(req.payload, event, req)
         await sendNotificationToMany(req.payload, recipients, {
           category: 'my_events',
           title: 'Přihláška zrušena',
           message,
           link: `/spravovat/${eventId}`,
-          email: { subject: `Zrušená přihláška: ${event.title}`, body: `<p>${escapeHtml(message)}</p>` },
+          email: composeEmail(`Odhlášení z akce ${event.title}`, {
+            preheader: 'Místo je volné.',
+            footer: { kind: 'settings', obec: mail.obec },
+            blocks: [
+              `jeden z přihlášených zrušil svůj účet v Lonvitě. Jeho přihláška na akci ${event.title} tím zanikla.`,
+              { button: ['Zobrazit přihlášené', `/spravovat/${eventId}`] },
+            ],
+          }),
         })
         return doc
       }
@@ -239,10 +277,19 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
           title: excuse ? 'Omluvenka z akce' : volunteer ? 'Dobrovolník nepřijde' : 'Přihláška zrušena',
           message,
           link: `/spravovat/${eventId}`,
-          email: {
-            subject: `${excuse ? 'Omluvenka' : 'Zrušená přihláška'}: ${event.title}`,
-            body: `<p>${escapeHtml(base)}</p>${excuse ? `<blockquote>${escapeHtml(excuse)}</blockquote>` : ''}`,
-          },
+          email: await (async () => {
+            const mail = await loadEmailEvent(req.payload, event, req)
+            return composeEmail(`Odhlášení z akce ${event.title}`, {
+              preheader: `${who} se odhlásil(a). Místo je volné.`,
+              footer: { kind: 'settings', obec: mail.obec },
+              blocks: [
+                `${volunteer ? 'dobrovolník ' : ''}${who} se odhlásil(a) z akce ${event.title}${inBrackets(mail.date)}.`,
+                excuse && 'Omluvenka:',
+                excuse ? { quote: excuse } : null,
+                { button: ['Zobrazit přihlášené', `/spravovat/${eventId}`] },
+              ],
+            })
+          })(),
         })
       }
       return doc
@@ -257,10 +304,18 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
         category: 'my_registrations',
         title: 'Pořadatel vás z akce odhlásil',
         message: `Pořadatel vás odhlásil z akce „${event.title}“ — už s vámi na ní nepočítá. Znovu se přihlásit nejde.`,
-        email: {
-          subject: `Odhlášení z akce: ${event.title}`,
-          body: `<p>Pořadatel vás odhlásil z akce <strong>${escapeHtml(event.title)}</strong> — už s vámi na ní nepočítá. Znovu se přihlásit nejde.</p>`,
-        },
+        email: await (async () => {
+          const mail = await loadEmailEvent(req.payload, event, req)
+          return composeEmail(`Pořadatel vás odhlásil z akce ${event.title}`, {
+            preheader: 'Místo vám na akci už nedržíme.',
+            footer: { kind: 'settings', obec: mail.obec },
+            blocks: [
+              `pořadatel zrušil vaši účast na akci ${event.title}${inBrackets(mail.date, mail.time)}. Místo vám už nedržíme a znovu se na akci přihlásit nejde.`,
+              'Pokud jde podle vás o omyl, napište nám na info@lonvita.cz.',
+              { button: ['Prohlédnout další akce', '/'] },
+            ],
+          })
+        })(),
       })
       return doc
     }
@@ -276,12 +331,30 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
       message: approved
         ? `Vaše přihláška na akci „${event.title}“ byla schválena.`
         : `Vaše přihláška na akci „${event.title}“ byla bohužel zamítnuta.`,
-      email: {
-        subject: `${REGISTRATION_STATUS_SUBJECT[doc.status]}: ${event.title}`,
-        body: approved
-          ? `<p>Vaše přihláška na akci <strong>${escapeHtml(event.title)}</strong> byla schválena.</p>`
-          : `<p>Vaše přihláška na akci <strong>${escapeHtml(event.title)}</strong> byla bohužel zamítnuta.</p>`,
-      },
+      email: await (async () => {
+        const mail = await loadEmailEvent(req.payload, event, req)
+        const footer = { kind: 'settings' as const, obec: mail.obec }
+        return approved
+          ? composeEmail(`Pořadatel potvrdil vaši přihlášku: ${event.title}`, {
+              preheader: `Těšíme se na vás ${mail.date} v ${mail.time}.`,
+              footer,
+              blocks: [
+                'pořadatel potvrdil vaši přihlášku. Místo na akci máte jisté.',
+                eventBox(mail),
+                'Den před akcí vám pošleme připomínku. Pokud nebudete moct přijít, odhlaste se prosím v aplikaci v části Moje akce. Uvolníte místo dalším a odhlášení se vám nepočítá jako absence.',
+                { button: ['Zobrazit akci', `/akce/${eventId}`] },
+              ],
+            })
+          : composeEmail(`Přihláška na akci ${event.title} nebyla přijata`, {
+              preheader: 'Další akce ve vaší obci najdete v aplikaci.',
+              footer,
+              blocks: [
+                `pořadatel akce ${event.title}${inBrackets(mail.date)} vaši přihlášku tentokrát nepřijal.`,
+                'Na tuto akci se znovu přihlásit nejde, pokud vám to pořadatel sám znovu nepovolí. Další akce ve vaší obci najdete v aplikaci.',
+                { button: ['Prohlédnout akce v obci', '/'] },
+              ],
+            })
+      })(),
     })
 
     // 24h reminder — scheduled at approval time (brief §A5: "levné a užitečné"), and moved
@@ -376,7 +449,33 @@ const notifyOnNoShow: CollectionAfterChangeHook = async ({ doc, previousDoc, ope
       title,
       message: `${base}${limit}`,
       link: '/profil',
-      email: { subject: `${title}: ${event.title}`, body: `<p>${escapeHtml(base)}</p>${limit ? `<p>${escapeHtml(limit.trim())}</p>` : ''}` },
+      email: await (async () => {
+        const mail = await loadEmailEvent(req.payload, event, req)
+        const footer = { kind: 'settings' as const, obec: mail.obec }
+        const until = record.restrictedUntil ? formatRestrictedUntil(record.restrictedUntil) : ''
+        // From the third no-show on, the one about the limit alone — nobody gets two at once.
+        return record.restrictedUntil
+          ? composeEmail('Vaše přihlášky teď na čas potvrzuje pořadatel', {
+              preheader: `Omezení skončí samo ${until}.`,
+              footer,
+              blocks: [
+                `za posledních ${RELIABILITY_WINDOW_MONTHS} měsíců jste ${record.noShows}× nedorazili na akci, na kterou jste byli přihlášeni, a neomluvili se.`,
+                `Na akce se můžete hlásit dál. Do ${until} ale vaše přihlášky počkají na potvrzení pořadatele, i u akcí, kde se jinak nic nepotvrzuje. Potom omezení skončí samo.`,
+                'Když nemůžete přijít, stačí se v aplikaci odhlásit. Odhlášení se jako absence nepočítá.',
+                { button: ['Moje akce', '/moje-akce'] },
+              ],
+            })
+          : composeEmail(`Na akci ${event.title} jste nedorazili`, {
+              preheader: 'Pokud jste na akci byli, pořadatel může docházku opravit.',
+              footer,
+              blocks: [
+                `mrzí nás, že jste na akci ${event.title}${inBrackets(mail.date)} nemohli přijít. Pořadatel vás v docházce označil jako nepřítomné.`,
+                'Pokud jste na akci byli, ozvěte se prosím pořadateli, docházku může opravit. Kontakt najdete v detailu akce.',
+                `Až příště nebudete moct přijít, odhlaste se prosím předem v aplikaci. Místo dostane někdo další a odhlášení se nepočítá jako absence. Kdo za půl roku třikrát nedorazí bez omluvy, tomu přihlášky na čas potvrzuje pořadatel.`,
+                { button: ['Moje akce', '/moje-akce'] },
+              ],
+            })
+      })(),
     })
   } catch (error) {
     req.payload.logger.error(`Failed to notify about a no-show on registration ${doc.id}: ${error}`)

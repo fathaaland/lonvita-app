@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 
@@ -46,12 +47,21 @@ export async function POST(request: Request) {
   const limited = await aiImportRateLimited(user.id)
   if (limited) return limited
 
-  const job = await enqueueImportEvents({
-    kind: 'text',
-    municipalityId: Number(municipalityId),
-    requestedBy: user.id,
-    organizationId: owner.organization,
-    text,
-  })
+  const job = await enqueueImportEvents(
+    {
+      kind: 'text',
+      municipalityId: Number(municipalityId),
+      requestedBy: user.id,
+      organizationId: owner.organization,
+      text,
+    },
+    // "Načíst" clicked twice with the same text is one read (and one AI bill).
+    {
+      deduplication: {
+        id: `import-text-${user.id}-${createHash('sha256').update(text).digest('hex').slice(0, 16)}`,
+        ttl: 60_000,
+      },
+    },
+  )
   return NextResponse.json({ queued: true, jobId: job?.id ?? null })
 }
