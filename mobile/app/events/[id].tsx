@@ -50,7 +50,11 @@ export default function EventDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const { user } = useAuth()
+  const {
+    user,
+    isSuperAdmin,
+    administeredMunicipalityIds,
+  } = useAuth()
 
   const [event, setEvent] = useState<EventRow | null>(null)
   const [registration, setRegistration] = useState<MyEventRegistration | null>(null)
@@ -64,8 +68,20 @@ export default function EventDetailScreen() {
     if (!id) return
     setError(null)
     try {
-      const [rawEvent, categories, registrations] = await Promise.all([
-        api.get<RawEvent>(`/events/${id}/public`, { auth: false }),
+      // A signed-in viewer gets what their role lets them see (a draft, organizer ids); a visitor
+      // reads the public, CDN-friendly copy. Falling back keeps a shared link working when the
+      // authenticated read is refused for a reason the public one isn't.
+      const rawEvent = await (async () => {
+        if (user) {
+          try {
+            return await api.get<RawEvent>(`/events/${id}?depth=1`)
+          } catch {
+            return api.get<RawEvent>(`/events/${id}/public`, { auth: false })
+          }
+        }
+        return api.get<RawEvent>(`/events/${id}/public`, { auth: false })
+      })()
+      const [categories, registrations] = await Promise.all([
         api
           .get<{ docs: { id: number; name: string }[] }>(
             '/event-categories?limit=200&depth=0&sort=name',
@@ -212,6 +228,26 @@ export default function EventDetailScreen() {
   const cancelled = event.status === 'cancelled'
   const full = event.status === 'full'
   const canRegister = !past && !cancelled && !full
+  const isEventOrganizer = Boolean(
+    user &&
+      (event.organizer_id === String(user.id) ||
+        event.co_organizer_ids.includes(String(user.id))),
+  )
+  const isAdminOfMunicipality = Boolean(
+    event.municipality_id && administeredMunicipalityIds.includes(event.municipality_id),
+  )
+  const coOrganizingNeighbour = event.co_organizations.some(
+    (organization) =>
+      organization.type === 'municipality' &&
+      Boolean(organization.municipality_id) &&
+      organization.municipality_id !== event.municipality_id &&
+      administeredMunicipalityIds.includes(organization.municipality_id!),
+  )
+  // Registrations, attendance and messages belong to the event's own team (its organizer and the
+  // obec it's filed under) — a neighbouring obec co-organizing it edits the event but doesn't
+  // decide about its people, exactly like the web's /spravovat.
+  const canManage = isEventOrganizer || isAdminOfMunicipality
+  const canEdit = (canManage || isSuperAdmin || coOrganizingNeighbour) && event.status !== 'finished'
 
   const actionLabel = (() => {
     if (cancelled) return 'Akce byla zrušena'
@@ -258,6 +294,7 @@ export default function EventDetailScreen() {
 
         <View style={styles.body}>
           <View style={styles.chips}>
+            {event.is_draft ? <Chip label="Koncept" tone="neutral" /> : null}
             {cancelled ? <Chip label="Zrušeno" tone="danger" /> : null}
             {past && !cancelled ? <Chip label="Proběhlo" tone="neutral" /> : null}
             {full && !past && !cancelled ? <Chip label="Obsazeno" tone="warning" /> : null}
@@ -289,6 +326,58 @@ export default function EventDetailScreen() {
                 <Text style={styles.organizerLabel}>Pořádá</Text>
                 <Text style={styles.organizerName}>{event.organization.name}</Text>
               </View>
+            </View>
+          ) : null}
+
+          {canEdit || canManage ? (
+            <View style={styles.adminPanel}>
+              <View style={styles.adminText}>
+                <Text style={styles.adminTitle}>
+                  {isEventOrganizer || isAdminOfMunicipality || coOrganizingNeighbour
+                    ? 'Tuto akci spravujete'
+                    : 'Správa akce'}
+                </Text>
+                <Text style={styles.adminHint}>
+                  {isEventOrganizer && !isAdminOfMunicipality
+                    ? 'Jako pořadatel vidíte přihlášené, docházku i zprávy.'
+                    : 'Jako správce obce můžete akci upravit a spravovat přihlášené.'}
+                </Text>
+              </View>
+              <View style={styles.adminActions}>
+                {canEdit ? (
+                  <Button
+                    label="Upravit"
+                    size="sm"
+                    variant="secondary"
+                    icon="create-outline"
+                    onPress={() => router.push(`/events/edit/${event.id}`)}
+                    style={styles.adminButton}
+                  />
+                ) : null}
+                {canManage ? (
+                  <Button
+                    label="Spravovat"
+                    size="sm"
+                    variant="ghost"
+                    icon="settings-outline"
+                    onPress={() => router.push(`/events/manage/${event.id}`)}
+                    style={styles.adminButton}
+                  />
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+
+          {event.is_draft && canEdit ? (
+            <View style={styles.draftBanner}>
+              <Text style={styles.draftBannerText}>
+                Koncept — akci vidíte jen vy. Přihlašovat se na ni půjde po zveřejnění.
+              </Text>
+              <Button
+                label="Dokončit a zveřejnit"
+                size="sm"
+                onPress={() => router.push(`/events/edit/${event.id}`)}
+              />
             </View>
           ) : null}
 
@@ -497,6 +586,26 @@ const styles = StyleSheet.create({
   organizerText: { gap: 1 },
   organizerLabel: { fontSize: fontSize.xs, color: colors.inkMuted },
   organizerName: { fontSize: fontSize.sm, fontWeight: '700', color: colors.ink },
+  adminPanel: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  adminText: { gap: 2 },
+  adminTitle: { fontSize: fontSize.sm, fontWeight: '800', color: colors.ink },
+  adminHint: { fontSize: fontSize.xs, color: colors.inkMuted, lineHeight: 18 },
+  adminActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  adminButton: { flexGrow: 1 },
+  draftBanner: {
+    backgroundColor: colors.warningPale,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  draftBannerText: { fontSize: fontSize.sm, color: colors.warning, lineHeight: 20 },
   section: { gap: spacing.sm },
   sectionTitle: { fontSize: fontSize.lg, fontWeight: '800', color: colors.ink },
   contactCard: {

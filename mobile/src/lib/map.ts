@@ -4,11 +4,14 @@ import type { EventRow, MyRegistration, NotificationRow } from '@/types'
  * the server surfaces as a type error here rather than as a blank card on a phone. */
 
 type RawMedia = { id: number; url?: string | null } | number | null
+type RawRelation = { id: number } | number | null
 type RawOrganization = {
   id: number
   name: string
   type?: string
   avatarUrl?: string | null
+  owner?: RawRelation
+  municipality?: RawRelation
 } | number | null
 
 export type RawEvent = {
@@ -34,8 +37,12 @@ export type RawEvent = {
   priceCents?: number | null
   isVolunteering?: boolean | null
   creatorForViewer?: boolean | null
+  deletionNeedsConsent?: boolean | null
+  volunteeringLocked?: boolean | null
+  organizer?: RawRelation
+  coOrganizers?: RawRelation[] | null
   organization?: RawOrganization
-  coOrganizers?: RawOrganization[] | null
+  coOrganizations?: RawOrganization[] | null
 }
 
 const relationId = (value: number | { id: number } | null | undefined): string | undefined =>
@@ -48,6 +55,8 @@ const mapOrganization = (value: RawOrganization): EventRow['organization'] =>
         name: value.name,
         type: value.type ?? 'community',
         logo_url: value.avatarUrl ?? null,
+        owner_id: relationId(value.owner) ?? null,
+        municipality_id: relationId(value.municipality) ?? null,
       }
     : null
 
@@ -75,8 +84,14 @@ export function mapEvent(event: RawEvent): EventRow {
     price_cents: event.priceCents ?? null,
     is_volunteering: Boolean(event.isVolunteering),
     creator_for_viewer: Boolean(event.creatorForViewer),
+    organizer_id: relationId(event.organizer),
+    co_organizer_ids: (event.coOrganizers ?? [])
+      .map(relationId)
+      .filter((id): id is string => Boolean(id)),
+    deletion_needs_consent: Boolean(event.deletionNeedsConsent),
+    volunteering_locked: Boolean(event.volunteeringLocked),
     organization: event.organization ? mapOrganization(event.organization) : null,
-    co_organizations: (event.coOrganizers ?? [])
+    co_organizations: (event.coOrganizations ?? [])
       .map(mapOrganization)
       .filter((organization): organization is NonNullable<typeof organization> => Boolean(organization)),
   }

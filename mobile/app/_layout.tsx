@@ -82,6 +82,9 @@ function RootNavigator() {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="events/[id]" />
+      <Stack.Screen name="events/create" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="events/edit/[id]" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="events/manage/[id]" />
       <Stack.Screen name="verify-email" />
       <Stack.Screen name="profile/edit" options={{ presentation: 'modal' }} />
     </Stack>

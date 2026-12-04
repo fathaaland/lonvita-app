@@ -78,9 +78,13 @@ Proč ne Capacitor / WebView:
 
 - přihlášení heslem, registrace s Turnstile přes systémový prohlížeč, ověření e-mailu kódem,
 - passkeys: přihlášení obličejem/otiskem, přidání a odebrání zařízení,
-- Domů: nadcházející akce, filtr „Moje obec“, řazení podle vzdálenosti (expo-location),
-- detail akce, přihlášení/odhlášení, stav žádosti, sdílení, otevření v Mapy.cz,
-- Moje akce: nadcházející/proběhlé, stav přihlášky,
+- Domů: nadcházející akce, filtr „Moje obec“, filtry data a kategorií, doporučení podle zájmů,
+  řazení podle vzdálenosti (expo-location),
+- detail akce, přihlášení/odhlášení, stav žádosti, sdílení, otevření v Mapy.cz, kontakt na pořadatele,
+- Moje akce: nadcházející/proběhlé, stav přihlášky, záložka „Pořádám“,
+- organizátor: vytvoření a úprava akce (fotka, hledání místa, kategorie, kapacita, schvalování,
+  spolupořadatelé, koncept), správa přihlášek, docházka, zpráva přihlášeným a zrušení akce,
+  vše s nativními datumovými a časovými pickery (`@react-native-community/datetimepicker`),
 - Oznámení: seznam, označení přečteného, „označit vše“, deep link z push,
 - Profil: avatar z kamery/galerie, passkeys, push oprávnění, odkazy na dokumenty,
   **smazání účtu** (App Store 5.1.1(v)),
@@ -271,7 +275,8 @@ eas submit -p ios --profile production
 - Push preference podle kategorií (`Profiles.emailMuted` dnes řeší jen e-mail) a tiché hodiny.
 - Sentry pro React Native.
 - Automatické testy (Jest + Testing Library, Maestro pro E2E).
-- Organizátorské funkce: vytvoření akce, attendance, dobrovolníci, zprávy účastníkům.
+- Dobrovolnické nabídky přímo u akce, hodnocení akce a dobrovolníka, export do kalendáře.
+- Ruční ořez a pozice fotky, sdílený obrázek akce a export přihlášených.
 - Nativní kalendář (`expo-calendar`) a „Přidat do kalendáře“.
 - Widgety / Live Activities pro nejbližší akci.
 - Lokalizace (pokud se rozšíří mimo ČR).

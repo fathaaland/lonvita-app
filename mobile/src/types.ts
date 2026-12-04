@@ -12,6 +12,8 @@ export type OrganizationRef = {
   name: string
   type: string
   logo_url?: string | null
+  owner_id?: string | null
+  municipality_id?: string | null
 }
 
 export type EventRow = {
@@ -36,6 +38,10 @@ export type EventRow = {
   price_cents?: number | null
   is_volunteering?: boolean
   creator_for_viewer: boolean
+  organizer_id?: string
+  co_organizer_ids: string[]
+  deletion_needs_consent: boolean
+  volunteering_locked: boolean
   organization: OrganizationRef | null
   co_organizations: OrganizationRef[]
 }

@@ -3,6 +3,11 @@ import { AppState } from 'react-native'
 
 import { api, setApiToken, setUnauthorizedHandler } from '@/lib/api'
 import { createPasskey, getPasskey, passkeysSupported } from '@/lib/passkeys'
+import {
+  loadMunicipalityIdsOpenToOrganizers,
+  loadRoleMunicipalityIds,
+  loadVolunteerAccessMunicipalityIds,
+} from '@/lib/roles'
 import { loadPushToken, clearSession, loadSession, saveSession, type StoredSession } from '@/lib/storage'
 import { unregisterPushToken } from '@/lib/push'
 import type { Gender, PasskeyRow, ProfileRow, SessionUser } from '@/types'
@@ -45,6 +50,13 @@ type AuthContextValue = {
   user: SessionUser | null
   profile: ProfileRow | null
   roles: string[]
+  isSuperAdmin: boolean
+  isAdmin: boolean
+  isOrganizer: boolean
+  administeredMunicipalityIds: string[]
+  organizerMunicipalityIds: string[]
+  creatableMunicipalityIds: string[]
+  volunteerPoolMunicipalityIds: string[]
   emailVerificationNeeded: boolean
   passkeysAvailable: boolean
   signInWithPassword: (email: string, password: string, turnstileToken?: string) => Promise<void>
@@ -103,29 +115,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<StoredSession | null>(null)
   const [profile, setProfile] = useState<ProfileRow | null>(null)
   const [roles, setRoles] = useState<string[]>([])
+  const [administeredMunicipalityIds, setAdministeredMunicipalityIds] = useState<string[]>([])
+  const [organizerMunicipalityIds, setOrganizerMunicipalityIds] = useState<string[]>([])
+  const [creatableMunicipalityIds, setCreatableMunicipalityIds] = useState<string[]>([])
+  const [volunteerPoolMunicipalityIds, setVolunteerPoolMunicipalityIds] = useState<string[]>([])
   const [emailVerificationNeeded, setEmailVerificationNeeded] = useState(false)
   const [passkeysAvailable, setPasskeysAvailable] = useState(false)
   const refreshing = useRef(false)
 
   const fetchAccount = useCallback(async (userId: string): Promise<void> => {
-    const [profileResult, rolesResult, verificationResult] = await Promise.all([
-      api
-        .get<{ docs: RawProfile[] }>(
-          `/profiles?where[user][equals]=${encodeURIComponent(userId)}&limit=1&depth=1`,
-        )
-        .catch(() => ({ docs: [] })),
-      api
-        .get<{ docs: { role?: string | null }[] }>(
-          `/user-roles?where[user][equals]=${encodeURIComponent(userId)}&limit=20&depth=0`,
-        )
-        .catch(() => ({ docs: [] })),
-      api
-        .get<{ needed: boolean }>('/auth/email-verification')
-        .catch(() => ({ needed: false })),
-    ])
+    const [profileResult, rolesResult, verificationResult, administeredIds, organizerIds, poolIds] =
+      await Promise.all([
+        api
+          .get<{ docs: RawProfile[] }>(
+            `/profiles?where[user][equals]=${encodeURIComponent(userId)}&limit=1&depth=1`,
+          )
+          .catch(() => ({ docs: [] })),
+        api
+          .get<{ docs: { role?: string | null }[] }>(
+            `/user-roles?where[user][equals]=${encodeURIComponent(userId)}&limit=20&depth=0`,
+          )
+          .catch(() => ({ docs: [] })),
+        api
+          .get<{ needed: boolean }>('/auth/email-verification')
+          .catch(() => ({ needed: false })),
+        loadRoleMunicipalityIds(userId, 'municipality_admin').catch(() => [] as string[]),
+        loadRoleMunicipalityIds(userId, 'organizer').catch(() => [] as string[]),
+        loadVolunteerAccessMunicipalityIds(userId).catch(() => [] as string[]),
+      ])
+
+    const openIds = await loadMunicipalityIdsOpenToOrganizers(organizerIds).catch(
+      () => organizerIds,
+    )
 
     setProfile(profileResult.docs[0] ? mapProfile(profileResult.docs[0]) : null)
     setRoles(rolesResult.docs.map((role) => role.role).filter((role): role is string => Boolean(role)))
+    setAdministeredMunicipalityIds(administeredIds)
+    setOrganizerMunicipalityIds(organizerIds)
+    setCreatableMunicipalityIds([...new Set([...administeredIds, ...openIds])])
+    setVolunteerPoolMunicipalityIds([...new Set([...administeredIds, ...poolIds])])
     setEmailVerificationNeeded(Boolean(verificationResult.needed))
   }, [])
 
@@ -145,6 +173,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSession(null)
     setProfile(null)
     setRoles([])
+    setAdministeredMunicipalityIds([])
+    setOrganizerMunicipalityIds([])
+    setCreatableMunicipalityIds([])
+    setVolunteerPoolMunicipalityIds([])
     setEmailVerificationNeeded(false)
     setStatus('signedOut')
     await clearSession()
@@ -354,6 +386,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: session?.user ?? null,
       profile,
       roles,
+      isSuperAdmin: session?.user.role === 'admin',
+      isAdmin: roles.includes('municipality_admin'),
+      isOrganizer: roles.includes('organizer') || roles.includes('municipality_admin'),
+      administeredMunicipalityIds,
+      organizerMunicipalityIds,
+      creatableMunicipalityIds,
+      volunteerPoolMunicipalityIds,
       emailVerificationNeeded,
       passkeysAvailable,
       signInWithPassword,
@@ -372,6 +411,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       session,
       profile,
       roles,
+      administeredMunicipalityIds,
+      organizerMunicipalityIds,
+      creatableMunicipalityIds,
+      volunteerPoolMunicipalityIds,
       emailVerificationNeeded,
       passkeysAvailable,
       signInWithPassword,

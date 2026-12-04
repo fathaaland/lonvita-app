@@ -14,7 +14,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 |---|---|---|
 | 0 | Účet, přihlášení, push, passkeys, Turnstile, deep linky | ✅ (čeká na device test) |
 | 1 | Plná parita účastníka | 🟡 |
-| 2 | Organizátor | ⬜ |
+| 2 | Organizátor | 🟡 |
 | 3 | Správce obce | ⬜ |
 | 4 | Superadmin, billing, audit, compliance, import | ⬜ |
 
@@ -63,7 +63,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Sdílení | ✅ | ✅ | ✅ |
 | Přihlášení / žádost / odhlášení | ✅ | ✅ | ✅ |
 | Potvrzení a stav přihlášky | ✅ | ✅ | ✅ |
-| Kontakt na organizátora | ✅ | ⬜ | ⬜ |
+| Kontakt na organizátora | ✅ | ✅ | ✅ |
 | Spolupořadatelé | ✅ | ✅ zobrazení | ✅ |
 | Dobrovolnická nabídka | ✅ | ⬜ | ⬜ |
 | Zpětná vazba po akci | ✅ | ⬜ | ⬜ |
@@ -76,9 +76,9 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 |---|---|---|---|
 | Nadcházející / proběhlé přihlášky | ✅ | ✅ | ✅ |
 | Stav přihlášky a role | ✅ | ✅ | ✅ |
-| Záložka „Pořádám“ | ✅ | ⬜ | ⬜ |
-| Spolupořádané akce | ✅ | ⬜ | ⬜ |
-| Docházka (účast, omluva) | ✅ | ⬜ | ⬜ |
+| Záložka „Pořádám“ | ✅ | ✅ | ✅ |
+| Spolupořádané akce | ✅ | ✅ | ✅ |
+| Docházka (účast, omluva) | ✅ | ✅ u správy akce | ✅ |
 | Hodnocení akce | ✅ | ⬜ | ⬜ |
 | Hodnocení dobrovolníka | ✅ | ⬜ | ⬜ |
 | Export do kalendáře | ✅ | ⬜ | ⬜ |
@@ -137,19 +137,19 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 
 | Funkce | Web | Mobil | Stav |
 |---|---|---|---|
-| Vytvoření akce | ✅ | ⬜ | ⬜ |
-| Úprava akce | ✅ | ⬜ | ⬜ |
-| Fotka + ořez/pozice | ✅ | ⬜ | ⬜ |
-| Mapa a výběr místa | ✅ | ⬜ | ⬜ |
-| Kategorie, kapacita, schvalování | ✅ | ⬜ | ⬜ |
-| Spolupořadatelé | ✅ | ⬜ | ⬜ |
-| Uložení konceptu | ✅ | ⬜ | ⬜ |
-| Správa přihlášek (schválit/zamítnout) | ✅ | ⬜ | ⬜ |
-| Docházka | ✅ | ⬜ | ⬜ |
-| Zpráva účastníkům | ✅ | ⬜ | ⬜ |
+| Vytvoření akce | ✅ | ✅ | ✅ |
+| Úprava akce | ✅ | ✅ | ✅ |
+| Fotka + ořez/pozice | ✅ | 🟡 nahrání fotky, bez ručního ořezu | 🟡 |
+| Mapa a výběr místa | ✅ | 🟡 hledání adresy přes /api/geocode, bez mapy | 🟡 |
+| Kategorie, kapacita, schvalování | ✅ | ✅ | ✅ |
+| Spolupořadatelé | ✅ | ✅ pozvání a seznam | ✅ |
+| Uložení konceptu | ✅ | ✅ | ✅ |
+| Správa přihlášek (schválit/zamítnout) | ✅ | ✅ | ✅ |
+| Docházka | ✅ | ✅ | ✅ |
+| Zpráva účastníkům | ✅ | ✅ | ✅ |
 | Dobrovolníci u akce | ✅ | ⬜ | ⬜ |
-| Zrušení akce a žádost o smazání | ✅ | ⬜ | ⬜ |
-| Follow-up žádosti | ✅ | ⬜ | ⬜ |
+| Zrušení akce a žádost o smazání | ✅ | 🟡 přímé zrušení; souhlas spolupořadatelů zůstává na webu | 🟡 |
+| Follow-up žádosti | ✅ | ✅ pozvánky spolupořadatelům | ✅ |
 | Sdílený obrázek akce | ✅ | ⬜ | ⬜ |
 | SMS preview | ✅ | ⬜ | ⬜ |
 | Export přihlášených | ✅ | ⬜ | ⬜ |
@@ -202,9 +202,10 @@ Většina API už existuje. Mobil občas potřebuje jiný tvar než webové serv
 
 ## Doporučené pořadí
 
-1. Dokončit fázi 1 (profil, reset hesla, dobrovolník, organizace, detail akce).
-2. Fáze 2 — organizátor (vytvoření/úprava akce, přihlášky, docházka, zprávy).
-3. Fáze 3 — obec.
-4. Fáze 4 — superadmin.
+1. Dokončit zbytek fáze 1 a 2: dobrovolnické nabídky u akce, hodnocení akce a dobrovolníka,
+   export do kalendáře, ruční ořez fotky, sdílený obrázek a export přihlášených.
+2. Fáze 3 — obec (dashboard, žádosti, organizátoři, balíčky, import, fakturace).
+3. Fáze 4 — superadmin, audit, compliance a billing.
+4. Před vydáním doplnit fyzické testy na iPhonu a Androidu a projít review.
 
 Každou fázi je potřeba otestovat na fyzickém iPhonu a Androidu a projít App Store/Play review.
