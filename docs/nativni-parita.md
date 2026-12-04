@@ -80,7 +80,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Spolupořádané akce | ✅ | ✅ | ✅ |
 | Docházka (účast, omluva) | ✅ | ✅ u správy akce | ✅ |
 | Hodnocení akce | ✅ | ⬜ | ⬜ |
-| Hodnocení dobrovolníka | ✅ | ⬜ | ⬜ |
+| Hodnocení dobrovolníka | ✅ | ✅ u správy akce | ✅ |
 | Export do kalendáře | ✅ | ⬜ | ⬜ |
 
 ## 5. Profil
@@ -119,7 +119,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Moje pozvánky a žádosti | ✅ | ⬜ | ⬜ |
 | Přijetí / odmítnutí pozvánky | ✅ | ⬜ | ⬜ |
 | Mapa dobrovolníků | ✅ | ⬜ | ⬜ |
-| Hodnocení dobrovolníka | ✅ | ⬜ | ⬜ |
+| Hodnocení dobrovolníka | ✅ | 🟡 jen pořadatel u správy akce | 🟡 |
 | Pool dobrovolníků, pozvánky obce | ✅ | ⬜ | ⬜ |
 
 ## 8. Organizace
@@ -147,7 +147,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Správa přihlášek (schválit/zamítnout) | ✅ | ✅ | ✅ |
 | Docházka | ✅ | ✅ | ✅ |
 | Zpráva účastníkům | ✅ | ✅ | ✅ |
-| Dobrovolníci u akce | ✅ | ⬜ | ⬜ |
+| Dobrovolníci u akce | ✅ | ✅ nabídky pomoci, pozvánky a hodnocení | ✅ |
 | Zrušení akce a žádost o smazání | ✅ | 🟡 přímé zrušení; souhlas spolupořadatelů zůstává na webu | 🟡 |
 | Follow-up žádosti | ✅ | ✅ pozvánky spolupořadatelům | ✅ |
 | Sdílený obrázek akce | ✅ | ⬜ | ⬜ |

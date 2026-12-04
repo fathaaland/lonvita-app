@@ -190,3 +190,176 @@ export async function sendEventMessage(eventId: string, message: string): Promis
   const result = await api.post<{ recipients: number }>(`/events/${eventId}/message`, { message })
   return result.recipients ?? 0
 }
+
+// --- Volunteers offering help, and the ratings they earn ------------------------------------
+
+export type VolunteerOffer = {
+  id: string
+  user_id: string
+  full_name: string
+  avatar_url: string | null
+  message: string | null
+  volunteer_focus: string[] | null
+  rating: { average: number; count: number } | null
+  created_at: string
+}
+
+export type PendingVolunteerInvitation = {
+  id: string
+  user_id: string
+  full_name: string
+  created_at: string
+}
+
+type VolunteerCard = {
+  volunteer: {
+    full_name: string
+    avatar_url: string | null
+    volunteer_focus: string[] | null
+    rating: { average: number; count: number } | null
+  }
+}
+
+type RawVolunteerInvitation = {
+  id: number
+  volunteer: RawRelation
+  message?: string | null
+  createdAt: string
+}
+
+/** Pending offers to help on this event, with each volunteer's card from the pool. */
+export async function loadVolunteerOffers(eventId: string): Promise<VolunteerOffer[]> {
+  const params = new URLSearchParams({
+    'where[event][equals]': eventId,
+    'where[kind][equals]': 'application',
+    'where[status][equals]': 'pending',
+    sort: 'createdAt',
+    depth: '0',
+    limit: '100',
+  })
+  const result = await api.get<{ docs: RawVolunteerInvitation[] }>(
+    `/volunteer-invitations?${params.toString()}`,
+  )
+  return Promise.all(
+    result.docs.map(async (row) => {
+      const userId = relationId(row.volunteer) ?? ''
+      const card = await api
+        .get<VolunteerCard>(`/volunteers/${encodeURIComponent(userId)}`)
+        .catch(() => null)
+      return {
+        id: String(row.id),
+        user_id: userId,
+        full_name: card?.volunteer.full_name ?? 'Dobrovolník',
+        avatar_url: mediaUrl(card?.volunteer.avatar_url ?? null),
+        message: row.message ?? null,
+        volunteer_focus: card?.volunteer.volunteer_focus ?? null,
+        rating: card?.volunteer.rating ?? null,
+        created_at: row.createdAt,
+      }
+    }),
+  )
+}
+
+/** Invitations the event's creator sent that the volunteer hasn't answered yet — theirs to take back. */
+export async function loadPendingVolunteerInvitations(
+  eventId: string,
+): Promise<PendingVolunteerInvitation[]> {
+  const params = new URLSearchParams({
+    'where[event][equals]': eventId,
+    'where[kind][equals]': 'invitation',
+    'where[status][equals]': 'pending',
+    sort: 'createdAt',
+    depth: '0',
+    limit: '100',
+  })
+  const result = await api.get<{ docs: RawVolunteerInvitation[] }>(
+    `/volunteer-invitations?${params.toString()}`,
+  )
+  const userIds = Array.from(
+    new Set(result.docs.map((row) => relationId(row.volunteer)).filter((id): id is string => Boolean(id))),
+  )
+  if (userIds.length === 0) return result.docs.map((row) => ({
+    id: String(row.id),
+    user_id: '',
+    full_name: 'Dobrovolník',
+    created_at: row.createdAt,
+  }))
+  const profileParams = new URLSearchParams({ depth: '0', limit: '100' })
+  userIds.forEach((id, index) => profileParams.append(`where[user][in][${index}]`, id))
+  const profiles = await api.get<{ docs: { user: RawRelation; fullName: string }[] }>(
+    `/profiles?${profileParams.toString()}`,
+  )
+  const nameByUser = new Map(
+    profiles.docs.map((profile) => [relationId(profile.user) ?? '', profile.fullName]),
+  )
+  return result.docs.map((row) => {
+    const userId = relationId(row.volunteer) ?? ''
+    return {
+      id: String(row.id),
+      user_id: userId,
+      full_name: nameByUser.get(userId) ?? 'Dobrovolník',
+      created_at: row.createdAt,
+    }
+  })
+}
+
+/** Accepts or declines a volunteer's offer. An accepted offer puts them on the event. */
+export async function decideVolunteerInvitation(
+  invitationId: string,
+  accept: boolean,
+): Promise<void> {
+  await api.patch(`/volunteer-invitations/${invitationId}`, {
+    status: accept ? 'accepted' : 'declined',
+  })
+}
+
+/** Takes back an invitation the volunteer hasn't answered. */
+export async function withdrawVolunteerInvitation(invitationId: string): Promise<void> {
+  await api.patch(`/volunteer-invitations/${invitationId}`, { status: 'withdrawn' })
+}
+
+export type VolunteerRating = {
+  id: string
+  registration_id: string
+  rating: number
+  comment: string | null
+}
+
+/** The ratings the organizer gave this event's volunteers, keyed by registration. */
+export async function loadVolunteerRatings(eventId: string): Promise<Map<string, VolunteerRating>> {
+  const params = new URLSearchParams({
+    'where[event][equals]': eventId,
+    depth: '0',
+    limit: '200',
+  })
+  const result = await api.get<{
+    docs: { id: number; registration: RawRelation; rating: number; comment?: string | null }[]
+  }>(`/volunteer-ratings?${params.toString()}`)
+  return new Map(
+    result.docs.map((row) => {
+      const registrationId = relationId(row.registration) ?? ''
+      return [
+        registrationId,
+        {
+          id: String(row.id),
+          registration_id: registrationId,
+          rating: row.rating,
+          comment: row.comment ?? null,
+        },
+      ]
+    }),
+  )
+}
+
+/** Rates a volunteer who helped — given once, after confirmation. */
+export async function rateVolunteer(
+  registrationId: string,
+  rating: number,
+  comment: string,
+): Promise<void> {
+  await api.post('/volunteer-ratings', {
+    registration: Number(registrationId),
+    rating,
+    comment: comment.trim() || undefined,
+  })
+}

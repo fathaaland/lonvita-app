@@ -29,10 +29,19 @@ import {
   isUnlimitedCapacity,
 } from '@/lib/event-constants'
 import {
+  decideVolunteerInvitation,
   loadManageableEvent,
   loadManageRegistrations,
+  loadPendingVolunteerInvitations,
+  loadVolunteerOffers,
+  loadVolunteerRatings,
+  rateVolunteer,
   sendEventMessage,
+  withdrawVolunteerInvitation,
   type ManageRegistration,
+  type PendingVolunteerInvitation,
+  type VolunteerOffer,
+  type VolunteerRating,
 } from '@/lib/events'
 import { formatLongDate, formatTimeRange } from '@/lib/format'
 import { useAuth } from '@/providers/auth'
@@ -64,10 +73,14 @@ export default function ManageEventScreen() {
 
   const [event, setEvent] = useState<EventRow | null>(null)
   const [registrations, setRegistrations] = useState<ManageRegistration[]>([])
+  const [offers, setOffers] = useState<VolunteerOffer[]>([])
+  const [invited, setInvited] = useState<PendingVolunteerInvitation[]>([])
+  const [volunteerRatings, setVolunteerRatings] = useState<Map<string, VolunteerRating>>(new Map())
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [busyOfferId, setBusyOfferId] = useState<string | null>(null)
   const [draft, setDraft] = useState<Record<string, AttendanceStatus>>({})
   const [savingAttendance, setSavingAttendance] = useState(false)
   const [messageOpen, setMessageOpen] = useState(false)
@@ -81,12 +94,21 @@ export default function ManageEventScreen() {
       if (mode === 'refresh') setRefreshing(true)
       setError(null)
       try {
-        const [loadedEvent, rows] = await Promise.all([
-          loadManageableEvent(id),
-          loadManageRegistrations(id),
-        ])
+        const [loadedEvent, rows, loadedOffers, loadedInvitations, loadedRatings] =
+          await Promise.all([
+            loadManageableEvent(id),
+            loadManageRegistrations(id),
+            loadVolunteerOffers(id).catch(() => [] as VolunteerOffer[]),
+            loadPendingVolunteerInvitations(id).catch(
+              () => [] as PendingVolunteerInvitation[],
+            ),
+            loadVolunteerRatings(id).catch(() => new Map<string, VolunteerRating>()),
+          ])
         setEvent(loadedEvent)
         setRegistrations(rows)
+        setOffers(loadedOffers)
+        setInvited(loadedInvitations)
+        setVolunteerRatings(loadedRatings)
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : 'Přihlášení se nepodařilo načíst.')
       } finally {
@@ -215,6 +237,73 @@ export default function ManageEventScreen() {
                   'Docházku se nepodařilo uložit',
                   `Nepodařilo se uložit ${failed.length} záznamů. Zkuste to znovu.`,
                 )
+              }
+            })()
+          },
+        },
+      ],
+    )
+  }
+
+  const decideOffer = (offer: VolunteerOffer, accept: boolean) => {
+    Alert.alert(
+      accept ? `Přijmout nabídku – ${offer.full_name}?` : `Odmítnout nabídku – ${offer.full_name}?`,
+      accept
+        ? 'Dobrovolník bude na akci pomáhat a dozví se to. Rozhodnutí nejde vrátit.'
+        : 'Dobrovolník se dozví, že jeho nabídku pomoci odmítáte. Rozhodnutí nejde vrátit.',
+      [
+        { text: 'Zpět', style: 'cancel' },
+        {
+          text: accept ? 'Přijmout' : 'Odmítnout',
+          style: accept ? 'default' : 'destructive',
+          onPress: () => {
+            void (async () => {
+              setBusyOfferId(offer.id)
+              try {
+                await decideVolunteerInvitation(offer.id, accept)
+                Alert.alert(
+                  accept ? 'Nabídka přijata' : 'Nabídka odmítnuta',
+                  accept ? `${offer.full_name} pomůže na akci.` : undefined,
+                )
+                await load()
+              } catch (cause) {
+                Alert.alert(
+                  'Rozhodnutí se nepodařilo uložit',
+                  cause instanceof Error ? cause.message : 'Zkuste to prosím znovu.',
+                )
+              } finally {
+                setBusyOfferId(null)
+              }
+            })()
+          },
+        },
+      ],
+    )
+  }
+
+  const withdrawInvite = (invitation: PendingVolunteerInvitation) => {
+    Alert.alert(
+      `Stáhnout pozvánku – ${invitation.full_name}?`,
+      'Pozvánka přestane platit a dobrovolník se to dozví. Pozvat ho můžete později znovu.',
+      [
+        { text: 'Zpět', style: 'cancel' },
+        {
+          text: 'Stáhnout pozvánku',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setBusyOfferId(invitation.id)
+              try {
+                await withdrawVolunteerInvitation(invitation.id)
+                Alert.alert('Pozvánka stažena', `Pozvánka pro ${invitation.full_name} už neplatí.`)
+                await load()
+              } catch (cause) {
+                Alert.alert(
+                  'Pozvánku se nepodařilo stáhnout',
+                  cause instanceof Error ? cause.message : 'Zkuste to prosím znovu.',
+                )
+              } finally {
+                setBusyOfferId(null)
               }
             })()
           },
@@ -379,6 +468,102 @@ export default function ManageEventScreen() {
           </View>
         </View>
 
+        {invited.length > 0 ? (
+          <View style={styles.volunteerSection}>
+            <Text style={styles.sectionTitle}>
+              Pozvaní dobrovolníci — čekají na odpověď ({invited.length})
+            </Text>
+            {invited.map((invitation) => (
+              <View key={invitation.id} style={styles.volunteerRow}>
+                <Ionicons name="hand-left-outline" size={18} color={colors.purpleDark} />
+                <Text style={styles.volunteerName}>{invitation.full_name}</Text>
+                {isCreator ? (
+                  <Button
+                    label="Stáhnout"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyOfferId === invitation.id}
+                    onPress={() => withdrawInvite(invitation)}
+                  />
+                ) : null}
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {offers.length > 0 ? (
+          <View style={styles.volunteerSection}>
+            <Text style={styles.sectionTitle}>
+              Nabídky pomoci od dobrovolníků ({offers.length})
+            </Text>
+            {offers.map((offer) => (
+              <View key={offer.id} style={styles.offerCard}>
+                <View style={styles.personTop}>
+                  {offer.avatar_url ? (
+                    <Image source={{ uri: offer.avatar_url }} style={styles.avatar} />
+                  ) : (
+                    <View style={[styles.avatar, styles.avatarFallback]}>
+                      <Text style={styles.avatarInitial}>
+                        {offer.full_name.slice(0, 1).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
+                  <View style={styles.personText}>
+                    <Text style={styles.personName}>{offer.full_name}</Text>
+                    {offer.rating ? (
+                      <View style={styles.ratingSummary}>
+                        <Stars value={Math.round(offer.rating.average)} size={13} />
+                        <Text style={styles.ratingSummaryText}>
+                          {offer.rating.average.toLocaleString('cs-CZ', {
+                            maximumFractionDigits: 1,
+                          })}{' '}
+                          ({offer.rating.count}× hodnocen/a)
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.personPhone}>Zatím bez hodnocení od pořadatelů</Text>
+                    )}
+                    {offer.volunteer_focus && offer.volunteer_focus.length > 0 ? (
+                      <Text style={styles.personPhone}>
+                        Pomáhá s: {offer.volunteer_focus.join(', ')}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+                {offer.message ? (
+                  <Text style={styles.offerMessage}>„{offer.message}“</Text>
+                ) : null}
+                {isCreator ? (
+                  <View style={styles.buttonRow}>
+                    <Button
+                      label="Přijmout"
+                      size="sm"
+                      icon="checkmark"
+                      loading={busyOfferId === offer.id}
+                      disabled={Boolean(busyOfferId)}
+                      onPress={() => decideOffer(offer, true)}
+                      style={styles.flexButton}
+                    />
+                    <Button
+                      label="Odmítnout"
+                      size="sm"
+                      variant="danger"
+                      icon="close"
+                      disabled={Boolean(busyOfferId)}
+                      onPress={() => decideOffer(offer, false)}
+                      style={styles.flexButton}
+                    />
+                  </View>
+                ) : (
+                  <Text style={styles.note}>
+                    O nabídce rozhodne pořadatel, který akci založil.
+                  </Text>
+                )}
+              </View>
+            ))}
+          </View>
+        ) : null}
+
         {!isCreator ? (
           <Text style={styles.note}>
             O přihláškách, docházce a dobrovolnících rozhoduje jen pořadatel, který akci založil.
@@ -529,6 +714,19 @@ export default function ManageEventScreen() {
                     )}
                   </View>
                 ) : null}
+
+                {registration.role === 'volunteer' &&
+                registration.status === 'approved' &&
+                started &&
+                (unlimited || registration.attendance_status === 'attended') ? (
+                  <VolunteerRatingBox
+                    name={registration.full_name}
+                    registrationId={registration.id}
+                    existing={volunteerRatings.get(registration.id) ?? null}
+                    canRate={isCreator}
+                    onSaved={() => void load()}
+                  />
+                ) : null}
               </View>
             )
           })
@@ -633,6 +831,132 @@ export default function ManageEventScreen() {
   )
 }
 
+function Stars({ value, size = 22 }: { value: number; size?: number }) {
+  return (
+    <View style={styles.stars}>
+      {[1, 2, 3, 4, 5].map((star) => (
+        <Ionicons
+          key={star}
+          name={star <= value ? 'star' : 'star-outline'}
+          size={size}
+          color={colors.warning}
+        />
+      ))}
+    </View>
+  )
+}
+
+function VolunteerRatingBox({
+  name,
+  registrationId,
+  existing,
+  canRate,
+  onSaved,
+}: {
+  name: string
+  registrationId: string
+  existing: VolunteerRating | null
+  canRate: boolean
+  onSaved: () => void
+}) {
+  const [rating, setRating] = useState(0)
+  const [comment, setComment] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  if (existing) {
+    return (
+      <View style={styles.ratingBox}>
+        <Text style={styles.attendanceLabel}>Hodnocení dobrovolníka</Text>
+        <Stars value={existing.rating} size={16} />
+        {existing.comment ? <Text style={styles.ratingComment}>„{existing.comment}“</Text> : null}
+      </View>
+    )
+  }
+
+  if (!canRate) {
+    return (
+      <Text style={styles.note}>Dobrovolníka ohodnotí pořadatel, který akci založil.</Text>
+    )
+  }
+
+  const save = () => {
+    if (rating === 0) {
+      Alert.alert('Chybí hodnocení', 'Vyberte počet hvězdiček.')
+      return
+    }
+    Alert.alert(
+      'Uložit hodnocení dobrovolníka?',
+      `${name} dostane od vás ${rating} z 5 hvězdiček. Hodnocení se ukáže na kartě dobrovolníka a pak už ho nepůjde změnit.`,
+      [
+        { text: 'Zpět', style: 'cancel' },
+        {
+          text: 'Uložit natrvalo',
+          onPress: () => {
+            void (async () => {
+              setSaving(true)
+              try {
+                await rateVolunteer(registrationId, rating, comment)
+                Alert.alert(
+                  'Hodnocení uloženo',
+                  'Ostatní pořadatelé ho uvidí na kartě dobrovolníka.',
+                )
+                onSaved()
+              } catch (cause) {
+                Alert.alert(
+                  'Hodnocení se nepodařilo uložit',
+                  cause instanceof Error ? cause.message : 'Zkuste to prosím znovu.',
+                )
+              } finally {
+                setSaving(false)
+              }
+            })()
+          },
+        },
+      ],
+    )
+  }
+
+  return (
+    <View style={styles.ratingBox}>
+      <Text style={styles.attendanceLabel}>Jak vám {name} pomohl/a?</Text>
+      <View style={styles.starPicker}>
+        {[1, 2, 3, 4, 5].map((star) => (
+          <Pressable
+            key={star}
+            accessibilityRole="button"
+            accessibilityLabel={`${star} z 5 hvězdiček`}
+            accessibilityState={{ selected: star <= rating }}
+            hitSlop={6}
+            onPress={() => setRating(star)}
+          >
+            <Ionicons
+              name={star <= rating ? 'star' : 'star-outline'}
+              size={30}
+              color={colors.warning}
+            />
+          </Pressable>
+        ))}
+      </View>
+      <TextInput
+        value={comment}
+        onChangeText={setComment}
+        placeholder="Krátká poznámka pro ostatní pořadatele (nepovinné)"
+        placeholderTextColor={colors.inkFaint}
+        multiline
+        maxLength={500}
+        style={styles.ratingInput}
+      />
+      <Button
+        label="Uložit hodnocení"
+        size="sm"
+        loading={saving}
+        disabled={saving}
+        onPress={save}
+      />
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, paddingBottom: spacing.xxxl, gap: spacing.md },
@@ -650,6 +974,64 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
   actionButton: { flexGrow: 1 },
   note: { fontSize: fontSize.sm, color: colors.inkMuted, lineHeight: 20 },
+  volunteerSection: { gap: spacing.sm },
+  sectionTitle: {
+    fontSize: fontSize.md,
+    fontWeight: '800',
+    color: colors.ink,
+    letterSpacing: -0.2,
+  },
+  volunteerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+  },
+  volunteerName: { flex: 1, fontSize: fontSize.sm, fontWeight: '700', color: colors.ink },
+  offerCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.purplePale,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  offerMessage: {
+    fontSize: fontSize.sm,
+    color: colors.ink,
+    lineHeight: 20,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+  },
+  ratingSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  ratingSummaryText: { fontSize: fontSize.xs, color: colors.inkMuted },
+  stars: { flexDirection: 'row', gap: 1 },
+  ratingBox: {
+    gap: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+    padding: spacing.md,
+  },
+  ratingComment: { fontSize: fontSize.sm, color: colors.ink, lineHeight: 20 },
+  starPicker: { flexDirection: 'row', gap: spacing.xs },
+  ratingInput: {
+    minHeight: 72,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    padding: spacing.sm,
+    fontSize: fontSize.sm,
+    color: colors.ink,
+    textAlignVertical: 'top',
+  },
   personCard: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
