@@ -11,9 +11,15 @@ COPY --chown=node:node package.json pnpm-lock.yaml ./
 
 # Chromium's headless shell and the system libraries it needs — the version playwright-core in
 # package.json drives. Before the app's own install, so a code change doesn't download it again.
-RUN npx -y "playwright-core@$(node -p "require('./package.json').dependencies['playwright-core']")" \
-      install --with-deps --only-shell chromium \
-    && rm -rf /var/lib/apt/lists/* /root/.npm
+# Only the service consuming the `heavy` queue reads pages in a browser (lib/import/browser): the
+# others set WORKER_BROWSER=off (Railway passes a service's variables in as build arguments) and
+# stay a few hundred MB smaller and quicker to deploy.
+ARG WORKER_BROWSER=on
+RUN if [ "$WORKER_BROWSER" != "off" ]; then \
+      npx -y "playwright-core@$(node -p "require('./package.json').dependencies['playwright-core']")" \
+        install --with-deps --only-shell chromium \
+      && rm -rf /var/lib/apt/lists/* /root/.npm; \
+    fi
 
 # Not root: a hole in a processor (an import parsing someone's web page) gets the app's files at most.
 USER node

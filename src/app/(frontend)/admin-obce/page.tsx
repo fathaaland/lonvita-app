@@ -1,6 +1,9 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query/keys";
+import { invalidateEvents } from "@/lib/query/invalidate";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   getMunicipalityDashboard,
@@ -44,15 +47,11 @@ const AnalyticsOverview = dynamic(
 function AdminContent() {
   const router = useRouter();
   const { user, profile, administeredMunicipalityIds } = useAuth();
-  // The numbers, worked out on the server — the page no longer downloads the obec's registrations.
-  const [dashboard, setDashboard] = useState<MunicipalityDashboardData | null>(null);
-  const [muniName, setMuniName] = useState<string>("");
-  const [muniId, setMuniId] = useState<string>("");
+  const queryClient = useQueryClient();
   // Someone can administer several obce — they pick which one the dashboard shows.
   const [selectedMuniId, setSelectedMuniId] = useState<string>("");
   const [muniOptions, setMuniOptions] = useState<{ id: string; name: string }[]>([]);
-  const [rulesForCreation, setRulesForCreation] = useState<RulesForCreation>("approved_organizers");
-  const [loading, setLoading] = useState(true);
+  // The badges' counts — from the dashboard's load, then kept current by the sections themselves.
   const [pendingRequests, setPendingRequests] = useState(0);
   // Imported events waiting to be taken over (ImportPanel).
   const [pendingImports, setPendingImports] = useState(0);
@@ -67,44 +66,48 @@ function AdminContent() {
   }, [tabParam]);
   // Brief §3 "i admin obce může sám organizovat akce a chce vidět jejich výkon zvlášť."
   const [scope, setScope] = useState<"all" | "mine">("all");
+
+  // The municipalities this account actually administers ("municipality_admin" user-roles)
+  // aren't necessarily their home municipality — a superadmin can grant that role for any
+  // obec. Fall back to the home municipality only if no explicit grant is found.
+  const targetId = selectedMuniId || administeredMunicipalityIds[0] || profile?.municipality_id || "";
+
+  // The numbers, worked out on the server — the page no longer downloads the obec's registrations.
+  // Cached under `events` (lib/query): an event taken over from the import, edited or deleted
+  // anywhere refreshes it (lib/query/invalidate), and so does coming back to the tab.
+  const overview = useQuery({
+    queryKey: queryKeys.events.municipalityDashboard(targetId, scope),
+    enabled: !!user && !!targetId,
+    queryFn: async () => {
+      const [data, muni, pendingCount, importCount] = await Promise.all([
+        getMunicipalityDashboard(targetId, scope),
+        getMunicipality(targetId),
+        getPendingRequestCountForAdmin(targetId),
+        countPendingImportCandidates(targetId).catch(() => 0),
+      ]);
+      return { data, muni, pendingCount, importCount };
+    },
+    // Switching the scope keeps the numbers on screen until the new ones arrive; another obec
+    // starts from nothing.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === targetId ? previous : undefined,
+  });
+  const dashboard: MunicipalityDashboardData | null = overview.data?.data ?? null;
+  const muniId = overview.data ? targetId : "";
+  const muniName = overview.data?.muni?.name ?? "";
+  const rulesForCreation: RulesForCreation = overview.data?.muni?.rules_for_creation ?? "approved_organizers";
+  const loading = overview.isPending;
+  useEffect(() => {
+    if (!overview.data) return;
+    setPendingRequests(overview.data.pendingCount);
+    setPendingImports(overview.data.importCount);
+  }, [overview.data]);
+  const reload = () => invalidateEvents(queryClient);
+
   // Its volunteers come from the obec's whole mikroregion — the admin has to know which.
   const region = useMunicipalityRegion(muniId || null);
 
-  // Only the latest request lands — a quick "Celá obec" → "Jen moje akce" → back mustn't end on
-  // whichever answer happened to arrive last.
-  const latestLoad = useRef(0);
-
-  const load = async () => {
-    if (!user) return;
-    // The municipalities this account actually administers ("municipality_admin" user-roles)
-    // aren't necessarily their home municipality — a superadmin can grant that role for any
-    // obec. Fall back to the home municipality only if no explicit grant is found.
-    const targetId = selectedMuniId || administeredMunicipalityIds[0] || profile?.municipality_id;
-    if (!targetId) return;
-    const request = ++latestLoad.current;
-    // The whole page waits only for another obec; switching the scope keeps the numbers on screen
-    // until the new ones arrive.
-    if (targetId !== muniId || !dashboard) setLoading(true);
-
-    const [data, muni, pendingCount, importCount] = await Promise.all([
-      getMunicipalityDashboard(targetId, scope),
-      getMunicipality(targetId),
-      getPendingRequestCountForAdmin(targetId),
-      countPendingImportCandidates(targetId).catch(() => 0),
-    ]);
-    if (request !== latestLoad.current) return;
-
-    setDashboard(data);
-    setPendingRequests(pendingCount);
-    setPendingImports(importCount);
-    setMuniName(muni?.name ?? "");
-    setMuniId(targetId);
-    setRulesForCreation(muni?.rules_for_creation ?? "approved_organizers");
-    setLoading(false);
-  };
-
   const administeredKey = administeredMunicipalityIds.join(",");
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [user?.id, profile?.municipality_id, selectedMuniId, administeredKey, scope]);
 
   useEffect(() => {
     if (administeredMunicipalityIds.length < 2) {
@@ -225,7 +228,7 @@ function AdminContent() {
               <EventsTable
                 events={dashboard.events}
                 categories={dashboard.categories}
-                onDeleted={load}
+                onDeleted={reload}
                 viewerId={String(user?.id ?? "")}
               />
             </TabsContent>

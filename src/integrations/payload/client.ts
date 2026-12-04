@@ -139,6 +139,25 @@ async function errorOf(res: Response, fallback: string): Promise<PayloadApiError
   return new PayloadApiError(message, res.status);
 }
 
+// --- Changes the rest of the page has to hear about ------------------------------------
+
+type ChangeListener = (path: string) => void;
+let changeListener: ChangeListener | null = null;
+
+/**
+ * Told the path of every write that went through (POST, PATCH, DELETE) — the browser's cache of what
+ * it read (lib/query/provider) refreshes whatever the write touched, so no page has to know which
+ * other pages show the same thing.
+ */
+export function onApiChange(listener: ChangeListener | null) {
+  changeListener = listener;
+}
+
+/** A write that didn't go through request() (an upload, a form post) — told the same way. */
+export function noteApiChange(path: string) {
+  changeListener?.(path);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetchWithTimeout(
     `${API_BASE}${path}`,
@@ -159,7 +178,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   noteActivity();
 
-  return unwrapDoc<T>(await res.json());
+  const body = unwrapDoc<T>(await res.json());
+  if (init?.method && init.method !== "GET") noteApiChange(path);
+  return body;
 }
 
 export function get<T>(path: string): Promise<T> {
@@ -200,6 +221,7 @@ export async function uploadFile<T>(collection: string, file: File, fields?: Rec
     throw await errorOf(res, `Nahrání se nezdařilo (${res.status}).`);
   }
   noteActivity();
+  noteApiChange(`/${collection}`);
   return unwrapDoc<T>(await res.json());
 }
 

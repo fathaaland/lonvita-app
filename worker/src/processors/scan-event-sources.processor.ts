@@ -1,7 +1,7 @@
 import { APP_TIME_ZONE } from '@/lib/date'
 import { pragueToday } from '@/lib/import/time'
 import { logger } from '@/lib/logger'
-import { enqueueImportEvents } from '@/lib/queue/queues'
+import { BULK_PRIORITY, enqueueImportEvents } from '@/lib/queue/queues'
 import { sourcesWithinPackage } from '@/lib/billing/scraping'
 
 import { getWorkerPayload } from '../runtime/payload'
@@ -143,7 +143,9 @@ export const processScanEventSourcesJob = async (
   for (const [index, source] of sources.docs.entries()) {
     await enqueueImportEvents(
       { kind: 'source', sourceId: source.id, trigger: 'weekly' },
-      { jobId: `import-source-${source.id}-${day}`, delay: index * SPACING_MS },
+      // Behind what somebody is waiting for in the heavy queue — "Zkontrolovat teď", a pasted text or
+      // file, an export (no priority: BullMQ takes those first) — never in front of them.
+      { jobId: `import-source-${source.id}-${day}`, delay: index * SPACING_MS, priority: BULK_PRIORITY },
     )
   }
   logger.info('Event sources queued', { event: 'import.sources_queued', obce: due.length, count: sources.docs.length })

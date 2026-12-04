@@ -373,13 +373,18 @@ export async function getMunicipalityRegion(
 /** Upcoming (not cancelled) events for some municipalities — an obec and its mikroregion — or, with
  * `null`, across every municipality ("bez obce" users, the "Všechny obce" view) — ordered by date,
  * category populated. Read through /api/events/upcoming, which the CDN caches for everyone. */
-export async function getUpcomingEvents(municipalityIds: string[] | null): Promise<EventRow[]> {
+export async function getUpcomingEvents(
+  municipalityIds: string[] | null,
+  /** Signed in: past the CDN (the route's `fresh`), so the viewer's own changes show at once. */
+  options?: { fresh?: boolean },
+): Promise<EventRow[]> {
   if (municipalityIds && municipalityIds.length === 0) return []
   const params = new URLSearchParams()
   // Sorted, so one mikroregion asked from any of its obce is the same cache entry.
   for (const id of [...new Set(municipalityIds ?? [])].sort((a, b) => Number(a) - Number(b))) {
     params.append('municipality', id)
   }
+  if (options?.fresh) params.set('fresh', '1')
   const query = params.toString()
   const result = await get<{ docs: PayloadEvent[] }>(`/events/upcoming${query ? `?${query}` : ''}`)
   return result.docs.map(mapEvent)
