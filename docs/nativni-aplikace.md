@@ -89,7 +89,8 @@ Proč ne Capacitor / WebView:
   vše s nativními datumovými a časovými pickery (`@react-native-community/datetimepicker`),
 - správa obce: přepínač více obcí, dashboard s obdobími a komunitní zprávou, seznam akcí obce
   (úprava a zrušení), žádosti (role organizátorů, spolupořádání, odchod z akce, stížnosti na
-  recenze), organizátoři obce s přístupem k dobrovolníkům a odebráním role a nastavení obce
+  recenze), organizátoři obce s přístupem k dobrovolníkům a odebráním role, dobrovolníci obce
+  (hledání v poolu, odebírání, pozvánky do poolu i na akci) a nastavení obce
   (pravidla zakládání akcí, balíčky licence, SMS a importu jen pro čtení),
 - Oznámení: seznam, označení přečteného, „označit vše“, deep link z push,
 - Profil: avatar z kamery/galerie, passkeys, push oprávnění, odkazy na dokumenty,

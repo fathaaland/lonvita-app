@@ -1,4 +1,4 @@
-import { api } from '@/lib/api'
+import { api, mediaUrl } from '@/lib/api'
 
 /** The obec's admin (admin-obce) as the app needs it: the server-computed dashboard, the requests
  * waiting on its decision and the people it has let organize. The shapes mirror the web's
@@ -527,6 +527,205 @@ export async function loadRunningEventsOfOrganizer(
 
 export async function revokeOrganizerRole(userRoleId: string): Promise<void> {
   await api.del(`/user-roles/${userRoleId}`)
+}
+
+// --- The volunteer pool ------------------------------------------------------------------------
+
+export type VolunteerPoolRow = {
+  id: string
+  user_id: string
+  full_name: string
+  avatar_url: string | null
+  /** Where they help — the obec that puts them on the volunteer map. */
+  location: { id: string; name: string } | null
+  /** Only the channels the volunteer allowed — null otherwise. */
+  phone: string | null
+  email: string | null
+  volunteer_focus: string[] | null
+  volunteer_note: string | null
+  volunteer_since: string | null
+  rating: { average: number; count: number } | null
+  /** The viewer may take them off the pool (a platform admin, or an admin of the obec they help in). */
+  can_remove: boolean
+}
+
+/** The pool as `/admin/volunteers` lists it — everyone who organizes somewhere, or 403 → empty. */
+export async function loadVolunteerPool(): Promise<VolunteerPoolRow[]> {
+  const result = await api
+    .get<{ docs: VolunteerPoolRow[] }>('/admin/volunteers')
+    .catch(() => ({ docs: [] as VolunteerPoolRow[] }))
+  return (result.docs ?? []).map((row) => ({
+    ...row,
+    avatar_url: mediaUrl(row.avatar_url),
+    volunteer_focus: row.volunteer_focus ?? null,
+    rating: row.rating ?? null,
+  }))
+}
+
+/** Joining is only ever the volunteer's own — this endpoint only ever removes. */
+export async function removeVolunteerFromPool(userId: string): Promise<void> {
+  await api.post('/admin/volunteers', { userId: Number(userId), isVolunteer: false })
+}
+
+// --- Invitations into the volunteer pool (PoolInvitations) -------------------------------------
+
+export type PoolInvitationStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn'
+
+export type PoolInvitationRow = {
+  id: string
+  user_id: string
+  full_name: string
+  status: PoolInvitationStatus
+  created_at: string
+}
+
+export type PoolInvitationData = {
+  candidates: { user_id: string; full_name: string }[]
+  invitations: PoolInvitationRow[]
+}
+
+/** Residents matching `q` who could be invited, and the obec's recent invitations. */
+export async function loadPoolInvitations(
+  municipalityId: string,
+  q = '',
+): Promise<PoolInvitationData> {
+  const params = new URLSearchParams({ municipality: municipalityId, q })
+  return api.get<PoolInvitationData>(`/admin/pool-invitations?${params.toString()}`)
+}
+
+export async function inviteIntoPool(
+  userId: string,
+  municipalityId: string,
+  message: string,
+): Promise<void> {
+  await api.post('/pool-invitations', {
+    user: Number(userId),
+    municipality: Number(municipalityId),
+    message: message.trim() || null,
+  })
+}
+
+export async function withdrawPoolInvitation(id: string): Promise<void> {
+  await api.patch(`/pool-invitations/${id}`, { status: 'withdrawn' })
+}
+
+// --- Inviting a pool volunteer to an event -----------------------------------------------------
+
+export type InvitableEvent = {
+  id: string
+  title: string
+  date_time: string
+  end_date_time: string | null
+  municipality_id: string | null
+  creator_for_viewer: boolean
+  status: string
+}
+
+type RawInvitableEvent = {
+  id: number
+  title: string
+  dateTime: string
+  endDateTime?: string | null
+  municipality?: RawRelation
+  creatorForViewer?: boolean | null
+  status?: string | null
+}
+
+/** The events the viewer founded (their own, or the administered obec's) — volunteers are the
+ * event creator's to invite, not a spolupořadatel's or the obec's. */
+export async function loadInvitableEvents(
+  userId: string,
+  administeredMunicipalityIds: string[],
+): Promise<InvitableEvent[]> {
+  const params = new URLSearchParams({
+    'where[or][0][organizer][equals]': userId,
+    'where[or][1][coOrganizers][contains]': userId,
+    sort: 'dateTime',
+    depth: '0',
+    limit: '200',
+  })
+  if (administeredMunicipalityIds.length > 0) {
+    const organizationParams = new URLSearchParams({
+      'where[type][equals]': 'municipality',
+      depth: '0',
+      limit: '100',
+    })
+    administeredMunicipalityIds.forEach((id, index) =>
+      organizationParams.append(`where[municipality][in][${index}]`, id),
+    )
+    const organizations = await api
+      .get<{ docs: { id: number }[] }>(`/organizations?${organizationParams.toString()}`)
+      .catch(() => ({ docs: [] }))
+    for (const organization of organizations.docs) {
+      params.append('where[or][2][organization][in][]', String(organization.id))
+      params.append('where[or][3][coOrganizations][in][]', String(organization.id))
+    }
+  }
+  const result = await api.get<{ docs: RawInvitableEvent[] }>(`/events?${params.toString()}`)
+  return result.docs.map((event) => ({
+    id: String(event.id),
+    title: event.title,
+    date_time: event.dateTime,
+    end_date_time: event.endDateTime ?? null,
+    municipality_id: relationId(event.municipality),
+    creator_for_viewer: Boolean(event.creatorForViewer),
+    status: event.status ?? 'active',
+  }))
+}
+
+const inQuery = (key: string, values: string[]): string => {
+  const params = new URLSearchParams()
+  values.forEach((value, index) => params.append(`where[${key}][in][${index}]`, value))
+  return params.toString()
+}
+
+/** Which of these events the volunteer already has a pending invitation or offer to help for — so
+ * "Pozvat" doesn't offer them twice. */
+export async function loadPendingInvitationEventIds(
+  volunteerId: string,
+  eventIds: string[],
+): Promise<Set<string>> {
+  if (eventIds.length === 0) return new Set()
+  const params = new URLSearchParams(inQuery('event', eventIds))
+  params.set('where[volunteer][equals]', volunteerId)
+  params.set('where[status][equals]', 'pending')
+  params.set('depth', '0')
+  params.set('limit', '200')
+  const result = await api.get<{ docs: { event: RawRelation }[] }>(
+    `/volunteer-invitations?${params.toString()}`,
+  )
+  return new Set(result.docs.map((row) => relationId(row.event)).filter((id): id is string => Boolean(id)))
+}
+
+/** The events of these the volunteer is already on (as a participant or volunteer). */
+export async function loadEventIdsUserIsOn(
+  userId: string,
+  eventIds: string[],
+): Promise<Set<string>> {
+  if (eventIds.length === 0) return new Set()
+  const params = new URLSearchParams(inQuery('event', eventIds))
+  params.set('where[user][equals]', userId)
+  params.set('where[status][in][0]', 'pending')
+  params.set('where[status][in][1]', 'approved')
+  params.set('depth', '0')
+  params.set('limit', '200')
+  const result = await api.get<{ docs: { event: RawRelation }[] }>(
+    `/registrations?${params.toString()}`,
+  )
+  return new Set(result.docs.map((row) => relationId(row.event)).filter((id): id is string => Boolean(id)))
+}
+
+/** Asks one volunteer from the pool to help on one of the viewer's events. */
+export async function inviteVolunteerToEvent(
+  eventId: string,
+  volunteerId: string,
+  message: string,
+): Promise<void> {
+  await api.post('/volunteer-invitations', {
+    event: Number(eventId),
+    volunteer: Number(volunteerId),
+    message: message.trim() || undefined,
+  })
 }
 
 // --- Events table ---------------------------------------------------------------------------

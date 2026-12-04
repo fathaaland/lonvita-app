@@ -19,6 +19,7 @@ import { AdminOrganizers } from '@/components/admin/AdminOrganizers'
 import { AdminOverview } from '@/components/admin/AdminOverview'
 import { AdminRequests } from '@/components/admin/AdminRequests'
 import { AdminSettings } from '@/components/admin/AdminSettings'
+import { AdminVolunteers } from '@/components/admin/AdminVolunteers'
 import {
   loadCoOrganizingRequests,
   loadEscalatedDeletionRequests,
@@ -34,13 +35,14 @@ import {
 import { useAuth } from '@/providers/auth'
 import { colors, fontSize, radius, spacing } from '@/theme'
 
-type Tab = 'overview' | 'events' | 'requests' | 'organizers' | 'settings'
+type Tab = 'overview' | 'events' | 'volunteers' | 'organizers' | 'requests' | 'settings'
 
 const TABS: { value: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'overview', label: 'Přehled', icon: 'bar-chart-outline' },
   { value: 'events', label: 'Akce', icon: 'calendar-outline' },
-  { value: 'requests', label: 'Žádosti', icon: 'clipboard-outline' },
+  { value: 'volunteers', label: 'Dobrovolníci', icon: 'hand-left-outline' },
   { value: 'organizers', label: 'Organizátoři', icon: 'people-outline' },
+  { value: 'requests', label: 'Žádosti', icon: 'clipboard-outline' },
   { value: 'settings', label: 'Nastavení', icon: 'settings-outline' },
 ]
 
@@ -68,6 +70,11 @@ export default function AdminScreen() {
     administeredMunicipalityIds[0] ??
     profile?.municipality_id ??
     null
+
+  const municipalityName =
+    dashboard?.municipalityName ??
+    options.find((option) => option.id === targetMunicipalityId)?.name ??
+    'obec'
 
   const load = useCallback(
     async (withSpinner = false) => {
@@ -202,7 +209,11 @@ export default function AdminScreen() {
           </ScrollView>
         ) : null}
 
-        <View style={styles.tabs}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabs}
+        >
           {TABS.map((item) => {
             const active = item.value === tab
             const badge = item.value === 'requests' ? pendingRequests : 0
@@ -219,7 +230,7 @@ export default function AdminScreen() {
               </Text>
             )
           })}
-        </View>
+        </ScrollView>
 
         {tab === 'overview' || tab === 'events' ? (
           <View style={styles.scopeRow}>
@@ -253,6 +264,13 @@ export default function AdminScreen() {
             municipalityId={targetMunicipalityId ?? ''}
             onPendingCountChange={setPendingRequests}
           />
+        ) : tab === 'volunteers' ? (
+          targetMunicipalityId ? (
+            <AdminVolunteers
+              municipalityId={targetMunicipalityId}
+              municipalityName={municipalityName}
+            />
+          ) : null
         ) : tab === 'organizers' ? (
           <AdminOrganizers municipalityId={targetMunicipalityId ?? ''} />
         ) : tab === 'settings' ? (
@@ -323,24 +341,24 @@ const styles = StyleSheet.create({
     borderColor: colors.purple,
     color: '#FFFFFF',
   },
-  tabs: {
-    flexDirection: 'row',
-    gap: 2,
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: radius.md,
-    padding: 3,
-  },
+  tabs: { flexDirection: 'row', gap: spacing.xs, paddingVertical: 2 },
   tab: {
-    flex: 1,
-    textAlign: 'center',
+    paddingHorizontal: spacing.md,
     paddingVertical: 8,
-    borderRadius: radius.sm,
-    fontSize: 11,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    fontSize: fontSize.xs,
     fontWeight: '700',
     color: colors.inkMuted,
     overflow: 'hidden',
   },
-  tabActive: { backgroundColor: colors.surface, color: colors.ink },
+  tabActive: {
+    backgroundColor: colors.surface,
+    borderColor: colors.borderStrong,
+    color: colors.ink,
+  },
   tabBadge: { color: colors.purpleDark, fontWeight: '800' },
   scopeRow: {
     flexDirection: 'row',
