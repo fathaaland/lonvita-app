@@ -21,6 +21,9 @@ export type WorkerSchedule = {
   heavy?: boolean
 }
 
+/** Schedules that used to run, removed from Redis on start (worker/src/run.ts). */
+export const RETIRED_SCHEDULES: string[] = [JOB_NAMES.SCAN_EVENT_SOURCES]
+
 /**
  * Everything the worker runs on the clock. Registered on boot (run.ts) by scheduler id — idempotent:
  * restarting the worker (or running several of them) updates the one schedule instead of stacking up
@@ -61,15 +64,6 @@ export const WORKER_SCHEDULES: WorkerSchedule[] = [
     pattern: '0 4 * * *',
     logEvent: 'worker.cleanup_schedule_registered',
     logMessage: 'Data retention schedule registered',
-  },
-  {
-    // Event sources (EventSources) — every hour; scan-event-sources reads the sources of the obce
-    // whose weekly slot (Municipalities.scrapingSlotDay/Hour) is that hour.
-    jobType: JOB_NAMES.SCAN_EVENT_SOURCES,
-    pattern: '0 * * * *',
-    logEvent: 'worker.import_schedule_registered',
-    logMessage: 'Event source scan schedule registered',
-    checkinMarginMinutes: 10,
   },
   {
     // Each obec's users (lib/billing/active-users) — the 1st of the month, early morning.

@@ -1022,7 +1022,7 @@ export interface EventSource {
   ignoreRobots?: boolean | null;
   ignoreRobotsAt?: string | null;
   ignoreRobotsBy?: (number | null) | User;
-  format?: ('ical' | 'jsonld' | 'html' | 'feed' | 'pdf' | 'image') | null;
+  format?: ('ical' | 'jsonld' | 'api' | 'html' | 'feed' | 'pdf' | 'image') | null;
   lastRunAt?: string | null;
   queuedAt?: string | null;
   runningSince?: string | null;

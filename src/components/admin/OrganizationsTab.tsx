@@ -25,6 +25,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
+import { ForceDeleteButton } from "@/components/admin/ForceDeleteButton";
 import {
   Dialog,
   DialogContent,
@@ -293,6 +294,16 @@ export function OrganizationsTab({ organizations, municipalities, users, onChang
                   description="Vlastník tím v obci přestane být pořadatelem (přijde o roli „Organizátor“) a organizace zmizí ze spolupořadatelů všech akcí. Akce, které sama pořádá, je potřeba nejdřív zrušit. Nejde to vrátit zpět."
                   onConfirm={() => handleDelete(o.id)}
                   errorMessage="Organizaci se nepodařilo smazat."
+                />
+              )}
+              {/* The obec's own organization goes only with the obec — delete the obec for that. */}
+              {!isMunicipalityOrganization(o) && (
+                <ForceDeleteButton
+                  collection="organizations"
+                  id={o.id}
+                  name={o.name}
+                  consequence="Organizace se smaže i se všemi akcemi, které pořádá, a vlastník přijde o roli „Organizátor“."
+                  onDeleted={onChanged}
                 />
               )}
             </CardContent>

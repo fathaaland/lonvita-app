@@ -33,6 +33,7 @@ import { getBillingCatalog } from '@/lib/billing/catalog'
 import { licenceQuote } from '@/lib/billing/licence-price'
 import { licencePeriodOf } from '@/lib/billing/period'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
+import { isForceDelete } from './shared/forceDelete'
 
 /** A municipality, once founded, can't be founded again — matched case-insensitively/trimmed
  * so "Blansko" and "blansko " are treated as the same obec (brief item 1: superadmin shouldn't
@@ -133,7 +134,8 @@ const deleteMunicipalityData: CollectionBeforeDeleteHook = async ({ id, req }) =
     overrideAccess: true,
     req,
   })
-  if (upcoming.totalDocs > 0) {
+  // The superadmin's force delete takes them along — quietly, like the rest of the obec's events.
+  if (upcoming.totalDocs > 0 && !isForceDelete(req)) {
     throw new APIError(
       `Obec má ${upcoming.totalDocs} nadcházejících akcí. Nejdřív je zrušte (přihlášení se to dozvědí), potom půjde obec smazat.`,
       400,
@@ -424,27 +426,11 @@ const billingFields: Field[] = [
   },
   // How many sources it may have, other than the package's.
   { name: 'scrapingMaxSourcesOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  // Retired with the weekly scan — event sources are read only when somebody asks. Kept (hidden) until
+  // a later migration drops the columns (two steps: code first, then the schema).
+  { name: 'scrapingSlotDay', type: 'number', min: 1, max: 7, defaultValue: 1, access: platformOnlyField, admin: { hidden: true } },
+  { name: 'scrapingSlotHour', type: 'number', min: 0, max: 23, defaultValue: 2, access: platformOnlyField, admin: { hidden: true } },
   {
-    // The weekly slot agreed with the obec — ISO weekday (1 = Monday) and the hour, Prague time.
-    name: 'scrapingSlotDay',
-    type: 'number',
-    min: 1,
-    max: 7,
-    defaultValue: 1,
-    access: platformOnlyField,
-    admin: { position: 'sidebar' },
-  },
-  {
-    name: 'scrapingSlotHour',
-    type: 'number',
-    min: 0,
-    max: 23,
-    defaultValue: 2,
-    access: platformOnlyField,
-    admin: { position: 'sidebar' },
-  },
-  {
-    // Twice a week: the slot and again three days later.
     name: 'scrapingFrequency',
     type: 'select',
     defaultValue: 'weekly',
@@ -453,7 +439,7 @@ const billingFields: Field[] = [
       { label: '2× týdně', value: 'twice_weekly' },
     ],
     access: platformOnlyField,
-    admin: { position: 'sidebar' },
+    admin: { hidden: true },
   },
   // Input tokens one run may use, other than the price list's safety net.
   { name: 'scrapingMaxInputTokensOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },

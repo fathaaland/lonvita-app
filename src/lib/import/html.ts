@@ -170,6 +170,18 @@ export function findCalendarFeeds(html: string, pageUrl: string): string[] {
     const href = absolute(link.getAttribute('href'), pageUrl)
     if (href) feeds.add(href)
   }
+  // "Přidat do kalendáře", "Export iCal", "Odebírat kalendář": a link to the obec's own .ics feed —
+  // webcal:// is the same address over https. One event's .ics (an "add this event" link) is a feed
+  // too, of one event, so only links that look like the whole calendar's are taken.
+  for (const a of root.querySelectorAll('a[href]')) {
+    const raw = (a.getAttribute('href') ?? '').trim()
+    const href = absolute(raw.replace(/^webcal:\/\//i, 'https://'), pageUrl)
+    if (!href) continue
+    const text = `${a.text} ${a.getAttribute('title') ?? ''}`.toLowerCase()
+    const isIcs = /\.ics(?:$|\?)|[?&](?:ical|ics|outlook-ical)=|\/ical\/?(?:$|\?)|\/feed\/ical/i.test(href) || /^webcal:/i.test(raw)
+    const oneEvent = /(?:^|[^a-z])(?:event|akce|udalost)[-_/]?\d+|[?&](?:event|id)=\d+/i.test(href) && !/odebír|všechn|celý|subscribe|export/.test(text)
+    if (isIcs && !oneEvent) feeds.add(href)
+  }
   return [...feeds]
 }
 
