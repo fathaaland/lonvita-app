@@ -622,7 +622,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
               </Select>
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field id="custom-price" label="Individuální cena (Kč/rok)" hint="Místo ceny pásma — slevy se na ni nepočítají.">
+              <Field id="custom-price" label="Individuální cena (Kč/rok bez DPH)" hint="Místo ceny pásma — slevy se na ni nepočítají.">
                 <NumberInput
                   id="custom-price"
                   value={draft.licenceCustomYearlyCzk}
@@ -632,7 +632,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
               </Field>
               <Field
                 id="impl-fee"
-                label="Implementace (Kč)"
+                label="Implementace (Kč bez DPH)"
                 hint={services.licence.baseTier != null ? `Ceník pásma: ${czk(tiers[services.licence.baseTier].implementationFeeCzk)}` : undefined}
               >
                 <NumberInput

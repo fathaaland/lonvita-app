@@ -432,7 +432,7 @@ const CSV_COLUMNS: [keyof BillingRow, string][] = [
   ['tier', 'Pásmo účtované'],
   ['tierManual', 'Pásmo ručně'],
   ['nextTier', 'Pásmo příští rok'],
-  ['licenceYearlyCzk', 'Licence Kč/rok'],
+  ['licenceYearlyCzk', 'Licence Kč/rok bez DPH'],
   ['belowFloor', 'Pod spodní hranicí'],
   ['inTrial', 'Zkušební provoz'],
   ['smsPackage', 'SMS balíček'],
@@ -440,23 +440,25 @@ const CSV_COLUMNS: [keyof BillingRow, string][] = [
   ['smsPartsMonth', 'SMS části (měsíc)'],
   ['smsOveragePartsMonth', 'SMS přečerpání (měsíc)'],
   ['smsPartsPeriod', 'SMS části (licenční rok)'],
-  ['smsOverageCzkMonth', 'SMS přečerpání Kč (měsíc)'],
+  ['smsOverageCzkMonth', 'SMS přečerpání Kč bez DPH (měsíc)'],
   ['scrapingPackage', 'Scraping balíček'],
   ['enabledSources', 'Zapnuté zdroje'],
   ['maxSources', 'Max. zdrojů'],
-  ['scrapingYearlyCzk', 'Scraping Kč/rok'],
+  ['scrapingYearlyCzk', 'Scraping Kč/rok bez DPH'],
   ['sourcesSetUpMonth', 'Zřízené zdroje (měsíc)'],
-  ['sourceSetupCzkMonth', 'Zřízení zdrojů Kč (měsíc)'],
+  ['sourceSetupCzkMonth', 'Zřízení zdrojů Kč bez DPH (měsíc)'],
   ['runsMonth', 'Běhy scrapingu (měsíc)'],
   ['inputTokensMonth', 'Vstupní tokeny (měsíc)'],
   ['outputTokensMonth', 'Výstupní tokeny (měsíc)'],
   ['aiCostUsdMonth', 'Náklad AI USD (měsíc, interní)'],
-  ['yearlyTotalCzk', 'Celkem Kč/rok'],
+  ['yearlyTotalCzk', 'Celkem Kč/rok bez DPH'],
 ]
 
 const csvCell = (value: unknown): string => {
   if (value === null || value === undefined) return ''
   if (typeof value === 'boolean') return value ? 'ano' : 'ne'
+  // Czech Excel reads "12.5" as a date or text — the decimal separator is a comma.
+  if (typeof value === 'number') return String(value).replace('.', ',')
   // A leading = + - @ (or a tab / carriage return before one) would run as a formula in Excel — an
   // obec's name is typed by people. Numbers are written as numbers, so a negative one stays one.
   const text = typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? `'${value}` : String(value)

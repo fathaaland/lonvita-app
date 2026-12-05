@@ -53,6 +53,7 @@ export async function getEventRegistrants(
   req?: PayloadRequest,
 ): Promise<{
   userIds: (number | string)[]
+  smsUserIds: (number | string)[]
   registrationIds: (number | string)[]
   volunteerUserIds: (number | string)[]
 }> {
@@ -65,6 +66,14 @@ export async function getEventRegistrants(
     pagination: false,
     overrideAccess: true,
   })
+  const userIdOf = (reg: (typeof regs.docs)[number]) => (typeof reg.user === 'object' ? reg.user.id : reg.user)
+  // SMS cost the obec money and the small-event rule is about capacity: only those holding a place
+  // get one. Pending ones aren't capped (an approval event can collect hundreds) and their phone isn't
+  // verified — they hear it in-app and by e-mail.
+  const smsUserIds = regs.docs
+    .filter((reg) => reg.status === 'approved')
+    .map(userIdOf)
+    .filter((userId) => String(userId) !== String(organizerId))
   const userIds = regs.docs
     .filter((reg) => reg.status === 'pending' || reg.status === 'approved')
     // Stable: within each status the order of signing up stays.
@@ -86,6 +95,7 @@ export async function getEventRegistrants(
     .filter((userId) => !registrantIds.has(String(userId)))
   return {
     userIds: [...new Set(userIds)],
+    smsUserIds: [...new Set(smsUserIds)],
     registrationIds: regs.docs.map((reg) => reg.id),
     volunteerUserIds: [...new Set(volunteerUserIds)],
   }

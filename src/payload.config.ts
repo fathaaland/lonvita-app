@@ -100,7 +100,7 @@ const auditRefusal = ({
   })
 }
 
-export default buildConfig({
+const config = buildConfig({
   onInit: async (payload) => {
     // First: hooks may hand work to afterCommit from the very first request on.
     installAfterCommit(payload)
@@ -232,7 +232,10 @@ export default buildConfig({
 
         // Handing the id back means a user can quote the number from the screen and it maps
         // straight onto one line in System Logs.
-        return { response: { errors: [{ message: error.message }], correlationId } }
+        // A 5xx message is ours, not the caller's: a database error carries the SQL with its parameters
+        // (e-mails, phone numbers). The full text is in the log line above, under this correlationId.
+        const message = status >= 500 ? 'Něco se pokazilo. Zkuste to prosím znovu.' : error.message
+        return { response: { errors: [{ message }], correlationId } }
       },
     ],
   },
@@ -384,4 +387,14 @@ export default buildConfig({
       config: s3ClientConfig,
     }),
   ],
+})
+
+// Payload adds its document-lock collection while sanitizing, with "any signed-in user" access: anyone
+// could lock any document and the admin would answer 423. Locks are the admin panel's business, and only
+// the platform uses it. (Turning locking off instead would drop the table — a migration of its own.)
+const platformOnly = ({ req }: { req: PayloadRequest }) => req.user?.role === 'admin'
+export default config.then((sanitized) => {
+  const locks = sanitized.collections.find((c) => c.slug === 'payload-locked-documents')
+  if (locks) locks.access = { ...locks.access, create: platformOnly, read: platformOnly, update: platformOnly, delete: platformOnly }
+  return sanitized
 })

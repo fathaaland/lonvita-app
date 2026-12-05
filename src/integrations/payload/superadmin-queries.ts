@@ -459,10 +459,12 @@ type PayloadProfileSuperFull = {
 
 export async function getMunicipalityComparison(): Promise<MunicipalityComparisonRow[]> {
   const [munisRes, eventsRes, regsRes, profilesRes] = await Promise.all([
-    get<PayloadListResponse<PayloadMunicipality>>('/municipalities?depth=0&limit=500'),
-    get<PayloadListResponse<PayloadEventSuperFull>>('/events?depth=0&limit=5000'),
-    get<PayloadListResponse<PayloadRegistrationSuperFull>>('/registrations?depth=0&limit=20000'),
-    get<PayloadListResponse<PayloadProfileSuperFull>>('/profiles?depth=0&limit=20000'),
+    // limit=0: everything — a fixed cap cut the comparison off silently once the platform outgrew it.
+    get<PayloadListResponse<PayloadMunicipality>>('/municipalities?depth=0&limit=0'),
+    // A draft is nobody's activity yet — not counted.
+    get<PayloadListResponse<PayloadEventSuperFull>>('/events?depth=0&limit=0&where[isDraft][not_equals]=true'),
+    get<PayloadListResponse<PayloadRegistrationSuperFull>>('/registrations?depth=0&limit=0'),
+    get<PayloadListResponse<PayloadProfileSuperFull>>('/profiles?depth=0&limit=0'),
   ])
 
   const eventsByMuni = new Map<string, EventRow[]>()
