@@ -59,6 +59,11 @@ export async function takeActiveUserSnapshot(municipalityId: string): Promise<Ac
   return post(`/superadmin/billing/${municipalityId}/snapshot`)
 }
 
+/** Approves or rejects a proposed raise of the obec's growth band (lib/billing/licence-tier decideGrowthBand). */
+export async function decideGrowthBand(municipalityId: string, decision: 'approve' | 'reject'): Promise<void> {
+  await post(`/superadmin/billing/${municipalityId}/growth-band`, { decision })
+}
+
 export async function reviewImportRun(
   runId: number,
   reviewStatus: 'ok' | 'problem' | null,

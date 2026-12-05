@@ -278,6 +278,8 @@ export type BillingRow = {
   tier: number | null
   tierManual: boolean
   nextTier: number | null
+  /** A raise waiting for a superadmin's approval. */
+  nextTierPending: number | null
   licenceYearlyCzk: number | null
   belowFloor: boolean
   inTrial: boolean
@@ -407,6 +409,7 @@ export async function billingRowsFor(
       tier: services.licence.tier,
       tierManual: services.licence.tierManual,
       nextTier: services.licence.nextTier,
+      nextTierPending: services.licence.nextTierPending,
       licenceYearlyCzk: services.licence.yearlyPriceCzk,
       belowFloor: services.licence.belowFloor,
       inTrial: services.licence.inTrial,
@@ -445,6 +448,7 @@ const CSV_COLUMNS: [keyof BillingRow, string][] = [
   ['tier', 'Pásmo účtované'],
   ['tierManual', 'Pásmo ručně'],
   ['nextTier', 'Pásmo příští rok'],
+  ['nextTierPending', 'Pásmo příští rok — čeká na schválení'],
   ['licenceYearlyCzk', 'Licence Kč/rok'],
   ['belowFloor', 'Pod spodní hranicí'],
   ['inTrial', 'Zkušební provoz'],

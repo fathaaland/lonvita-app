@@ -21,10 +21,10 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url)
-  const { state, cookieValue } = createOAuthState(searchParams.get('returnTo'))
+  const { state, codeChallenge, cookieValue } = createOAuthState(searchParams.get('returnTo'))
 
   const response = NextResponse.redirect(
-    buildGoogleAuthorizeUrl({ state, callbackUrl: getGoogleCallbackUrl(appUrl) }),
+    buildGoogleAuthorizeUrl({ state, codeChallenge, callbackUrl: getGoogleCallbackUrl(appUrl) }),
   )
 
   response.cookies.set(OAUTH_STATE_COOKIE, cookieValue, {

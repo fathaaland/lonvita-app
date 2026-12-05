@@ -94,7 +94,7 @@ export async function GET(request: Request) {
   const payload = await getPayload({ config })
 
   try {
-    const accessToken = await exchangeCodeForAccessToken(code, getGoogleCallbackUrl(appUrl))
+    const accessToken = await exchangeCodeForAccessToken(code, getGoogleCallbackUrl(appUrl), verified.codeVerifier)
     const profile = await fetchGoogleProfile(accessToken)
     if (!profile.providerSubject) return fail(appUrl, 'google-failed', 'profile_without_subject')
 

@@ -31,13 +31,24 @@ export const isGoogleAuthConfigured = (): boolean =>
 
 export const getGoogleCallbackUrl = (appUrl: string): string => `${appUrl.replace(/\/+$/, '')}${GOOGLE_CALLBACK_PATH}`
 
-export const buildGoogleAuthorizeUrl = ({ state, callbackUrl }: { state: string; callbackUrl: string }): string => {
+export const buildGoogleAuthorizeUrl = ({
+  state,
+  codeChallenge,
+  callbackUrl,
+}: {
+  state: string
+  codeChallenge: string
+  callbackUrl: string
+}): string => {
   const params = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID ?? '',
     redirect_uri: callbackUrl,
     response_type: 'code',
     scope: 'openid email profile',
     state,
+    // PKCE (lib/auth/google/state): an intercepted code is no good without the browser's verifier.
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
     // Always show the account chooser: on a shared computer (a library, a community centre)
     // silently reusing whichever Google account is already signed in is the wrong default.
     prompt: 'select_account',
@@ -45,7 +56,7 @@ export const buildGoogleAuthorizeUrl = ({ state, callbackUrl }: { state: string;
   return `${AUTHORIZE_URL}?${params.toString()}`
 }
 
-export async function exchangeCodeForAccessToken(code: string, callbackUrl: string): Promise<string> {
+export async function exchangeCodeForAccessToken(code: string, callbackUrl: string, codeVerifier: string | null): Promise<string> {
   const response = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -55,6 +66,8 @@ export async function exchangeCodeForAccessToken(code: string, callbackUrl: stri
       client_secret: process.env.GOOGLE_CLIENT_SECRET ?? '',
       redirect_uri: callbackUrl,
       grant_type: 'authorization_code',
+      // A flow started before PKCE (its cookie has no verifier) finishes without it.
+      ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
     }),
   })
 

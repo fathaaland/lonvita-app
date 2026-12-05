@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 
 import { getSafeRedirectPath } from '@/lib/auth/redirect'
 
@@ -29,21 +29,27 @@ const decode = (value: string) => Buffer.from(value, 'base64url').toString('utf8
 export type CreatedOAuthState = {
   /** Goes to Google as the `state` parameter. */
   state: string
-  /** Goes into the cookie: the same nonce plus where to land afterwards. */
+  /** Goes to Google as `code_challenge` (PKCE, S256): only whoever holds the verifier — the cookie
+   * of the browser that started — can trade the code Google sends back. */
+  codeChallenge: string
+  /** Goes into the cookie: the same nonce, the PKCE verifier and where to land afterwards. */
   cookieValue: string
 }
 
-type StatePayload = { returnTo: string }
+type StatePayload = { returnTo: string; verifier?: string }
+
+const challengeOf = (verifier: string) => createHash('sha256').update(verifier).digest('base64url')
 
 export const createOAuthState = (returnTo: string | null | undefined): CreatedOAuthState => {
   const state = randomBytes(NONCE_BYTES).toString('base64url')
+  const verifier = randomBytes(NONCE_BYTES).toString('base64url')
   // Validated on the way in as well as on the way out — a path that could never be redirected
   // to has no business being carried around in a cookie in the first place.
-  const carried: StatePayload = { returnTo: getSafeRedirectPath(returnTo, '/') }
-  return { state, cookieValue: `${state}.${encode(JSON.stringify(carried))}` }
+  const carried: StatePayload = { returnTo: getSafeRedirectPath(returnTo, '/'), verifier }
+  return { state, codeChallenge: challengeOf(verifier), cookieValue: `${state}.${encode(JSON.stringify(carried))}` }
 }
 
-export type VerifiedOAuthState = { valid: true; returnTo: string } | { valid: false }
+export type VerifiedOAuthState = { valid: true; returnTo: string; codeVerifier: string | null } | { valid: false }
 
 export const verifyOAuthState = (
   stateFromQuery: string | null | undefined,
@@ -59,11 +65,13 @@ export const verifyOAuthState = (
   // timingSafeEqual throws on a length mismatch, which would itself leak length — check first.
   if (a.length !== b.length || !timingSafeEqual(a, b)) return { valid: false }
   let returnTo = '/'
+  let codeVerifier: string | null = null
   try {
     const carried = JSON.parse(decode(encodedPayload)) as Partial<StatePayload>
     returnTo = getSafeRedirectPath(typeof carried.returnTo === 'string' ? carried.returnTo : null, '/')
+    codeVerifier = typeof carried.verifier === 'string' && carried.verifier ? carried.verifier : null
   } catch {
     returnTo = '/'
   }
-  return { valid: true, returnTo }
+  return { valid: true, returnTo, codeVerifier }
 }

@@ -384,6 +384,20 @@ const billingFields: Field[] = [
     admin: { hidden: true },
   },
   {
+    // A raised band waits for the platform (lib/billing/licence-tier decideGrowthBand): `pending` until a
+    // superadmin approves or rejects it — the obec hears of it, and pays it, only once approved. A band
+    // that doesn't go up is `approved` straight away.
+    name: 'licenceNextTierApproval',
+    type: 'select',
+    options: [
+      { label: 'Čeká na schválení', value: 'pending' },
+      { label: 'Schváleno', value: 'approved' },
+      { label: 'Zamítnuto', value: 'rejected' },
+    ],
+    access: { read: platformAdmin, create: () => false, update: () => false },
+    admin: { position: 'sidebar', readOnly: true },
+  },
+  {
     // The active users that decided it (the average of the end-of-September and end-of-October snapshots).
     name: 'licenceNextTierUsers',
     type: 'number',
@@ -633,7 +647,7 @@ export const BILLING_AUDITED_FIELDS = [
   'importAiEnabled',
   ...billingFields
     .map((f) => ('name' in f ? f.name : ''))
-    .filter((n) => n && !['smsAlertState', 'billingStatusChangedAt', 'billingWarnedAt', 'erasureConfirmedStage', 'licenceReminderState', 'licenceBilledTierPeriod', 'licenceNextTierPeriod', 'licenceNextTierUsers', 'trialReminderState'].includes(n)),
+    .filter((n) => n && !['smsAlertState', 'billingStatusChangedAt', 'billingWarnedAt', 'erasureConfirmedStage', 'licenceReminderState', 'licenceBilledTierPeriod', 'licenceNextTierPeriod', 'licenceNextTierUsers', 'licenceNextTierApproval', 'trialReminderState'].includes(n)),
 ] as const
 
 
