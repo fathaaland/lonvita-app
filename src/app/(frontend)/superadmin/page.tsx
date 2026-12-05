@@ -697,7 +697,8 @@ function SuperAdminContent() {
       {/* Wider on large screens so the municipality/location maps in these forms get room too. */}
       <div className="px-4 py-5 max-w-2xl lg:max-w-4xl xl:max-w-5xl mx-auto space-y-4">
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="w-full h-14 grid grid-cols-8">
+          {/* Two rows of four below sm — eight in one row don't fit a phone. */}
+          <TabsList className="w-full h-auto grid grid-cols-4 gap-1 sm:h-14 sm:grid-cols-8">
             <TabsTrigger value="municipalities" className="flex-col gap-0.5 text-2xs">
               <Building2 className="h-4 w-4" /> Obce
             </TabsTrigger>
