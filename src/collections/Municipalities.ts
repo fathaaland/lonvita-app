@@ -33,6 +33,7 @@ import { getBillingCatalog } from '@/lib/billing/catalog'
 import { licenceQuote } from '@/lib/billing/licence-price'
 import { licencePeriodOf } from '@/lib/billing/period'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
+import { isForceDelete } from './shared/forceDelete'
 
 /** A municipality, once founded, can't be founded again — matched case-insensitively/trimmed
  * so "Blansko" and "blansko " are treated as the same obec (brief item 1: superadmin shouldn't
@@ -133,7 +134,8 @@ const deleteMunicipalityData: CollectionBeforeDeleteHook = async ({ id, req }) =
     overrideAccess: true,
     req,
   })
-  if (upcoming.totalDocs > 0) {
+  // The superadmin's force delete takes them along — quietly, like the rest of the obec's events.
+  if (upcoming.totalDocs > 0 && !isForceDelete(req)) {
     throw new APIError(
       `Obec má ${upcoming.totalDocs} nadcházejících akcí. Nejdřív je zrušte (přihlášení se to dozvědí), potom půjde obec smazat.`,
       400,

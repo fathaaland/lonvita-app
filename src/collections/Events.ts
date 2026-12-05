@@ -1108,7 +1108,7 @@ async function notifyOrganizersOfObecAction(
   )
 }
 
-const OWN_REQUEST_CONTEXTS = ['skipNotifications', 'coOrganizerConsent', 'coOrganizingApproved', 'deletingMunicipality']
+const OWN_REQUEST_CONTEXTS = ['skipNotifications', 'coOrganizerConsent', 'coOrganizingApproved', 'deletingMunicipality', 'forceDelete']
 const isOwnRequest = (context: Record<string, unknown> | undefined) =>
   OWN_REQUEST_CONTEXTS.some((key) => context?.[key])
 

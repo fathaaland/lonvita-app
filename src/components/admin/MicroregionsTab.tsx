@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ConfirmDeleteButton } from '@/components/ConfirmDeleteButton'
+import { ForceDeleteButton } from '@/components/admin/ForceDeleteButton'
 import { EventAreaCard } from '@/components/admin/EventAreaCard'
 import {
   Dialog,
@@ -184,6 +185,13 @@ export function MicroregionsTab({ municipalities }: { municipalities: Municipali
                   await deleteMicroregion(r.id)
                   await load()
                 }}
+              />
+              <ForceDeleteButton
+                collection="microregions"
+                id={r.id}
+                name={r.name}
+                consequence="Mikroregion se zruší bez oznámení adminům obcí; obce zůstanou."
+                onDeleted={() => void load()}
               />
             </div>
             <div className="flex flex-wrap gap-1.5">

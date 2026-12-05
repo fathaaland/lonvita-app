@@ -24,6 +24,7 @@ import {
   type OrganizationType,
 } from '@/lib/organizations'
 import { requiredRelationNumber } from '@/lib/relations'
+import { isForceDelete } from './shared/forceDelete'
 
 /** The owner renames their own organization; the obec's admins and a platform admin may too. */
 const canUpdateOrganization: Access = async ({ req: { user, payload }, req }) => {
@@ -181,7 +182,10 @@ const cleanupOrganization: CollectionBeforeDeleteHook = async ({ id, req }) => {
       overrideAccess: true,
       req,
     })
-    if (runs.totalDocs > 0) {
+    if (runs.totalDocs > 0 && isForceDelete(req)) {
+      // The superadmin's force delete: the events it runs go with it, quietly.
+      await payload.delete({ collection: 'events', where: { organization: { equals: id } }, overrideAccess: true, req })
+    } else if (runs.totalDocs > 0) {
       throw new APIError(
         `Organizace pořádá ${runs.totalDocs} akcí. Nejdřív je zrušte nebo předejte jinému pořadateli, potom půjde organizaci smazat.`,
         400,
