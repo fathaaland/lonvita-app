@@ -191,3 +191,20 @@ describe('Stav přihlášek — what the data-retention job removes never counte
     expect(computeKpis([past, upcoming], kept, [])).toEqual(computeKpis([past, upcoming], regs, []))
   })
 })
+
+// Audit 30. 11.: an event in the period, filled weeks earlier, showed "0 % · Poloprázdné" because only
+// registrations made inside the period were counted for it.
+describe('Obec dashboard periods', () => {
+  it("counts an event's registrations whenever they were made", async () => {
+    const { computeMunicipalityDashboard } = await import('@/lib/dashboard')
+    const full = event('full', 2, DAY)
+    const old = new Date(Date.now() - 40 * DAY).toISOString()
+    const registrations = [reg('full', 'a', { created_at: old }), reg('full', 'b', { created_at: old })]
+    const week = computeMunicipalityDashboard({ events: [full], registrations, profiles: [], categories: [], feedback: [] })
+      .periods['30']
+    expect(week.kpis.avgFillRate).toBe(1)
+    expect(week.topEvents[0]).toMatchObject({ id: 'full' })
+    // Nobody signed up within the last 30 days.
+    expect(week.kpis.activeUsers30d).toBe(0)
+  })
+})

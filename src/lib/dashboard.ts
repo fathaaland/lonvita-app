@@ -95,16 +95,21 @@ function periodOverview(period: Period, input: DashboardInput): PeriodOverview {
   const { events, registrations, profiles, categories } = input;
   const start = periodStart(period);
   const evF = filterEvents(events, start);
+  // An event's numbers are all its registrations, whenever they came: an event in the period filled at
+  // the start of the month is full, not "0 % · poloprázdná". Only the flow of registrations
+  // (the status breakdown) is counted by when they were made.
+  const evIds = new Set(evF.map((e) => e.id));
+  const regOfEv = registrations.filter((r) => evIds.has(r.event_id));
   const regF = filterRegistrations(registrations, start);
   return {
-    kpis: computeKpis(evF, regF, profiles),
-    categories: byCategory(evF, regF, categories),
+    kpis: computeKpis(evF, regOfEv, profiles, registrations),
+    categories: byCategory(evF, regOfEv, categories),
     dayOfWeek: byDayOfWeek(evF),
-    organizers: topOrganizers(evF, regF, profiles, 5),
-    topEvents: topEvents(evF, regF, 5),
+    organizers: topOrganizers(evF, regOfEv, profiles, 5),
+    topEvents: topEvents(evF, regOfEv, 5),
     status: regStatusBreakdown(regF, events),
-    fill: fillBuckets(evF, regF),
-    attendance: attendanceBreakdown(regF),
+    fill: fillBuckets(evF, regOfEv),
+    attendance: attendanceBreakdown(regOfEv),
   };
 }
 

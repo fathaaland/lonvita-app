@@ -2349,6 +2349,8 @@ export interface ImportSetting {
   createdAt?: string | null;
 }
 /**
+ * Všechny ceny jsou v Kč bez DPH.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "billing-settings".
  */

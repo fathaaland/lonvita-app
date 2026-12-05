@@ -210,6 +210,9 @@ export function computeKpis(
   events: EventRow[],
   regs: RegistrationRow[],
   profiles: ProfileRow[],
+  /** Every registration of the obec, for "aktivních lidí za 30 dní" — that card always means the last
+   * 30 days, whatever period the rest of the overview shows. Defaults to `regs`. */
+  allRegs: RegistrationRow[] = regs,
 ): Kpis {
   const now = Date.now();
   events = heldEvents(events);
@@ -223,7 +226,9 @@ export function computeKpis(
 
   const cutoff30 = Date.now() - 30 * 24 * 60 * 60 * 1000;
   const activeUserIds = new Set(
-    approved.filter((r) => new Date(r.created_at).getTime() >= cutoff30).map((r) => r.user_id),
+    approvedParticipants(allRegs)
+      .filter((r) => new Date(r.created_at).getTime() >= cutoff30)
+      .map((r) => r.user_id),
   );
   const newUserIds = profiles.filter((p) => new Date(p.created_at).getTime() >= cutoff30);
   const activeOrganizers = new Set(events.map((e) => e.organizer_id)).size;
