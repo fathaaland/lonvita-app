@@ -65,6 +65,7 @@ import * as migration_20261122_213731_email_verified_at from './20261122_213731_
 import * as migration_20261201_203830_event_tips_digest from './20261201_203830_event_tips_digest';
 import * as migration_20261204_145142_import_browser_defaults from './20261204_145142_import_browser_defaults';
 import * as migration_20261204_174330_import_manual_api_format from './20261204_174330_import_manual_api_format';
+import * as migration_20261205_133026_growth_band_approval from './20261205_133026_growth_band_approval';
 
 export const migrations = [
   {
@@ -400,6 +401,11 @@ export const migrations = [
   {
     up: migration_20261204_174330_import_manual_api_format.up,
     down: migration_20261204_174330_import_manual_api_format.down,
-    name: '20261204_174330_import_manual_api_format'
+    name: '20261204_174330_import_manual_api_format',
+  },
+  {
+    up: migration_20261205_133026_growth_band_approval.up,
+    down: migration_20261205_133026_growth_band_approval.down,
+    name: '20261205_133026_growth_band_approval'
   },
 ];
