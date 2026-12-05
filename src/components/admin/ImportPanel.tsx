@@ -185,28 +185,29 @@ function RobotsBlocked({
         Web automatické čtení zakazuje v souboru robots.txt. Často jde o výchozí nastavení od
         dodavatele webu, které nikdo nezměnil.
       </p>
-      <div className="space-y-2">
-        <p className="font-semibold">{asOrganization ? 'Je to váš vlastní web?' : 'Je to web vaší obce?'}</p>
-        <label className="flex items-start gap-2">
-          <Checkbox
-            checked={ours}
-            onCheckedChange={(v) => setOurs(v === true)}
-            className="mt-0.5"
-          />
-          <span>
-            {asOrganization
-              ? 'Web provozujeme my (naše organizace) a souhlasíme, aby ho Lonvita četla i přes robots.txt.'
-              : 'Web provozuje naše obec a souhlasíme, aby ho Lonvita četla i přes robots.txt.'}
-          </span>
-        </label>
-        <Button size="sm" onClick={waive} disabled={!ours || busy}>
-          Povolit a projít
-        </Button>
-      </div>
+      {/* Only the obec vouches for a web (EventSources recordSourceChange) — an organizer asks the web's operator. */}
+      {!asOrganization && (
+        <div className="space-y-2">
+          <p className="font-semibold">Je to web vaší obce?</p>
+          <label className="flex items-start gap-2">
+            <Checkbox
+              checked={ours}
+              onCheckedChange={(v) => setOurs(v === true)}
+              className="mt-0.5"
+            />
+            <span>
+              Web provozuje naše obec a souhlasíme, aby ho Lonvita četla i přes robots.txt.
+            </span>
+          </label>
+          <Button size="sm" onClick={waive} disabled={!ours || busy}>
+            Povolit a projít
+          </Button>
+        </div>
+      )}
       <div className="space-y-2">
         <p className="text-muted-foreground">
-          Trvalé řešení (i pro weby, které neprovozujete): požádejte správce webu, ať do
-          robots.txt přidá:
+          Trvalé řešení (i pro weby, které neprovozujete): požádejte správce webu, ať do robots.txt
+          přidá:
         </p>
         <pre className="rounded bg-background px-2 py-1 text-xs">{ROBOTS_ALLOW_LINES}</pre>
         <Button size="sm" variant="outline" onClick={copyRequest}>
@@ -302,7 +303,8 @@ function SourceRow({
         )}
         {source.ignore_robots && (
           <p className="text-xs text-muted-foreground mt-0.5">
-            Čte se i přes robots.txt — {asOrganization ? 'web provozujete vy' : 'web provozuje obec'}
+            Čte se i přes robots.txt —{' '}
+            {asOrganization ? 'web provozujete vy' : 'web provozuje obec'}
             {source.ignore_robots_at
               ? ` (povoleno ${formatEventDate(source.ignore_robots_at)})`
               : ''}
@@ -610,8 +612,11 @@ export function ImportPanel({
     refetchInterval: (query) => {
       const data = query.state.data
       const running =
-        !!data && (data.sources.some((source) => sourceActivity(source)) || data.runningManual.length > 0)
-      return running || manualJobs.length > 0 || Date.now() < pollUntil.current ? POLL_EVERY_MS : false
+        !!data &&
+        (data.sources.some((source) => sourceActivity(source)) || data.runningManual.length > 0)
+      return running || manualJobs.length > 0 || Date.now() < pollUntil.current
+        ? POLL_EVERY_MS
+        : false
     },
   })
   const sources = panel.data?.sources ?? EMPTY_SOURCES
@@ -620,7 +625,8 @@ export function ImportPanel({
   const runningManual = panel.data?.runningManual ?? EMPTY_RUNS
   const loading = panel.isPending && !panel.isError
   useEffect(() => {
-    if (panel.data) onPendingCountChange?.(panel.data.candidates.length + panel.data.syncRows.length)
+    if (panel.data)
+      onPendingCountChange?.(panel.data.candidates.length + panel.data.syncRows.length)
   }, [panel.data, onPendingCountChange])
 
   /** After anything decided or started here: the panel, the obec's badge and every view of events
@@ -760,7 +766,11 @@ export function ImportPanel({
               <Input
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder={asOrganization ? 'https://www.vas-web.cz/program' : 'https://www.obec.cz/kalendar-akci'}
+                placeholder={
+                  asOrganization
+                    ? 'https://www.vas-web.cz/program'
+                    : 'https://www.obec.cz/kalendar-akci'
+                }
                 className="h-11"
                 aria-label="Adresa stránky s akcemi"
               />
@@ -889,8 +899,9 @@ export function ImportPanel({
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                Převzatá akce se založí za {asOrganization ? 'vaši organizaci' : 'obec'}, s neomezenou kapacitou a přihlašováním bez
-                schvalování — před převzetím to můžete změnit v „Upravit a převzít“.
+                Převzatá akce se založí za {asOrganization ? 'vaši organizaci' : 'obec'}, s
+                neomezenou kapacitou a přihlašováním bez schvalování — před převzetím to můžete
+                změnit v „Upravit a převzít“.
               </p>
               <ul className="divide-y divide-border">
                 {candidates.map((c) => (

@@ -324,6 +324,7 @@ export interface Municipality {
   licenceBilledTierPeriod?: string | null;
   licenceNextTier?: number | null;
   licenceNextTierPeriod?: string | null;
+  licenceNextTierApproval?: ('pending' | 'approved' | 'rejected') | null;
   licenceNextTierUsers?: number | null;
   licenceCustomYearlyCzk?: number | null;
   implementationFeeCzk?: number | null;
@@ -1674,6 +1675,7 @@ export interface MunicipalitiesSelect<T extends boolean = true> {
   licenceBilledTierPeriod?: T;
   licenceNextTier?: T;
   licenceNextTierPeriod?: T;
+  licenceNextTierApproval?: T;
   licenceNextTierUsers?: T;
   licenceCustomYearlyCzk?: T;
   implementationFeeCzk?: T;

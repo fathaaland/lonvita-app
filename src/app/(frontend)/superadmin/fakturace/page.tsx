@@ -418,6 +418,11 @@ function Overview() {
                       {r.nextTier != null && r.nextTier !== r.tier && (
                         <span className="text-warning"> → {r.nextTier + 1} příští rok</span>
                       )}
+                      {r.nextTierPending != null && (
+                        <Badge variant="outline" className="ml-1 border-warning text-warning">
+                          návrh {r.nextTierPending + 1} — schválit
+                        </Badge>
+                      )}
                       {r.inTrial && <Badge variant="outline" className="ml-1">zkouška</Badge>}
                       {r.belowFloor && <Badge variant="destructive" className="ml-1">pod hranicí</Badge>}
                     </td>

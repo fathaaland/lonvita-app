@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   const notSubscribed = await aiImportNotSubscribed(payload, municipalityId)
   if (notSubscribed) return notSubscribed
 
-  const limited = await aiImportRateLimited(user.id)
+  const limited = await aiImportRateLimited(user.id, municipalityId)
   if (limited) return limited
 
   const job = await enqueueImportEvents(

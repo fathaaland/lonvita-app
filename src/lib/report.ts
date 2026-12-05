@@ -8,8 +8,8 @@ import type {
   RegistrationRow,
   ProfileRow,
 } from "./analytics";
-import { approvedParticipants, computeDatavitaWindow, hasFillRate, heldEvents, isAged50Plus } from "./analytics";
-import { APP_TIME_ZONE, formatPragueDate, pragueStartOfDay, pragueYmd } from "./date";
+import { approvedParticipants, computeDatavitaWindow, hasFillRate, heldEvents, isAged50Plus, tookPart } from "./analytics";
+import { APP_TIME_ZONE, formatPragueDate, pragueStartOfDay } from "./date";
 
 export interface ProfileWithDob extends ProfileRow {
   date_of_birth?: string | null;
@@ -67,9 +67,12 @@ function windowMetrics(
   // Participants' approved places — volunteers help run the event, the same as on the dashboard.
   const wRegs = approvedParticipants(regs).filter((r) => wEventIds.has(r.event_id));
 
-  // "Míra zapojení" and retention track who actually showed up, not who was merely approved.
+  // "Míra zapojení" and retention track who actually showed up, not who was merely approved — the
+  // same people as "Přihlášek (schválených)": no volunteers, and events without a capacity limit
+  // (attendance isn't marked there) count their approved places.
+  const eventsById = new Map(events.map((e) => [e.id, e]));
   const participants = new Set(
-    regs.filter((r) => r.attendance_status === "attended" && wEventIds.has(r.event_id)).map((r) => r.user_id),
+    tookPart(regs, eventsById).filter((r) => wEventIds.has(r.event_id)).map((r) => r.user_id),
   );
 
   // Fill rate — jen akce s omezenou kapacitou, stejně jako na dashboardu
@@ -115,8 +118,8 @@ function windowMetrics(
       .map((e) => e.id),
   );
   const prevParticipants = new Set(
-    regs
-      .filter((r) => r.attendance_status === "attended" && prevEventIds.has(r.event_id))
+    tookPart(regs, eventsById)
+      .filter((r) => prevEventIds.has(r.event_id))
       .map((r) => r.user_id),
   );
   let returning = 0;
@@ -207,9 +210,8 @@ export function computeReportMetrics(
   const trend: "roste" | "klesá" | "stabilní" | "nedostatek dat" =
     dvCurrent.score === null ? "nedostatek dat" : delta >= 3 ? "roste" : delta <= -3 ? "klesá" : "stabilní";
 
-  const today = pragueYmd(now);
-  const quarter = Math.floor((today.month - 1) / 3) + 1;
-  const periodLabel = `${quarter}. čtvrtletí ${today.year}`;
+  // Rolling 90 days, not a calendar quarter — the label says what the numbers cover.
+  const periodLabel = `posledních 90 dní (${fmtDate(currentStart)} – ${fmtDate(new Date(currentEnd.getTime() - 1))})`;
 
   return {
     periodLabel,

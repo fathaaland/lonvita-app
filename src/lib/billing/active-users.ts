@@ -102,14 +102,3 @@ export async function listActiveUserSnapshots(
     byHand: s.takenBy != null,
   }))
 }
-
-/**
- * The active users the growth band is decided by: the average of the snapshots taken at the end of
- * September and of October (on 1. 10. and 1. 11., months `YYYY-10` and `YYYY-11`) — whichever of them
- * there is. Null without either.
- */
-export function autumnAverageUsers(snapshots: ActiveUserSnapshot[], year: number): number | null {
-  const autumn = snapshots.filter((s) => s.month === `${year}-10` || s.month === `${year}-11`)
-  if (autumn.length === 0) return null
-  return Math.round(autumn.reduce((sum, s) => sum + s.activeUsers, 0) / autumn.length)
-}

@@ -8,6 +8,7 @@ import { importGoogleAvatar } from './avatar'
 import type { GoogleProfile } from './provider'
 import type { Payload } from 'payload'
 import type { User } from '@/payload-types'
+import { endAllSessions } from '@/lib/auth/sessions'
 
 /**
  * Turns a Google profile into a Lonvita account. This is where the whole flow's security
@@ -101,6 +102,8 @@ export async function resolveGoogleUser(payload: Payload, profile: GoogleProfile
         data: { password: randomBytes(32).toString('base64url') },
         overrideAccess: true,
       })
+      // …and every session opened with it ends: whoever registered the address first is signed out.
+      await endAllSessions(payload, byEmail.docs[0].id)
     }
   }
 

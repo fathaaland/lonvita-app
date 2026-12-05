@@ -50,8 +50,12 @@ export type MunicipalityServices = {
     tierFixedForYear: boolean
     /** Bands over its size this year. */
     growthSteps: number
-    /** The next licence year's band, if the autumn decided it already. */
+    /** The next licence year's band, if the autumn decided it already — and, when it's a raise, a
+     * superadmin approved it (what the obec is shown and billed). */
     nextTier: number | null
+    /** A raise of the band waiting for a superadmin's approval (lib/billing/licence-tier decideGrowthBand)
+     * — for the platform's eyes only. */
+    nextTierPending: number | null
     tierRange: string | null
     nextTierRange: string | null
     inTrial: boolean
@@ -110,6 +114,7 @@ type BillingDoc = Pick<
   | 'licenceBilledTierPeriod'
   | 'licenceNextTier'
   | 'licenceNextTierPeriod'
+  | 'licenceNextTierApproval'
   | 'licenceCustomYearlyCzk'
   | 'implementationFeeCzk'
   | 'population'
@@ -158,7 +163,10 @@ export async function getMunicipalityServices(
   const tiers = catalog.licenceTiers
   const quote = licenceQuote(catalog, m, period, now)
   const nextPeriodKey = licencePeriodOf({ ...m, licencePaidUntil: null }, period.paidEnd).key
-  const nextTier = m.licenceNextTierPeriod === nextPeriodKey && m.licenceNextTier != null ? m.licenceNextTier : null
+  const nextDecided = m.licenceNextTierPeriod === nextPeriodKey && m.licenceNextTier != null ? m.licenceNextTier : null
+  const nextApproval = m.licenceNextTierApproval ?? 'approved'
+  const nextTier = nextApproval === 'approved' ? nextDecided : null
+  const nextTierPending = nextApproval === 'pending' ? nextDecided : null
   const population = typeof m.population === 'number' ? m.population : null
   const smsPackage = isPackageKey(m.smsPackage) ? m.smsPackage : 's'
   const smsEnabled = m.smsEnabled === true
@@ -187,6 +195,7 @@ export async function getMunicipalityServices(
       tierFixedForYear: quote.tierFixedForYear,
       growthSteps: quote.growthSteps,
       nextTier,
+      nextTierPending,
       tierRange: quote.tier === null ? null : tierRangeLabel(tiers, quote.tier),
       nextTierRange: nextTier === null ? null : tierRangeLabel(tiers, nextTier),
       inTrial: quote.inTrial,
@@ -243,6 +252,7 @@ export const withoutPrices = (s: MunicipalityServices): MunicipalityServices => 
     implementationFeeCzk: null,
     contractYear: null,
     missing: [],
+    nextTierPending: null,
   },
   sms: { ...s.sms, yearlyPriceCzk: null, overagePriceCzk: null },
   scraping: { ...s.scraping, yearlyPriceCzk: null, setupFeeCzk: null, cheaperPackage: null },

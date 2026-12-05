@@ -1,0 +1,25 @@
+# Weekly update pull requests — security fixes come as soon as GitHub knows of them (Dependabot
+# security updates, switched on in the repository settings). Grouped, so a week is one or two PRs.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Prague
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directory: /backup
+    schedule:
+      interval: monthly

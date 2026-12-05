@@ -337,6 +337,7 @@ const billingFields: Field[] = [
     name: 'trialEndsAt',
     type: 'date',
     access: platformOnlyField,
+    validate: validateTrialEnd,
     admin: { position: 'sidebar' },
   },
   {
@@ -386,6 +387,20 @@ const billingFields: Field[] = [
     type: 'text',
     access: { read: platformAdmin, create: () => false, update: () => false },
     admin: { hidden: true },
+  },
+  {
+    // A raised band waits for the platform (lib/billing/licence-tier decideGrowthBand): `pending` until a
+    // superadmin approves or rejects it — the obec hears of it, and pays it, only once approved. A band
+    // that doesn't go up is `approved` straight away.
+    name: 'licenceNextTierApproval',
+    type: 'select',
+    options: [
+      { label: 'Čeká na schválení', value: 'pending' },
+      { label: 'Schváleno', value: 'approved' },
+      { label: 'Zamítnuto', value: 'rejected' },
+    ],
+    access: { read: platformAdmin, create: () => false, update: () => false },
+    admin: { position: 'sidebar', readOnly: true },
   },
   {
     // The active users that decided it (the average of the end-of-September and end-of-October snapshots).
@@ -473,6 +488,23 @@ const PRICE_FIELDS = [
  * agreed as (floorExceptionNote — a mikroregion, a deal with David). Checked when the platform changes
  * what the price is made of; the job writing its own fields never trips it.
  */
+/** A trial is up to 3 months (interní podklad 13. 11.) — counted from the contract's start, the
+ * licence period's, or today when neither is set. */
+function validateTrialEnd(
+  value: unknown,
+  { siblingData }: { siblingData?: { contractStart?: string | null; licencePeriodStart?: string | null } },
+): true | string {
+  if (!value) return true
+  const end = new Date(String(value))
+  if (Number.isNaN(end.getTime())) return 'Neplatné datum konce zkušebního provozu.'
+  const startValue = siblingData?.contractStart ?? siblingData?.licencePeriodStart
+  const start = startValue ? new Date(startValue) : new Date()
+  const limit = new Date(start)
+  limit.setMonth(limit.getMonth() + 3)
+  limit.setDate(limit.getDate() + 1)
+  return end.getTime() <= limit.getTime() ? true : 'Zkušební provoz může trvat nejvýš 3 měsíce od začátku smlouvy.'
+}
+
 const guardFloor: CollectionBeforeChangeHook = async ({ data, originalDoc, req, operation }) => {
   if (!data || !req.user) return data
   if (operation === 'update' && !PRICE_FIELDS.some((f) => f in data)) return data
@@ -604,7 +636,7 @@ export const BILLING_AUDITED_FIELDS = [
   'importAiEnabled',
   ...billingFields
     .map((f) => ('name' in f ? f.name : ''))
-    .filter((n) => n && !['smsAlertState', 'billingStatusChangedAt', 'billingWarnedAt', 'erasureConfirmedStage', 'licenceReminderState', 'licenceBilledTierPeriod', 'licenceNextTierPeriod', 'licenceNextTierUsers', 'trialReminderState'].includes(n)),
+    .filter((n) => n && !['smsAlertState', 'billingStatusChangedAt', 'billingWarnedAt', 'erasureConfirmedStage', 'licenceReminderState', 'licenceBilledTierPeriod', 'licenceNextTierPeriod', 'licenceNextTierUsers', 'licenceNextTierApproval', 'trialReminderState'].includes(n)),
 ] as const
 
 

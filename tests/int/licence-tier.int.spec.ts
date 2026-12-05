@@ -11,14 +11,13 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
 }))
 
 import { GET, PATCH } from '@/app/(payload)/api/[...slug]/route'
-import { autumnAverageUsers } from '@/lib/billing/active-users'
 import { DEFAULT_CATALOG } from '@/lib/billing/catalog'
 import { contractYearOf, licenceQuote } from '@/lib/billing/licence-price'
-import { reviewLicenceTiers } from '@/lib/billing/licence-tier'
+import { decideGrowthBand, growthEvaluationOf, reviewLicenceTiers } from '@/lib/billing/licence-tier'
 import { licencePeriodOf } from '@/lib/billing/period'
 import { TRIAL_TERMINATED_DAYS, nextBillingStepAt } from '@/lib/billing/status'
 import { advanceBillingStatuses } from '@/lib/billing/status-step'
-import { getMunicipalityServices } from '@/lib/services/municipality-services'
+import { getMunicipalityServices, withoutPrices } from '@/lib/services/municipality-services'
 
 let payload: Payload
 const STAMP = Date.now()
@@ -100,11 +99,11 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       expect(contractYearOf({}, new Date())).toBe(1)
     })
 
-    it('the autumn average is of the end-of-September and end-of-October snapshots', () => {
-      const snap = (month: string, activeUsers: number) => ({ month, activeUsers, takenAt: '', byHand: false })
-      expect(autumnAverageUsers([snap('2026-12', 9999), snap('2026-11', 1100), snap('2026-10', 900), snap('2026-09', 5)], 2026)).toBe(1000)
-      expect(autumnAverageUsers([snap('2026-10', 900)], 2026)).toBe(900)
-      expect(autumnAverageUsers([snap('2026-09', 900)], 2026)).toBeNull()
+    it('the growth band is decided two months before the licence year, from the two month-ends before that', () => {
+      // A calendar year: in November, from the end of September and October (snapshots taken 1. 10. and 1. 11.).
+      expect(growthEvaluationOf('2027-01')).toEqual({ snapshotMonths: ['2026-10', '2026-11'], fromMonth: '2026-11' })
+      // A licence from 1. 12.: in October, from this year's data — not last year's.
+      expect(growthEvaluationOf('2027-12')).toEqual({ snapshotMonths: ['2027-09', '2027-10'], fromMonth: '2027-10' })
     })
   })
 
@@ -175,15 +174,32 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       await payload.update({ collection: 'municipalities', id: obec.id, data: { population: 60_000 }, overrideAccess: true })
       await payload.update({ collection: 'municipalities', id: obec.id, data: { population: 21_000 }, overrideAccess: true })
       await snapshot(obec.id, '2026-10', 1_200)
-      await snapshot(obec.id, '2026-11', 1_300)
       await reviewLicenceTiers(payload, new Date('2026-10-20T10:00:00.000Z')) // before November: nothing yet
       expect((await read(obec.id)).licenceNextTier ?? null).toBeNull()
+      // One snapshot alone decides nothing — the band isn't locked by it.
+      await reviewLicenceTiers(payload, new Date('2026-11-01T10:00:00.000Z'))
+      expect((await read(obec.id)).licenceNextTier ?? null).toBeNull()
 
+      await snapshot(obec.id, '2026-11', 1_300)
       await reviewLicenceTiers(payload, new Date('2026-11-02T10:00:00.000Z'))
-      expect(await read(obec.id)).toMatchObject({ licenceBilledTier: 5, licenceNextTier: 6, licenceNextTierUsers: 1_250 })
+      expect(await read(obec.id)).toMatchObject({
+        licenceBilledTier: 5,
+        licenceNextTier: 6,
+        licenceNextTierUsers: 1_250,
+        licenceNextTierApproval: 'pending',
+      })
+      // A raise is a proposal: the obec isn't told, nor shown it, until a superadmin approves.
+      const proposed = await getMunicipalityServices(payload, obec.id, new Date('2026-11-02T10:00:00.000Z'))
+      expect(proposed.licence).toMatchObject({ nextTier: null, nextTierPending: 6 })
+      expect(withoutPrices(proposed).licence.nextTierPending).toBeNull()
+      expect(await notices(admin, 'Od dalšího období vyšší licenční pásmo')).toHaveLength(0)
+
+      expect(await decideGrowthBand(payload, obec.id, 'approve', platform.id, new Date('2026-11-03T10:00:00.000Z'))).toEqual({ ok: true })
+      expect((await read(obec.id)).licenceNextTierApproval).toBe('approved')
       await vi.waitFor(async () => expect(await notices(admin, 'Od dalšího období vyšší licenční pásmo')).toHaveLength(1))
-      // Once a year.
+      // Decided once — neither the job nor a second approval goes again.
       await reviewLicenceTiers(payload, new Date('2026-11-20T10:00:00.000Z'))
+      expect((await decideGrowthBand(payload, obec.id, 'approve', platform.id, new Date('2026-11-20T10:00:00.000Z'))).ok).toBe(false)
       expect(await notices(admin, 'Od dalšího období vyšší licenční pásmo')).toHaveLength(1)
 
       // January: the new year is billed one band up.
@@ -199,6 +215,23 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       await reviewLicenceTiers(payload, new Date('2027-11-03T10:00:00.000Z'))
       expect((await read(obec.id)).licenceNextTier).toBe(5)
       await vi.waitFor(async () => expect(await notices(admin, 'Od dalšího období zpět pásmo podle velikosti obce')).toHaveLength(1))
+    })
+
+    it('a raise the superadmin rejects (or leaves undecided) keeps the band where it was', async () => {
+      const { obec: rejected, admin } = await makeObec('growth-rejected', { population: 21_000 })
+      const { obec: undecided } = await makeObec('growth-undecided', { population: 21_000 })
+      for (const o of [rejected, undecided]) {
+        await reviewLicenceTiers(payload, new Date('2026-06-15T10:00:00.000Z'))
+        await snapshot(o.id, '2026-10', 2_000)
+        await snapshot(o.id, '2026-11', 2_000)
+      }
+      await reviewLicenceTiers(payload, new Date('2026-11-02T10:00:00.000Z'))
+      expect((await decideGrowthBand(payload, rejected.id, 'reject', platform.id, new Date('2026-11-03T10:00:00.000Z'))).ok).toBe(true)
+      await reviewLicenceTiers(payload, new Date('2027-01-05T10:00:00.000Z'))
+      for (const o of [rejected, undecided]) {
+        expect(await read(o.id)).toMatchObject({ licenceBilledTier: 5, licenceBilledTierPeriod: '2027-01-01' })
+      }
+      expect(await notices(admin, 'Od dalšího období vyšší licenční pásmo')).toHaveLength(0)
     })
 
     it('a band by hand, an individual price or a lapsed licence are left alone; an obec without inhabitants too', async () => {

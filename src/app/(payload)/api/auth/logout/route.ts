@@ -29,7 +29,15 @@ async function endSessionOf(request: Request): Promise<void> {
 //
 // Also where an expired session is sent (integrations/payload/client.ts): `redirect` is the page
 // to return to after signing in again, `reason=expired` lets the sign-in page say why it's there.
+//
+// A plain GET, so another site could sign people out with an <img> or a link: a request the
+// browser marks as coming from elsewhere (Sec-Fetch-Site) just lands on the home page, signed in.
 export async function GET(request: Request) {
+  const fetchSite = request.headers.get('sec-fetch-site')
+  if (fetchSite === 'cross-site' || fetchSite === 'same-site') {
+    return NextResponse.redirect(new URL('/', getAppUrl(request)))
+  }
+
   const { searchParams } = new URL(request.url)
   const signInUrl = new URL('/auth', getAppUrl(request))
   const redirect = getSafeRedirectPath(searchParams.get('redirect'), '')

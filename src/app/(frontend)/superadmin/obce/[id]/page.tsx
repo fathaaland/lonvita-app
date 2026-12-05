@@ -32,6 +32,7 @@ import {
   confirmObecErasure,
   withdrawObecErasure,
   takeActiveUserSnapshot,
+  decideGrowthBand,
   type BillingDetail,
   type BillingSettingsOfObec,
 } from '@/integrations/payload/billing-queries'
@@ -349,6 +350,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
   const [refreshKey, setRefreshKey] = useState(0)
   const [erasureName, setErasureName] = useState('')
   const [erasureBusy, setErasureBusy] = useState(false)
+  const [growthBusy, setGrowthBusy] = useState(false)
 
   const load = useCallback(
     (resetDraft: boolean) =>
@@ -360,6 +362,20 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
         .catch(() => toast.error('Obec se nepodařilo načíst.')),
     [municipalityId],
   )
+
+  const decideGrowth = async (decision: 'approve' | 'reject') => {
+    setGrowthBusy(true)
+    try {
+      await decideGrowthBand(municipalityId, decision)
+      toast.success(decision === 'approve' ? 'Růstové pásmo schváleno, obec dostala oznámení.' : 'Návrh růstového pásma zamítnut.')
+      setRefreshKey((k) => k + 1)
+      await load(false)
+    } catch (error) {
+      toast.error(error instanceof PayloadApiError ? error.message : 'Rozhodnutí se nepodařilo uložit.')
+    } finally {
+      setGrowthBusy(false)
+    }
+  }
 
   useEffect(() => {
     load(true)
@@ -583,10 +599,23 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                 {services.licence.tier != null && services.licence.tier !== services.licence.baseTier && <> · účtované <strong>{services.licence.tier + 1}</strong>{services.licence.tierManual ? ' (ručně)' : ' (růstové pásmo)'}</>}
                 {services.licence.nextTier != null && services.licence.nextTier !== services.licence.tier && <> · příští rok <strong>{services.licence.nextTier + 1}</strong></>}
               </p>
+              {services.licence.nextTierPending != null && (
+                <div className="rounded-md border border-warning/50 bg-warning/10 p-2 space-y-2">
+                  <p>
+                    Návrh růstového pásma: od dalšího období <strong>{services.licence.nextTierPending + 1}</strong>{' '}
+                    ({tierRangeLabel(tiers, services.licence.nextTierPending)} obyv.). Obec o něm neví a platí se až po schválení;
+                    neschválený na začátku období znamená, že obec zůstane v dosavadním pásmu.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={growthBusy} onClick={() => decideGrowth('approve')}>Schválit a oznámit obci</Button>
+                    <Button size="sm" variant="outline" disabled={growthBusy} onClick={() => decideGrowth('reject')}>Zamítnout</Button>
+                  </div>
+                </div>
+              )}
               <p className="text-muted-foreground">
                 Aktivní uživatelé (přihlášení nebo na akci za 90 dní): {services.licence.activeUsers}
                 {services.licence.includedUsers != null && ` · v ceně ${services.licence.includedUsers} (${catalog.activeUsersIncludedPercent} % obyvatel)`}.
-                {' '}Růstové pásmo se vyhodnocuje v listopadu ze snímků konce září a října a platí od dalšího období.
+                {' '}Růstové pásmo se vyhodnocuje 2 měsíce před dalším obdobím ze dvou posledních měsíčních snímků (u kalendářního roku v listopadu); zvýšení musí schválit superadmin.
               </p>
               <p>
                 Licence tento rok: <strong>{services.licence.yearlyPriceCzk != null ? czk(services.licence.yearlyPriceCzk) : '—'}</strong>

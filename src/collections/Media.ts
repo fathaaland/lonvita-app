@@ -16,7 +16,26 @@ const readMedia: Access = ({ req, isReadingStaticFile }) => {
   if (!req.user) return false
   if (req.routeParams?.id) return true
   const where = (req.query as { where?: Record<string, unknown> } | undefined)?.where
-  return Boolean(where && typeof where === 'object' && 'id' in where)
+  return Boolean(where && typeof where === 'object' && namesRows(where.id))
+}
+
+/** How many rows one lookup may name — the app asks for one list of avatars at a time (getAvatarUrlsByUser, limit 500). */
+const MAX_NAMED_MEDIA = 500
+
+/** `where[id][equals]=…` or `where[id][in]=…` (a bounded list) — naming rows. A range
+ * (`greater_than=0`), `exists`, `not_equals` or `not_in` would enumerate the collection again. */
+const namesRows = (condition: unknown): boolean => {
+  if (!condition || typeof condition !== 'object') return false
+  const operators = Object.entries(condition as Record<string, unknown>)
+  if (operators.length === 0) return false
+  return operators.every(([operator, value]) => {
+    if (operator === 'equals') return typeof value === 'string' || typeof value === 'number'
+    if (operator === 'in') {
+      const ids = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : null
+      return ids !== null && ids.length > 0 && ids.length <= MAX_NAMED_MEDIA
+    }
+    return false
+  })
 }
 
 export const Media: CollectionConfig = {

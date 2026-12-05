@@ -1,6 +1,8 @@
 import { drizzle } from '@payloadcms/db-postgres/drizzle/node-postgres'
 import { Pool } from 'pg'
 
+import { withVerifiedTls } from './connection-string'
+
 import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 
@@ -22,7 +24,7 @@ export function reportDb(payload: Payload): ReportDb {
     replica = url
       ? drizzle(
           new Pool({
-            connectionString: url,
+            connectionString: withVerifiedTls(url),
             // A few overview requests at a time — small, like the main pool on serverless.
             max: Number(process.env.DATABASE_READ_POOL_MAX) || 3,
             connectionTimeoutMillis: 10_000,

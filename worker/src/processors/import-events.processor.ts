@@ -267,13 +267,12 @@ async function processSource(
   }
   const importContext = await loadImportContext(payload, municipalityId)
   if (!importContext) return { found: 0, created: 0, updated: 0, skipped: 'municipality_gone' }
-  // Where the AI may be used (the obec pays for scraping and isn't suspended), only the sources its
+  // Where the AI may be used (the obec pays for scraping), only the sources its
   // package covers are read — its organizers' counted in — whoever asked (the weekly slot, "Projít teď", a source switched back
   // on); one left switched on past a smaller package waits (lib/billing/scraping). Without the AI
   // (not subscribed, suspended) a read costs nothing — iCal and schema.org only — and isn't capped.
   if (
     importContext.aiEnabled &&
-    !importContext.suspended &&
     !(await sourcesWithinPackage(payload, municipalityId)).has(source.id)
   ) {
     logger.info('Import source outside the package, not read', {
@@ -293,6 +292,23 @@ async function processSource(
     now,
   )
   const totals = emptyTotals()
+  // A suspended obec takes nothing new on — not even the free iCal / schema.org read. On the record,
+  // so its admins see why nothing came in.
+  if (importContext.suspended) {
+    await finishRun(
+      payload,
+      runId,
+      { status: 'skipped', error: 'Služby obce jsou pozastavené.', errorCode: 'suspended' },
+      totals,
+      deps.now(),
+    )
+    logger.info('Import source of a suspended obec, not read', {
+      event: 'import.source_obec_suspended',
+      sourceId: source.id,
+      municipalityId,
+    })
+    return { found: 0, created: 0, updated: 0, skipped: 'obec_suspended' }
+  }
   const metered = meterAi(
     // The source's owner runs the web and let us past its robots.txt (EventSources.ignoreRobots).
     source.ignoreRobots ? waiveRobotsFor(deps, source.url) : deps,

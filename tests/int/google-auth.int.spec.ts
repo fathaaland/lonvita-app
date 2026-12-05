@@ -51,7 +51,16 @@ describe('Signing in with Google', () => {
     it('accepts the nonce it issued, and carries returnTo with it', () => {
       const { state, cookieValue } = createOAuthState('/moje-akce')
 
-      expect(verifyOAuthState(state, cookieValue)).toEqual({ valid: true, returnTo: '/moje-akce' })
+      expect(verifyOAuthState(state, cookieValue)).toMatchObject({ valid: true, returnTo: '/moje-akce' })
+    })
+
+    it('carries the PKCE verifier of the challenge sent to Google (S256)', async () => {
+      const { createHash } = await import('node:crypto')
+      const { state, codeChallenge, cookieValue } = createOAuthState('/')
+      const result = verifyOAuthState(state, cookieValue)
+      if (!result.valid || !result.codeVerifier) throw new Error('no verifier carried')
+      expect(createHash('sha256').update(result.codeVerifier).digest('base64url')).toBe(codeChallenge)
+      expect(cookieValue).not.toContain(codeChallenge)
     })
 
     it('refuses a nonce that does not match the cookie', () => {
@@ -73,7 +82,7 @@ describe('Signing in with Google', () => {
         const { state, cookieValue } = createOAuthState(hostile)
         const result = verifyOAuthState(state, cookieValue)
 
-        expect(result).toEqual({ valid: true, returnTo: '/' })
+        expect(result).toMatchObject({ valid: true, returnTo: '/' })
       }
     })
   })

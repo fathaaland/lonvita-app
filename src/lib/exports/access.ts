@@ -2,7 +2,7 @@ import type { Payload } from 'payload'
 
 import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
 
-import type { ExportRequest } from './contracts'
+import { exportRequestSchema, type ExportRequest } from './contracts'
 import { relationId } from '@/lib/relations'
 
 type Viewer = { id: number; role?: string | null }
@@ -47,13 +47,18 @@ export async function canRequestExport(payload: Payload, viewer: Viewer, request
 }
 
 /** The `exports` row if `viewer` may see it (its owner or a platform admin), otherwise null — a
- * stranger's export answers exactly like a missing one, so ids can't be probed. */
+ * stranger's export answers exactly like a missing one, so ids can't be probed. The owner must
+ * still have the access the file was made under: an obec admin who was removed doesn't get to
+ * download the residents' contacts for the rest of the retention period. */
 export async function findViewableExport(payload: Payload, viewer: Viewer, exportId: string) {
   if (!/^\d+$/.test(exportId)) return null
   const record = await payload
     .findByID({ collection: 'exports', id: exportId, depth: 0, overrideAccess: true })
     .catch(() => null)
   if (!record) return null
-  if (viewer.role !== 'admin' && relationId(record.owner) !== String(viewer.id)) return null
-  return record
+  if (viewer.role === 'admin') return record
+  if (relationId(record.owner) !== String(viewer.id)) return null
+  const request = exportRequestSchema.safeParse({ kind: record.kind, format: record.format, params: record.params })
+  if (!request.success) return null
+  return (await canRequestExport(payload, viewer, request.data)) === 'allowed' ? record : null
 }

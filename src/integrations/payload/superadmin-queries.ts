@@ -128,13 +128,14 @@ type PayloadUserRoleRaw = {
 
 export async function listAllUsersForSuperAdmin(): Promise<PlatformUserRow[]> {
   const [usersRes, profilesRes, rolesRes, munisRes] = await Promise.all([
-    // A deleted (anonymized) account is nobody any more — it isn't listed.
+    // A deleted (anonymized) account is nobody any more — it isn't listed. limit=0: all of them — a
+    // fixed cap cut the list off, and profiles capped apart from users left names missing.
     get<PayloadListResponse<PayloadUserRaw>>(
-      `/users?${buildWhereParams({ anonymizedAt: { exists: false } })}&sort=email&depth=0&limit=1000`,
+      `/users?${buildWhereParams({ anonymizedAt: { exists: false } })}&sort=email&depth=0&limit=0`,
     ),
-    get<PayloadListResponse<PayloadProfileRaw>>('/profiles?depth=0&limit=1000'),
-    get<PayloadListResponse<PayloadUserRoleRaw>>('/user-roles?depth=0&limit=2000'),
-    get<PayloadListResponse<PayloadMunicipality>>('/municipalities?depth=0&limit=500'),
+    get<PayloadListResponse<PayloadProfileRaw>>('/profiles?depth=0&limit=0'),
+    get<PayloadListResponse<PayloadUserRoleRaw>>('/user-roles?depth=0&limit=0'),
+    get<PayloadListResponse<PayloadMunicipality>>('/municipalities?depth=0&limit=0'),
   ])
 
   const muniNameById = new Map(munisRes.docs.map((m) => [String(m.id), m.name]))
