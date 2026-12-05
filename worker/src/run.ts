@@ -15,7 +15,7 @@ import { awaitMigrations } from './runtime/await-migrations'
 import { warnIfArrayPrototypeIsPolluted } from './runtime/prototype-safety'
 import { startHealthReporting } from './runtime/health'
 import { parseWorkerQueues, QUEUE_NAME_OF, type WorkerQueueKey } from './runtime/queue-selection'
-import { WORKER_SCHEDULES } from './runtime/schedules'
+import { RETIRED_SCHEDULES, WORKER_SCHEDULES } from './runtime/schedules'
 import { registerShutdown } from './runtime/shutdown'
 import { spawnQueueWorker, type QueueWorker, type SpawnQueueWorkerOptions } from './runtime/spawn-worker'
 
@@ -61,6 +61,9 @@ if (selected.includes('main')) {
         : {}),
     })
   }
+  // Schedules taken out of WORKER_SCHEDULES stay in Redis until removed — and would keep firing.
+  // Event sources are read only when somebody asks ("Zkontrolovat teď"), never on a schedule.
+  for (const retired of RETIRED_SCHEDULES) await getQueue().removeJobScheduler(retired)
 }
 
 /** Concurrency is per process (per replica); the limiters are per queue, across every replica. */

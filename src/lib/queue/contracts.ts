@@ -354,7 +354,7 @@ export type AttendanceReminderJobResult = {
  * nightly check, or the night to Monday the full pass (`trigger` forces one). Enqueued only by the
  * worker's own scheduler.
  */
-/** Empty — which obce are due is worked out from their slots (scan-event-sources). */
+/** Retired — event sources are read only on request; kept so a job queued before still parses. */
 export type ScanEventSourcesJobData = { trigger?: 'daily' | 'weekly' }
 
 export type ScanEventSourcesJobResult = {

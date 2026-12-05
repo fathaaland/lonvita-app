@@ -30,8 +30,20 @@ const MAX_OUTPUT_TOKENS = 20_000
  * descriptions that didn't fit MAX_OUTPUT_TOKENS — the answer was cut off and nothing was imported. */
 const MAX_EVENTS_PER_CALL = 35
 /** When even that answer is cut off: once more for this many — the soonest still come in, the rest
- * on a later scan as they draw closer. */
+ * on a later read as they draw closer. */
 const MAX_EVENTS_RETRY = 12
+/** A long page goes to the AI in parts of about this many characters (some 10 000 tokens) — each
+ * part's answer fits MAX_OUTPUT_TOKENS, so a city's whole programme is read, not just its first
+ * MAX_EVENTS_PER_CALL events. */
+const CHUNK_CHARS = 30_000
+/** Each part repeats this much of the previous one's end — an event cut at the edge is whole in one
+ * of them (the two copies are one key, kept once). */
+const CHUNK_OVERLAP_CHARS = 1_500
+/** Parts read at the same time. */
+const CHUNK_CONCURRENCY = 2
+/** Events already read that the AI is told about (the soonest) — it confirms those instead of writing
+ * them out again. */
+export const MAX_KNOWN_EVENTS = 250
 
 export class ImportAiError extends Error {
   constructor(
@@ -143,7 +155,21 @@ export type AiContext = {
    * is counted first — free — and not sent at all when it wouldn't fit: one big PDF must not blow
    * through the cap, and past 100 000 tokens Haiku's price goes up fivefold. Unset: no limit. */
   inputTokenBudget?: number
+  /** Events of the obec already read (its candidates in the window, any status): not written out
+   * again — the AI only says which are still listed, with their date, time, place and cancellation as
+   * they stand now. `ref` is what it answers with. */
+  known?: { ref: string; event: ExtractedEvent }[]
 }
+
+const seenSchema = z.object({
+  ref: z.string(),
+  startDate: z.string().describe('YYYY-MM-DD'),
+  startTime: z.string().nullable().describe('HH:mm, 24h; null when the source gives no time'),
+  endDate: z.string().nullable().describe('YYYY-MM-DD; only for an event over several days'),
+  endTime: z.string().nullable().describe('HH:mm, 24h'),
+  locationName: z.string().nullable(),
+  cancelled: z.boolean(),
+})
 
 const eventSchema = (categoryNames: string[]) =>
   z.object({
@@ -242,10 +268,17 @@ function toExtracted(
   return events
 }
 
-function contentFor(input: AiInput, context: AiContext): Anthropic.ContentBlockParam[] {
+function contentFor(
+  input: AiInput,
+  context: AiContext,
+  part?: { index: number; count: number },
+): Anthropic.ContentBlockParam[] {
   const header =
     `Obec: ${context.municipalityName}\n` +
-    `Povolené kategorie: ${context.categoryNames.join(', ') || '(žádné)'}\n`
+    `Povolené kategorie: ${context.categoryNames.join(', ') || '(žádné)'}\n` +
+    (part
+      ? `Část ${part.index + 1} z ${part.count} — dlouhý zdroj se čte po částech, které se na okrajích překrývají. Vypiš jen akce, jejichž datum i název v této části jsou.\n`
+      : '')
   if (input.kind === 'text') {
     return [
       {
@@ -314,7 +347,17 @@ async function callModel<T extends z.ZodType>(
     purpose,
     meter,
     inputTokenBudget,
-  }: { model: string; purpose: AiUsage['purpose']; meter?: AiMeter; inputTokenBudget?: number },
+    cacheSystem = false,
+  }: {
+    model: string
+    purpose: AiUsage['purpose']
+    meter?: AiMeter
+    inputTokenBudget?: number
+    /** The same instructions (and list of known events) go with several calls — the parts of one
+     * long page: written to the cache by the first, read from it at a tenth of the price by the rest.
+     * Off for a single call, which would only pay the cache write's surcharge. */
+    cacheSystem?: boolean
+  },
 ): Promise<z.infer<T>> {
   const record = async (usage: AiUsage) => {
     // Not "…Tokens" — the logger masks any key with "token" in it as a secret.
@@ -344,7 +387,7 @@ async function callModel<T extends z.ZodType>(
     response = await client.messages.create({
       model,
       max_tokens: MAX_OUTPUT_TOKENS,
-      system,
+      system: cacheSystem ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system,
       messages: [{ role: 'user', content }],
       // Medium for every model: reading events out is extraction, not reasoning — and on Sonnet
       // (default high) a long zpravodaj's thinking would otherwise eat into MAX_OUTPUT_TOKENS.
@@ -399,42 +442,182 @@ async function callModel<T extends z.ZodType>(
   throw new ImportAiError('AI nevrátila čitelnou odpověď.', 'failed')
 }
 
-/** The events announced in `input`. */
+/** `text` in parts of about CHUNK_CHARS, cut at line ends, each starting a little before the last
+ * one ended (CHUNK_OVERLAP_CHARS). One part when it's short enough. */
+export function splitIntoParts(text: string): string[] {
+  if (text.length <= CHUNK_CHARS) return [text]
+  const parts: string[] = []
+  let start = 0
+  while (start < text.length) {
+    let end = Math.min(start + CHUNK_CHARS, text.length)
+    if (end < text.length) {
+      const lineEnd = text.lastIndexOf('\n', end)
+      if (lineEnd > start + CHUNK_CHARS * 0.7) end = lineEnd
+    }
+    parts.push(text.slice(start, end))
+    if (end >= text.length) break
+    const back = text.indexOf('\n', end - CHUNK_OVERLAP_CHARS)
+    start = back > start && back < end ? back + 1 : end
+  }
+  return parts
+}
+
+/** The known events as the AI is shown them — one line each, ref first. */
+const knownSection = (known: { ref: string; event: ExtractedEvent }[]): string => {
+  if (known.length === 0) return ''
+  const lines = known.map(({ ref, event: e }) =>
+    [ref, e.start.date, e.start.time ?? '', e.title, e.locationName ?? ''].join(' | '),
+  )
+  return `
+
+Events already in Lonvita — ref | date | time | title | place:
+${lines.join('\n')}
+
+None of these goes into events. For each one the source still lists — the same event, even when worded a little differently — add an entry to seen: its ref, and its date, times, place and whether it's cancelled, as the source states them now. Leave out the ones the source doesn't list.`
+}
+
+/** A known event the AI says is still listed — as it was read before, with what may have changed. */
+function fromSeen(
+  seen: z.infer<typeof seenSchema>,
+  known: Map<string, ExtractedEvent>,
+): ExtractedEvent | null {
+  const base = known.get(seen.ref.trim())
+  if (!base) return null
+  const date = isValidWallDate(seen.startDate) ? seen.startDate : base.start.date
+  const startTime = seen.startTime && isValidWallTime(seen.startTime) ? seen.startTime.padStart(5, '0') : null
+  const endTime = seen.endTime && isValidWallTime(seen.endTime) ? seen.endTime.padStart(5, '0') : null
+  const endDate = seen.endDate && isValidWallDate(seen.endDate) && seen.endDate > date ? seen.endDate : null
+  const sameDay = date === base.start.date
+  return {
+    ...base,
+    // A time it no longer states isn't a change (lib/import/sync) — the one read before stays.
+    start: { date, time: startTime ?? (sameDay ? base.start.time : null) },
+    end: endDate
+      ? { date: endDate, time: endTime }
+      : endTime
+        ? { date, time: endTime }
+        : sameDay
+          ? base.end
+          : null,
+    locationName: seen.locationName?.trim() || base.locationName,
+    address: seen.locationName?.trim() ? null : base.address,
+    cancelled: seen.cancelled,
+    alreadyRead: true,
+  }
+}
+
+/** Runs `tasks` at most `limit` at a time, in order of their results. */
+async function inPool<R>(tasks: (() => Promise<R>)[], limit: number): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(tasks.length)
+  let next = 0
+  const worker = async () => {
+    while (next < tasks.length) {
+      const index = next++
+      try {
+        results[index] = { status: 'fulfilled', value: await tasks[index]() }
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker))
+  return results
+}
+
+/**
+ * The events announced in `input` — the new ones in full, and the known ones (context.known) the
+ * source still lists, as they were read before with their date, time, place and cancellation updated
+ * (`alreadyRead`). A long page is read in parts (splitIntoParts), so all of it comes in; a part whose
+ * answer is cut off is read once more for fewer events.
+ */
 export async function extractEventsWithAi(
   input: AiInput,
   context: AiContext,
 ): Promise<ExtractedEvent[]> {
   const today = pragueToday(context.now)
   const until = context.until ?? addDays(today, IMPORT_LIMITS.horizonDays)
-  const schema = z.object({ events: z.array(eventSchema(context.categoryNames)) })
+  const schema = z.object({
+    events: z.array(eventSchema(context.categoryNames)),
+    seen: z.array(seenSchema),
+  })
   const recurrenceUntil = addDays(today, IMPORT_LIMITS.recurrenceDaysAhead)
-  const content = contentFor(input, context)
-  const read = (maxEvents: number) =>
-    callModel(
-      schema,
-      systemPrompt({
-        today,
-        until,
-        recurrenceUntil: recurrenceUntil < until ? recurrenceUntil : until,
-        maxEvents,
-      }),
-      content,
-      {
+  const known = (context.known ?? []).slice(0, MAX_KNOWN_EVENTS)
+  const knownByRef = new Map(known.map((k) => [k.ref, k.event]))
+  const instructions = (maxEvents: number) =>
+    systemPrompt({
+      today,
+      until,
+      recurrenceUntil: recurrenceUntil < until ? recurrenceUntil : until,
+      maxEvents,
+    }) + knownSection(known)
+
+  const parts =
+    input.kind === 'text' ? splitIntoParts(input.text.slice(0, IMPORT_LIMITS.aiTextMaxChars)) : [null]
+  // The run's input budget goes down with each part read — a part past it isn't sent at all.
+  let budget = context.inputTokenBudget
+  const meter: AiMeter = async (usage) => {
+    if (budget !== undefined) budget -= usage.inputTokens
+    await context.meter?.(usage)
+  }
+  const readPart = async (text: string | null, index: number) => {
+    const content =
+      text === null
+        ? contentFor(input, context)
+        : contentFor({ ...(input as Extract<AiInput, { kind: 'text' }>), text }, context, parts.length > 1 ? { index, count: parts.length } : undefined)
+    const read = (maxEvents: number) =>
+      callModel(schema, instructions(maxEvents), content, {
         model: importModel(input.kind),
         purpose: 'events',
-        meter: context.meter,
-        inputTokenBudget: context.inputTokenBudget,
-      },
-    )
-  const result = await read(MAX_EVENTS_PER_CALL).catch((error: unknown) => {
-    if (!(error instanceof ImportAiError) || error.code !== 'truncated') throw error
-    logger.warn('Import answer cut off — reading fewer events', {
-      event: 'import.ai_truncated_retry',
-      maxEvents: MAX_EVENTS_RETRY,
+        meter,
+        inputTokenBudget: budget,
+        cacheSystem: parts.length > 1,
+      })
+    return read(MAX_EVENTS_PER_CALL).catch((error: unknown) => {
+      if (!(error instanceof ImportAiError) || error.code !== 'truncated') throw error
+      logger.warn('Import answer cut off — reading fewer events', {
+        event: 'import.ai_truncated_retry',
+        maxEvents: MAX_EVENTS_RETRY,
+        part: index + 1,
+        parts: parts.length,
+      })
+      return read(MAX_EVENTS_RETRY)
     })
-    return read(MAX_EVENTS_RETRY)
-  })
-  return toExtracted(result.events, context.categoryNames)
+  }
+  const settled = await inPool(
+    parts.map((text, index) => () => readPart(text, index)),
+    CHUNK_CONCURRENCY,
+  )
+
+  // A part still cut off is left out when others were read — the rest of the page still comes in.
+  // Anything else (the run's token cap, the AI down) stops the read as it is.
+  const answers: z.infer<typeof schema>[] = []
+  let truncated: ImportAiError | null = null
+  for (const result of settled) {
+    if (result.status === 'fulfilled') answers.push(result.value)
+    else if (result.reason instanceof ImportAiError && result.reason.code === 'truncated') truncated = result.reason
+    else throw result.reason
+  }
+  if (answers.length === 0 && truncated) throw truncated
+  if (truncated) {
+    logger.warn('Import part left out — still cut off', {
+      event: 'import.ai_part_truncated',
+      parts: parts.length,
+      read: answers.length,
+    })
+  }
+
+  const events = new Map<string, ExtractedEvent>()
+  for (const event of answers.flatMap((a) => toExtracted(a.events, context.categoryNames))) {
+    // The overlap of two parts gives an event twice — kept once.
+    const key = `${event.title.toLowerCase()}|${event.start.date}|${event.start.time ?? ''}`
+    if (!events.has(key)) events.set(key, event)
+  }
+  const seen = new Map<string, ExtractedEvent>()
+  for (const entry of answers.flatMap((a) => a.seen)) {
+    const event = fromSeen(entry, knownByRef)
+    if (event) seen.set(entry.ref.trim(), event)
+  }
+  return [...events.values(), ...seen.values()]
 }
 
 const detailSchema = z.object({

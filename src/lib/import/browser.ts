@@ -17,7 +17,13 @@ import { fetchForBrowser, ImportFetchError } from './fetch'
  * itself and the common library CDNs (no trackers, no ads), frames and service workers not at all.
  */
 
-export type RenderedPage = { url: string; html: string }
+export type RenderedPage = {
+  url: string
+  html: string
+  /** The JSON the page loaded its content from (its own API) — only on the first page, and only the
+   * site's own: read for events as they are (lib/import/api-events), exact and with no AI to pay. */
+  data?: { url: string; json: string }[]
+}
 
 export type RenderOptions = {
   /** Scroll the list to its end, click "Načíst další", follow its pagination. Off: the page as it
@@ -25,6 +31,9 @@ export type RenderOptions = {
   expand?: boolean
   /** The site's operator let us in past its robots.txt (pipeline waiveRobotsFor). */
   ignoreRobots?: boolean
+  /** The last day (YYYY-MM-DD) events are taken up to: once the list shows dates past it, nothing more
+   * is clicked or followed — the rest would only be read (and paid for) to be thrown away. */
+  until?: string
 }
 
 export type PageRenderer = {
@@ -47,6 +56,13 @@ const LOAD_MORE =
 
 /** A list's link to its next page — or a calendar's to its next month. */
 const NEXT_PAGE = /^(?:další(?:\s+stránka)?|následující(?:\s+stránka|\s+měsíc)?|další\s+měsíc|novější|next|›|»|→|>|>>)$/i
+
+/** JSON responses of the site's own API kept for reading — so many, of so much each. */
+const MAX_API_RESPONSES = 8
+const MAX_API_RESPONSE_CHARS = 1_000_000
+/** Dates past the window seen on the list before it counts as reaching beyond it — one stray date
+ * (a footer's, a notice's) doesn't stop it. */
+const DATES_PAST_WINDOW = 3
 
 const siteOf = (url: string) => new URL(url).hostname.toLowerCase().replace(/^www\./, '')
 const sameSite = (a: string, b: string) => {
@@ -133,7 +149,7 @@ async function launch(): Promise<Browser | null> {
 async function renderIn(
   context: BrowserContext,
   url: string,
-  { expand = false, ignoreRobots = false }: RenderOptions,
+  { expand = false, ignoreRobots = false, until }: RenderOptions,
   checkRobots: (url: string) => Promise<void>,
 ): Promise<RenderedPage[]> {
   const deadline = Date.now() + IMPORT_LIMITS.browserPageTimeoutMs
@@ -141,6 +157,7 @@ async function renderIn(
   let inFlight = 0
   let lastActivity = Date.now()
   let blockedMain: ImportFetchError | null = null
+  const data: { url: string; json: string }[] = []
   const page = await context.newPage()
   page.setDefaultTimeout(15_000)
 
@@ -177,6 +194,18 @@ async function renderIn(
         headers: await request.allHeaders(),
         body: request.postDataBuffer(),
       })
+      const type = request.resourceType()
+      if (
+        expand &&
+        (type === 'xhr' || type === 'fetch') &&
+        response.status < 300 &&
+        data.length < MAX_API_RESPONSES &&
+        sameSite(request.url(), url) &&
+        /json/i.test(Object.entries(response.headers).find(([name]) => name.toLowerCase() === 'content-type')?.[1] ?? '') &&
+        response.body.length <= MAX_API_RESPONSE_CHARS
+      ) {
+        data.push({ url: request.url(), json: response.body.toString('utf8') })
+      }
       await route.fulfill({ status: response.status, headers: response.headers, body: response.body })
     } catch (error) {
       if (request.isNavigationRequest() && error instanceof ImportFetchError) blockedMain = error
@@ -213,10 +242,12 @@ async function renderIn(
   await open(url)
   const pages: RenderedPage[] = []
   const visited = new Set<string>([page.url()])
+  const pastWindow = async () => (until ? reachesPast(await page.evaluate<string>(BODY_TEXT), until) : false)
   for (let n = 0; ; n++) {
-    if (expand) await expandList(page, settle, deadline)
-    pages.push({ url: page.url(), html: await page.content() })
+    if (expand) await expandList(page, settle, deadline, pastWindow)
+    pages.push({ url: page.url(), html: await page.content(), ...(n === 0 && data.length > 0 ? { data: [...data] } : {}) })
     if (!expand || n + 1 >= IMPORT_LIMITS.listPagesPerRun || Date.now() > deadline) break
+    if (await pastWindow()) break
     const next = await nextPageOf(page)
     if (!next || visited.has(next) || !sameSite(next, url)) break
     visited.add(next)
@@ -235,6 +266,34 @@ async function renderIn(
 
 const SCROLL_TO_END = 'window.scrollTo(0, document.body.scrollHeight); document.body.scrollHeight'
 const TEXT_LENGTH = '(document.body && document.body.innerText.length) || 0'
+const BODY_TEXT = '(document.body && document.body.innerText) || ""'
+
+const DAY_MONTH_YEAR = /\b(\d{1,2})\.\s?(\d{1,2})\.(?:\s?(\d{4}))?/g
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/g
+
+/**
+ * Whether `text` (a list as it's shown) already reaches past `until`: DATES_PAST_WINDOW of its dates
+ * lie beyond it. "12. 3." without a year is this year's, or next year's when that day has gone by.
+ */
+export function reachesPast(text: string, until: string, today: Date = new Date()): boolean {
+  const year = today.getUTCFullYear()
+  const todayKey = today.toISOString().slice(0, 10)
+  const key = (y: number, m: number, d: number) =>
+    m >= 1 && m <= 12 && d >= 1 && d <= 31 ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null
+  const past = new Set<string>()
+  for (const match of text.matchAll(DAY_MONTH_YEAR)) {
+    const d = Number(match[1])
+    const m = Number(match[2])
+    let date = key(match[3] ? Number(match[3]) : year, m, d)
+    if (date && !match[3] && date < todayKey) date = key(year + 1, m, d)
+    if (date && date > until) past.add(date)
+  }
+  for (const match of text.matchAll(ISO_DATE)) {
+    const date = key(Number(match[1]), Number(match[2]), Number(match[3]))
+    if (date && date > until) past.add(date)
+  }
+  return past.size >= DATES_PAST_WINDOW
+}
 
 /** Marks the first visible "Načíst další" (a button, or a link going nowhere — a link to another page
  * is the list's pagination, followed on its own) and returns its mark. */
@@ -288,16 +347,23 @@ const FIND_NEXT_PAGE = `(function () {
 
 /** The whole list on this page: scrolled to its end while it grows, "Načíst další" clicked while it
  * brings more. */
-async function expandList(page: Page, settle: (maxMs?: number) => Promise<void>, deadline: number) {
+async function expandList(
+  page: Page,
+  settle: (maxMs?: number) => Promise<void>,
+  deadline: number,
+  pastWindow: () => Promise<boolean>,
+) {
   const length = () => page.evaluate<number>(TEXT_LENGTH)
   let last = -1
   for (let i = 0; i < IMPORT_LIMITS.scrollSteps && Date.now() < deadline; i++) {
+    if (await pastWindow()) return
     const height = await page.evaluate<number>(SCROLL_TO_END)
     await settle(2_500)
     if (height === last) break
     last = height
   }
   for (let i = 0; i < IMPORT_LIMITS.loadMoreClicks && Date.now() < deadline; i++) {
+    if (await pastWindow()) return
     const marked = await page.evaluate<string | null>(MARK_LOAD_MORE)
     if (!marked) break
     const before = await length()

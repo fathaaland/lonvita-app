@@ -17,7 +17,6 @@ const date = (iso: string) =>
 /** The period's last day — `periodEnd` is the first moment after it. */
 const lastDay = (iso: string) => date(new Date(new Date(iso).getTime() - 1).toISOString())
 
-export const WEEKDAY_NAMES = ['pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota', 'neděle']
 
 function Meter({ used, limit }: { used: number; limit: number }) {
   const share = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 100
@@ -244,9 +243,8 @@ export function ServicesCostCard({
                 <>
                   <Meter used={s.scraping.enabledSources} limit={s.scraping.maxSources} />
                   <p className="text-sm text-muted-foreground">
-                    Zapnuté zdroje {s.scraping.enabledSources} z {s.scraping.maxSources}
-                    {' '}· kontrola {s.scraping.frequency === 'twice_weekly' ? '2× týdně' : '1× týdně'},{' '}
-                    {WEEKDAY_NAMES[s.scraping.slotDay - 1]} v {s.scraping.slotHour}:00
+                    Zapnuté zdroje {s.scraping.enabledSources} z {s.scraping.maxSources} · načítají
+                    se jen na pokyn správce
                   </p>
                   {s.scraping.freeThisYear && (
                     <p className="text-xs text-muted-foreground">Balíček S je první rok zdarma.</p>

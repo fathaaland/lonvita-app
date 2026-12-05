@@ -737,6 +737,15 @@ function SuperAdminContent() {
             >
               <Wallet className="h-4 w-4" /> Compliance — audit log, registr předpisů, lhůty uchování
             </Link>
+            <Link
+              href="/superadmin/zdroje"
+              className={buttonVariants({
+                variant: 'outline',
+                className: 'w-full h-11 justify-start gap-2',
+              })}
+            >
+              <Download className="h-4 w-4" /> Zdroje akcí — co se nedaří načíst a proč
+            </Link>
             <Card>
               <CardContent className="p-4 space-y-3">
                 <div className="eyebrow">
