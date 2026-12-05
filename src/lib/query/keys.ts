@@ -27,4 +27,8 @@ export const queryKeys = {
   jobs: {
     status: (jobId: string) => ['jobs', 'status', jobId] as const,
   },
+  platform: {
+    /** The superadmin's overview of event sources and how their reads went. */
+    importProblems: ['platform', 'import-problems'] as const,
+  },
 } as const

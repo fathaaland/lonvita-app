@@ -12,6 +12,7 @@ import {
   extractPosterDetailsWithAi,
   ImportAiError,
   isAiConfigured,
+  MAX_KNOWN_EVENTS,
   type AiContext,
   type AiInput,
 } from './ai'
@@ -57,9 +58,10 @@ import {
   sourceRefOf,
   withoutContacts,
 } from './normalize'
+import { eventsFromApiData } from './api-events'
 import { loadPoster } from './poster'
 import { markMissing, syncTakenOver, type SyncPair } from './sync'
-import { addDays, pragueToday, pragueWallTimeToIso } from './time'
+import { addDays, instantToPragueWallTime, pragueToday, pragueWallTimeToIso } from './time'
 import { servicesHeld } from '@/lib/billing/status'
 
 /**
@@ -161,7 +163,7 @@ export function waiveRobotsFor(deps: ImportDeps, sourceUrl: string): ImportDeps 
   }
 }
 
-export type SourceFormat = 'ical' | 'jsonld' | 'html' | 'feed' | 'pdf' | 'image'
+export type SourceFormat = 'ical' | 'jsonld' | 'api' | 'html' | 'feed' | 'pdf' | 'image'
 
 export type ReadResult = {
   events: ExtractedEvent[]
@@ -354,7 +356,16 @@ async function readResource(
 
   // As a person sees it: the list scrolled to its end, "Načíst další" clicked, its further pages
   // followed (lib/import/browser). Where there's no browser, as the server sent it.
-  const rendered = await renderPage(resource.url, { expand: true }, deps)
+  const rendered = await renderPage(resource.url, { expand: true, until: aiContext.until }, deps)
+  // The calendar the page loaded from its own API, when it has one — exact, and nothing to pay.
+  const fromApi = rendered?.[0]?.data
+    ? eventsFromApiData(rendered[0].data, { from: pragueToday(deps.now()), until: aiContext.until })
+    : []
+  if (fromApi.length > 0) {
+    const hash = contentHash(JSON.stringify(fromApi))
+    if (hash === previousHash) return { events: [], format: 'api', contentHash: hash, unchanged: true }
+    return { events: keepOwnLinks(fromApi, resource.url), format: 'api', contentHash: hash, unchanged: false }
+  }
   const pageText = rendered
     ? rendered
         .map((p, i) => (i === 0 ? '' : `\n\n--- Další stránka seznamu: ${p.url} ---\n\n`) + htmlToText(p.html, p.url))
@@ -442,7 +453,8 @@ function timesOf(
 
 /** An event the calendar links to a page of its own: that page is read — it says what the list
  * only names (the street address, the end, the program, who organizes it, the entry fee). */
-const worthOpening = (event: ExtractedEvent): boolean => Boolean(event.detailUrl)
+/** An event read before (`alreadyRead`) isn't opened again — its page and poster were read then. */
+const worthOpening = (event: ExtractedEvent): boolean => Boolean(event.detailUrl) && !event.alreadyRead
 
 /** The fuller of two descriptions — the list's one line or the event page's own words. */
 const fuller = (a: string | null, b: string | null): string | null =>
@@ -473,6 +485,9 @@ const withDetails = (
 
 /** A page this short as the server sends it is most likely filled in by a script. */
 const THIN_PAGE_CHARS = 300
+
+/** Event pages read at the same time — a few, not to knock on one small web too hard. */
+const DETAIL_CONCURRENCY = 3
 
 /** What the event's own page adds to the list — the place and its address, the time and the end,
  * what the event is and who runs it, the entry fee: its schema.org Event when it declares one, the AI
@@ -533,10 +548,14 @@ async function completeFromDetailPage(
     ? findMainImage(html, pageUrl)
     : null
   if (!posterUrl) return completed
+  // Taken before the picture is fetched — several pages are read at once (storeCandidates) — and
+  // given back when it turns out not to be one worth reading.
+  posters!.left--
+  let reserved = true
   try {
     const poster = await loadPoster(posterUrl, (url) => deps.fetchUrl(url))
     if (!poster) return completed
-    posters!.left--
+    reserved = false
     const details = await deps.extractPosterWithAi!(poster, completed, { municipalityName })
     return withDetails(completed, details)
   } catch (error) {
@@ -546,6 +565,8 @@ async function completeFromDetailPage(
       ...serializeError(error),
     })
     return completed
+  } finally {
+    if (reserved) posters!.left++
   }
 }
 
@@ -752,6 +773,26 @@ export async function storeCandidates(
   const posters: PosterBudget = input.readPosters ? { left: IMPORT_LIMITS.postersPerRun } : null
   let syncDetailBudget = IMPORT_LIMITS.syncDetailPagesPerRun
 
+  // The pages of the events new to this pass, opened a few at a time ahead of the loop below — the
+  // soonest first, within the run's detail budget — instead of one after another. One with a key
+  // already known is left to the loop (it's an update, opened only when it lacks something).
+  const opened = new Map<ExtractedEvent, Promise<ExtractedEvent>>()
+  const knownKeys = new Set([...known.values()].map((k) => k.externalKey))
+  const toOpen = upcoming
+    .filter((u) => worthOpening(u.event) && !u.event.cancelled && !knownKeys.has(u.key))
+    .slice(0, detailBudget)
+  detailBudget -= toOpen.length
+  let nextToOpen = 0
+  const slots = new Map<ExtractedEvent, (event: ExtractedEvent) => void>()
+  for (const u of toOpen) opened.set(u.event, new Promise((resolve) => slots.set(u.event, resolve)))
+  const opener = async () => {
+    while (nextToOpen < toOpen.length) {
+      const { event } = toOpen[nextToOpen++]
+      slots.get(event)!(await completeFromDetailPage(event, municipality.name, deps, posters))
+    }
+  }
+  const openingAll = Promise.all(Array.from({ length: Math.min(DETAIL_CONCURRENCY, toOpen.length) }, opener))
+
   for (const item of upcoming) {
     const { key, ref } = item
     let { event: extracted, startsAt, endsAt } = item
@@ -769,7 +810,7 @@ export async function storeCandidates(
         if (!input.sourceId || !existing.event) continue
         let event = extracted
         const incomplete = !locationTextOf(event) || !event.start.time
-        if (input.fullPass && incomplete && event.detailUrl && syncDetailBudget > 0) {
+        if (input.fullPass && incomplete && worthOpening(event) && syncDetailBudget > 0) {
           syncDetailBudget--
           event = await completeFromDetailPage(event, municipality.name, deps)
         }
@@ -786,7 +827,11 @@ export async function storeCandidates(
         !existing.description ||
         gaps.has('time_missing') ||
         LOCATION_WARNINGS.some((w) => gaps.has(w))
-      if (input.fullPass && lacking && worthOpening(extracted) && detailBudget > 0) {
+      if (opened.has(extracted)) {
+        extracted = await opened.get(extracted)!
+        const completed = timesOf(extracted, now)
+        if (completed) ({ startsAt, endsAt } = completed)
+      } else if (input.fullPass && lacking && worthOpening(extracted) && detailBudget > 0) {
         detailBudget--
         extracted = await completeFromDetailPage(extracted, municipality.name, deps, posters)
         const completed = timesOf(extracted, now)
@@ -868,7 +913,9 @@ export async function storeCandidates(
     if (result.created >= IMPORT_LIMITS.candidatesPerRun) continue
 
     let event = extracted
-    if (worthOpening(event) && detailBudget > 0) {
+    if (opened.has(event)) {
+      event = await opened.get(event)!
+    } else if (worthOpening(event) && detailBudget > 0) {
       detailBudget--
       event = await completeFromDetailPage(event, municipality.name, deps, posters)
     }
@@ -939,6 +986,10 @@ export async function storeCandidates(
     }
   }
 
+  // Pages opened ahead for events the loop then didn't take (matched a rejected one, past the run's
+  // limit) — finished before the run is.
+  await openingAll
+
   if (toSync.length > 0) {
     const synced = await syncTakenOver(payload, toSync, {
       municipalityId: municipality.id,
@@ -962,6 +1013,79 @@ export async function storeCandidates(
     result.needsReview += missing.newlyNoticed
   }
   return result
+}
+
+/**
+ * The events of the obec (or the organizer's organization) already read — its candidates from today
+ * to `until`, approved, waiting or rejected, from any of its sources or pasted programs — as the AI is
+ * shown them (AiContext.known): it confirms the ones still listed instead of writing them out again,
+ * so nothing is read (and paid for) twice, nor taken in twice. The soonest MAX_KNOWN_EVENTS.
+ */
+export async function knownEventsFor(
+  payload: Payload,
+  {
+    municipalityId,
+    organizationId,
+    until,
+    now,
+  }: { municipalityId: number; organizationId?: number | null; until: string; now: Date },
+): Promise<{ ref: string; event: ExtractedEvent }[]> {
+  const owner: Where = organizationId
+    ? { organization: { equals: organizationId } }
+    : { and: [{ municipality: { equals: municipalityId } }, { organization: { exists: false } }] }
+  const [candidates, categories] = await Promise.all([
+    payload.find({
+      collection: 'event-import-candidates',
+      where: {
+        and: [
+          owner,
+          { startsAt: { greater_than_equal: pragueWallTimeToIso(pragueToday(now), '00:00') } },
+          { startsAt: { less_than: pragueWallTimeToIso(addDays(until, 1), '00:00') } },
+        ],
+      },
+      select: {
+        title: true,
+        description: true,
+        startsAt: true,
+        endsAt: true,
+        timeKnown: true,
+        locationText: true,
+        detailUrl: true,
+        categories: true,
+        isPaid: true,
+        priceCzk: true,
+      },
+      sort: 'startsAt',
+      limit: MAX_KNOWN_EVENTS,
+      depth: 0,
+      overrideAccess: true,
+    }),
+    payload.find({ collection: 'event-categories', depth: 0, pagination: false, overrideAccess: true }),
+  ])
+  const categoryName = new Map(categories.docs.map((c) => [c.id, c.name]))
+  return candidates.docs.map((c) => {
+    const start = instantToPragueWallTime(new Date(c.startsAt))
+    const end = c.endsAt ? instantToPragueWallTime(new Date(c.endsAt)) : null
+    return {
+      ref: `K${c.id}`,
+      event: {
+        title: c.title,
+        description: c.description ?? null,
+        start: { date: start.date, time: c.timeKnown === false ? null : start.time },
+        end,
+        locationName: c.locationText ?? null,
+        address: null,
+        detailUrl: c.detailUrl ?? null,
+        categoryNames: (c.categories ?? [])
+          .map((id) => categoryName.get(relationNumber(id) ?? -1))
+          .filter((name): name is string => Boolean(name)),
+        isPaid: c.isPaid ?? null,
+        priceCzk: c.priceCzk ?? null,
+        cancelled: false,
+        externalId: null,
+      },
+    }
+  })
 }
 
 /** The obec as the pipeline needs it — the categories the AI may pick from, whether it has the

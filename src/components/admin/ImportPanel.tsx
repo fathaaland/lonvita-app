@@ -148,13 +148,11 @@ function RobotsBlocked({
   source,
   asOrganization,
   onChanged,
-  onQueued,
 }: {
   source: ImportSourceRow
   /** An organizer's source — the web is theirs, not the obec's. */
   asOrganization: boolean
   onChanged: () => void
-  onQueued: () => void
 }) {
   const [ours, setOurs] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -163,8 +161,7 @@ function RobotsBlocked({
     setBusy(true)
     try {
       await setImportSourceIgnoreRobots(source.id, true)
-      toast.success('Povoleno — web se prochází, nové akce se tu objeví za chvíli.')
-      onQueued()
+      toast.success('Povoleno — akce z webu načtete tlačítkem „Načíst akce“.')
       onChanged()
     } catch (error) {
       toast.error(errorText(error, 'Výjimku se nepodařilo uložit.'))
@@ -240,7 +237,6 @@ function SourceRow({
     setBusy(true)
     try {
       await setImportSourceEnabled(source.id, enabled)
-      if (enabled) onQueued()
       onChanged()
     } catch (error) {
       toast.error(errorText(error, 'Zdroj se nepodařilo upravit.'))
@@ -322,19 +318,19 @@ function SourceRow({
           </p>
         )}
         {source.last_error_code === 'robots_disallowed' && !source.ignore_robots && !activity && (
-          <RobotsBlocked source={source} asOrganization={asOrganization} onChanged={onChanged} onQueued={onQueued} />
+          <RobotsBlocked source={source} asOrganization={asOrganization} onChanged={onChanged} />
         )}
       </div>
       <Button
-        variant="ghost"
-        size="icon"
-        className="h-8 w-8 shrink-0"
+        variant="outline"
+        size="sm"
+        className="shrink-0 gap-1.5"
         onClick={run}
         disabled={busy || !source.enabled || Boolean(activity)}
-        aria-label="Projít teď"
-        title="Projít teď"
+        title="Lonvita zdroj čte jen na tento pokyn — sama ho nikdy nespouští."
       >
         <RefreshCw className="h-4 w-4" />
+        Načíst akce
       </Button>
       <Switch
         checked={source.enabled}
@@ -685,8 +681,7 @@ export function ImportPanel({
       await addImportSource(municipalityId, url.trim())
       setUrl('')
       setConsent(false)
-      toast.success('Zdroj přidán — průběh vidíte u něj.')
-      startPolling()
+      toast.success('Zdroj přidán — akce z něj načtete tlačítkem „Načíst akce“.')
     } catch (error) {
       toast.error(errorText(error, 'Zdroj se nepodařilo přidat.'))
     } finally {
@@ -756,9 +751,9 @@ export function ImportPanel({
               : importAi
                 ? 'Vložte odkaz na stránku, kde obec (nebo kulturní dům, spolek…) zveřejňuje program akcí — třeba „Kalendář akcí“ na webu obce nebo veřejný Google Kalendář.'
                 : 'Vložte odkaz na kalendář, kde obec (nebo kulturní dům, spolek…) zveřejňuje program akcí — veřejný Google Kalendář, kalendář iCal, nebo stránku webu, která akce nabízí v kalendářovém formátu.'}{' '}
-            Lonvita ji každou noc zkontroluje, jednou týdně projde celou a nové akce vám nabídne k
-            převzetí. Akce, které už jste převzali, upraví podle webu, pokud jste je v Lonvitě
-            neměnili. Facebook projít nejde.
+            Stránku Lonvita přečte, až u ní kliknete na „Načíst akce“ — sama ji nikdy nespouští.
+            Nové akce vám pak nabídne k převzetí a akce, které už jste převzali, upraví podle webu,
+            pokud jste je v Lonvitě neměnili. Facebook projít nejde.
           </p>
           <form onSubmit={addSource} className="space-y-2">
             <div className="flex gap-2">

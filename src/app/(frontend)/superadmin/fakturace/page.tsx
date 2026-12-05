@@ -142,8 +142,8 @@ function CatalogEditor() {
         <div>
           <p className="font-bold">Ceník balíčků</p>
           <p className="text-sm text-muted-foreground">
-            Interní — obcím se ceny neukazují. Změna platí hned pro všechny obce bez individuální
-            ceny a zapíše se do auditu.
+            Interní — obcím se ceny neukazují. Všechny ceny jsou bez DPH. Změna platí hned pro všechny
+            obce bez individuální ceny a zapíše se do auditu.
           </p>
         </div>
 
@@ -220,7 +220,7 @@ function CatalogEditor() {
           />
           <Amount
             id="growth-cap"
-            label="Strop růstového pásma (Kč/rok)"
+            label="Strop růstového pásma (Kč/rok bez DPH)"
             value={catalog.growthCapCzk}
             onChange={(v) => update({ growthCapCzk: v ?? 0 })}
           />
@@ -238,14 +238,14 @@ function CatalogEditor() {
           />
           <Amount
             id="source-fee"
-            label="Zřízení zdroje (Kč, jednorázově)"
+            label="Zřízení zdroje (Kč bez DPH, jednorázově)"
             value={catalog.sourceSetupFeeCzk}
             onChange={(v) => update({ sourceSetupFeeCzk: v ?? 0 })}
           />
         </div>
 
         <div className="space-y-2">
-          <p className="font-semibold text-sm">SMS balíčky (roční kvóta částí, Kč/rok)</p>
+          <p className="font-semibold text-sm">SMS balíčky (roční kvóta částí, Kč/rok bez DPH)</p>
           {PACKAGE_KEYS.map((k) => (
             <div key={k} className="grid grid-cols-[3rem_1fr_1fr] gap-2 items-end">
               <span className="text-sm font-semibold pb-2.5">{PACKAGE_LABELS[k]}</span>
@@ -265,7 +265,7 @@ function CatalogEditor() {
           ))}
           <Amount
             id="sms-overage"
-            label="Přečerpání (Kč za SMS)"
+            label="Přečerpání (Kč bez DPH za SMS)"
             value={catalog.smsOveragePriceCzk}
             onChange={(v) => update({ smsOveragePriceCzk: v ?? 0 })}
           />
@@ -278,7 +278,7 @@ function CatalogEditor() {
         </div>
 
         <div className="space-y-2">
-          <p className="font-semibold text-sm">Scraping balíčky (max. zdrojů, Kč/rok)</p>
+          <p className="font-semibold text-sm">Scraping balíčky (max. zdrojů, Kč/rok bez DPH)</p>
           {PACKAGE_KEYS.map((k) => (
             <div key={k} className="grid grid-cols-[3rem_1fr_1fr] gap-2 items-end">
               <span className="text-sm font-semibold pb-2.5">{PACKAGE_LABELS[k]}</span>
@@ -382,7 +382,7 @@ function Overview() {
                   <th className="py-1.5 pr-3 font-medium">Scraping</th>
                   <th className="py-1.5 pr-3 font-medium text-right">Běhy / náklad AI</th>
                   <th className="py-1.5 pr-3 font-medium text-right">Účtovat za měsíc</th>
-                  <th className="py-1.5 font-medium text-right">Kč/rok</th>
+                  <th className="py-1.5 font-medium text-right">Kč/rok bez DPH</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -439,7 +439,7 @@ function Overview() {
                           {r.scrapingPackage} · {r.enabledSources}/{r.maxSources}
 
                           <span className="block text-xs text-muted-foreground">
-                            {r.scrapingFrequency} · {num(r.scrapingYearlyCzk)} Kč/rok
+                            {num(r.scrapingYearlyCzk)} Kč/rok
                           </span>
                         </>
                       ) : (

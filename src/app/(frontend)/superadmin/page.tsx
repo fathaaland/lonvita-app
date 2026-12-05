@@ -36,7 +36,7 @@ import {
 import { ReviewComplaintCard } from '@/components/admin/ReviewComplaintCard'
 import { getEventCategories, createEvent, listMunicipalities } from '@/integrations/payload/queries'
 import type { MunicipalityMapPoint } from '@/components/map/MunicipalitiesMap'
-import { PayloadApiError } from '@/integrations/payload/client'
+import { PayloadApiError, post } from '@/integrations/payload/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { SignOutButton } from '@/components/SignOutButton'
 import { RequireAuth, RequireRole } from '@/components/RequireAuth'
@@ -73,6 +73,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { ConfirmDeleteButton } from '@/components/ConfirmDeleteButton'
+import { ForceDeleteButton } from '@/components/admin/ForceDeleteButton'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -563,6 +564,20 @@ function SuperAdminContent() {
     }
   }
 
+  /** "Odebrat i tak" — past every guard (running events, the obec's last admin) and without the
+   * notification: the superadmin's force delete (api/superadmin/force-delete). */
+  const handleForceRevoke = async (userRoleId: string) => {
+    try {
+      await post('/superadmin/force-delete', { collection: 'user-roles', id: userRoleId })
+      toast.success('Role odebrána.')
+      load()
+    } catch (error) {
+      toast.error(
+        error instanceof PayloadApiError && error.status < 500 ? error.message : 'Nepodařilo se odebrat roli.',
+      )
+    }
+  }
+
   /** Taking away someone's only remaining obec role leaves an account that belongs nowhere, so
    * it goes with the role. Deleting the account is enough on its own — the anonymization takes
    * every role with it in the same transaction, so there's no window where the role is gone but
@@ -737,6 +752,15 @@ function SuperAdminContent() {
               })}
             >
               <Wallet className="h-4 w-4" /> Compliance — audit log, registr předpisů, lhůty uchování
+            </Link>
+            <Link
+              href="/superadmin/zdroje"
+              className={buttonVariants({
+                variant: 'outline',
+                className: 'w-full h-11 justify-start gap-2',
+              })}
+            >
+              <Download className="h-4 w-4" /> Zdroje akcí — co se nedaří načíst a proč
             </Link>
             <Card>
               <CardContent className="p-4 space-y-3">
@@ -967,6 +991,13 @@ function SuperAdminContent() {
                           onConfirm={() => handleDeleteMuni(m.id)}
                           errorMessage="Obec se nepodařilo smazat."
                         />
+                        <ForceDeleteButton
+                          collection="municipalities"
+                          id={m.id}
+                          name={m.name}
+                          consequence="Smaže se obec se vším, co k ní patří — i s nadcházejícími akcemi a jejich přihláškami."
+                          onDeleted={load}
+                        />
                       </CardContent>
                     </Card>
                   ),
@@ -1165,6 +1196,13 @@ function SuperAdminContent() {
                       description="Smazání účtu nejde vrátit zpět. Jméno, kontakty a role se smažou, z budoucích akcí se odhlásí. Účast na proběhlých akcích a hodnocení zůstanou obci jako anonymní statistika."
                       onConfirm={() => handleDeleteUser(u.id)}
                       errorMessage="Uživatele se nepodařilo smazat."
+                    />
+                    <ForceDeleteButton
+                      collection="users"
+                      id={u.id}
+                      name={u.email}
+                      consequence="Účet se smaže úplně, ne anonymizuje — s profilem, rolemi, přihláškami, organizacemi a všemi akcemi, které pořádá."
+                      onDeleted={load}
                     />
                   </CardContent>
                 </Card>
@@ -1406,6 +1444,13 @@ function SuperAdminContent() {
                       variant="icon"
                       onCancelled={load}
                     />
+                    <ForceDeleteButton
+                      collection="events"
+                      id={ev.id}
+                      name={ev.title}
+                      consequence="Akce se smaže i s přihláškami, fotkami, pozvánkami a hodnoceními — i když začíná za méně než 3 hodiny."
+                      onDeleted={load}
+                    />
                   </CardContent>
                 </Card>
               ))}
@@ -1531,8 +1576,18 @@ function SuperAdminContent() {
                     {roleRevoke?.who} o roli přijde hned a dozví se to oznámením.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
+                <p className="text-xs text-muted-foreground">
+                  Když odebrání odmítne (rozjeté akce, poslední admin obce), „Odebrat i tak“ roli vezme bez
+                  hlídání a bez oznámení.
+                </p>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Zpět</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={() => roleRevoke && handleForceRevoke(roleRevoke.userRoleId)}
+                    className={buttonVariants({ variant: 'outline' })}
+                  >
+                    Odebrat i tak
+                  </AlertDialogAction>
                   <AlertDialogAction
                     onClick={() => roleRevoke && handleRevoke(roleRevoke.userRoleId)}
                     className={buttonVariants({ variant: 'destructive' })}

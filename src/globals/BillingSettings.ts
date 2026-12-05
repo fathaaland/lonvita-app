@@ -53,6 +53,8 @@ const packageGroup = (
  */
 export const BillingSettings: GlobalConfig = {
   slug: 'billing-settings',
+  label: 'Ceník balíčků',
+  admin: { description: 'Všechny ceny jsou v Kč bez DPH.' },
   access: { read: platformAdmin, update: platformAdmin },
   hooks: { afterChange: [auditChange] },
   fields: [

@@ -33,6 +33,7 @@ import { getBillingCatalog } from '@/lib/billing/catalog'
 import { licenceQuote } from '@/lib/billing/licence-price'
 import { licencePeriodOf } from '@/lib/billing/period'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
+import { isForceDelete } from './shared/forceDelete'
 
 /** A municipality, once founded, can't be founded again — matched case-insensitively/trimmed
  * so "Blansko" and "blansko " are treated as the same obec (brief item 1: superadmin shouldn't
@@ -133,7 +134,8 @@ const deleteMunicipalityData: CollectionBeforeDeleteHook = async ({ id, req }) =
     overrideAccess: true,
     req,
   })
-  if (upcoming.totalDocs > 0) {
+  // The superadmin's force delete takes them along — quietly, like the rest of the obec's events.
+  if (upcoming.totalDocs > 0 && !isForceDelete(req)) {
     throw new APIError(
       `Obec má ${upcoming.totalDocs} nadcházejících akcí. Nejdřív je zrušte (přihlášení se to dozvědí), potom půjde obec smazat.`,
       400,
@@ -202,6 +204,9 @@ const platformOnlyField = { read: platformAdmin, create: platformAdmin, update: 
 /** Whether the obec has a service is no secret — the app leaves out what it doesn't pay for (no
  * "you'll get an SMS" without SMS); only the platform switches it. */
 const serviceSwitchField = { create: platformAdmin, update: platformAdmin }
+/** Part of the contract — the obec's name, centre and radius bound the licence and the import area,
+ * so an obec admin reads them but only the platform changes them. */
+const contractField = { create: platformAdmin, update: platformAdmin }
 
 /**
  * What the obec has bought (Balíčky služeb, lib/billing) — the yearly licence, the SMS and scraping
@@ -391,9 +396,9 @@ const billingFields: Field[] = [
     admin: { hidden: true },
   },
   // An individual yearly price instead of the band's (Žďár: 120 000).
-  { name: 'licenceCustomYearlyCzk', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  { name: 'licenceCustomYearlyCzk', type: 'number', min: 0, label: 'Individuální cena licence (Kč/rok bez DPH)', access: platformOnlyField, admin: { position: 'sidebar' } },
   // An individual one-off implementation fee instead of the price list's.
-  { name: 'implementationFeeCzk', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  { name: 'implementationFeeCzk', type: 'number', min: 0, label: 'Implementace (Kč bez DPH)', access: platformOnlyField, admin: { position: 'sidebar' } },
   {
     name: 'smsPackage',
     type: 'select',
@@ -421,27 +426,11 @@ const billingFields: Field[] = [
   },
   // How many sources it may have, other than the package's.
   { name: 'scrapingMaxSourcesOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  // Retired with the weekly scan — event sources are read only when somebody asks. Kept (hidden) until
+  // a later migration drops the columns (two steps: code first, then the schema).
+  { name: 'scrapingSlotDay', type: 'number', min: 1, max: 7, defaultValue: 1, access: platformOnlyField, admin: { hidden: true } },
+  { name: 'scrapingSlotHour', type: 'number', min: 0, max: 23, defaultValue: 2, access: platformOnlyField, admin: { hidden: true } },
   {
-    // The weekly slot agreed with the obec — ISO weekday (1 = Monday) and the hour, Prague time.
-    name: 'scrapingSlotDay',
-    type: 'number',
-    min: 1,
-    max: 7,
-    defaultValue: 1,
-    access: platformOnlyField,
-    admin: { position: 'sidebar' },
-  },
-  {
-    name: 'scrapingSlotHour',
-    type: 'number',
-    min: 0,
-    max: 23,
-    defaultValue: 2,
-    access: platformOnlyField,
-    admin: { position: 'sidebar' },
-  },
-  {
-    // Twice a week: the slot and again three days later.
     name: 'scrapingFrequency',
     type: 'select',
     defaultValue: 'weekly',
@@ -450,7 +439,7 @@ const billingFields: Field[] = [
       { label: '2× týdně', value: 'twice_weekly' },
     ],
     access: platformOnlyField,
-    admin: { position: 'sidebar' },
+    admin: { hidden: true },
   },
   // Input tokens one run may use, other than the price list's safety net.
   { name: 'scrapingMaxInputTokensOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
@@ -662,6 +651,7 @@ export const Municipalities: CollectionConfig = {
       type: 'text',
       required: true,
       label: 'Municipality Name',
+      access: contractField,
     },
     {
       name: 'description',
@@ -670,6 +660,7 @@ export const Municipalities: CollectionConfig = {
     {
       name: 'lat',
       type: 'number',
+      access: contractField,
       required: true,
       admin: {
         description:
@@ -679,11 +670,13 @@ export const Municipalities: CollectionConfig = {
     {
       name: 'lng',
       type: 'number',
+      access: contractField,
       required: true,
     },
     {
       name: 'eventRadiusKm',
       type: 'number',
+      access: contractField,
       required: true,
       defaultValue: 15,
       admin: {

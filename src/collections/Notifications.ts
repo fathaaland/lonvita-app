@@ -1,4 +1,9 @@
-import type { CollectionConfig } from 'payload'
+import type { CollectionConfig, FieldAccess } from 'payload'
+
+// Over the API a recipient may only mark a notification read: recipient, text and link are written by
+// server hooks (overrideAccess). Without this, PATCHing one's own row with {user: victim, link: phishing}
+// moved it into someone else's inbox.
+const serverOnly: { create: FieldAccess; update: FieldAccess } = { create: () => false, update: () => false }
 
 export const Notifications: CollectionConfig = {
   slug: 'notifications',
@@ -29,6 +34,7 @@ export const Notifications: CollectionConfig = {
   fields: [
     {
       name: 'user',
+      access: serverOnly,
       type: 'relationship',
       relationTo: 'users',
       required: true,
@@ -38,16 +44,19 @@ export const Notifications: CollectionConfig = {
     },
     {
       name: 'title',
+      access: serverOnly,
       type: 'text',
       required: true,
     },
     {
       name: 'message',
+      access: serverOnly,
       type: 'textarea',
       required: true,
     },
     {
       name: 'link',
+      access: serverOnly,
       type: 'text',
       admin: {
         description: 'In-app route opened when the notification is clicked, e.g. "/akce/12". Empty = not clickable.',

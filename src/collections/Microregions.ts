@@ -11,6 +11,7 @@ import { APIError } from 'payload'
 import { auditDeletion } from './shared/auditLog'
 import { getObecDeciders, sendNotificationToMany } from './shared/notify'
 import { relationId } from '@/lib/relations'
+import { isForceDelete } from './shared/forceDelete'
 
 const platformAdmin = ({ req: { user } }: { req: { user?: { role?: string | null } | null } }) =>
   user?.role === 'admin'
@@ -303,6 +304,8 @@ const notifyOnChange: CollectionAfterChangeHook = async ({ doc, previousDoc, ope
 }
 
 const notifyOnDelete: CollectionAfterDeleteHook = async ({ doc, req }) => {
+  // The superadmin's force delete tells nobody.
+  if (isForceDelete(req)) return
   await notifyMembership(req.payload, doc.name, memberIds(doc), [])
 }
 

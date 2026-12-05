@@ -11,13 +11,12 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
   enqueueImportEvents: vi.fn(async () => undefined),
 }))
 
-import { enqueueImportEvents, enqueueSms } from '@/lib/queue/queues'
+import { enqueueSms } from '@/lib/queue/queues'
 import { sendCancellationSms } from '@/collections/shared/notify'
 import { cancellationSmsText, smsUsageOf } from '@/lib/billing/sms'
 import { sourcesWithinPackage } from '@/lib/billing/scraping'
 import { claimSmsParts } from '@/lib/billing/sms-ledger'
 import { clearSmsReservations, releaseSmsReservation, smsPartsHeld } from '@/lib/billing/sms-reservations'
-import { processScanEventSourcesJob } from '../../worker/src/processors/scan-event-sources.processor'
 
 let payload: Payload
 const STAMP = Date.now()
@@ -228,30 +227,6 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
     await setObec({ billingStatus: 'active', importAiEnabled: false })
     expect((await sourcesWithinPackage(payload, obec.id)).size).toBe(0)
     await setObec({ importAiEnabled: true })
-    await payload.delete({ collection: 'event-sources', where: { id: { in: ids } }, overrideAccess: true })
-  })
-
-  it('after a smaller package the worker reads no more sources than it allows', async () => {
-    // Monday 2. 11. 2026, 9:30 in Prague — the obec's slot.
-    const mondayNine = new Date('2026-11-02T08:30:00Z')
-    await setObec({ importAiEnabled: true, billingStatus: 'active', scrapingSlotDay: 1, scrapingSlotHour: 9, scrapingMaxSourcesOverride: 5 })
-    const ids: number[] = []
-    for (let i = 0; i < 5; i++) {
-      const s = await payload.create({
-        collection: 'event-sources',
-        data: { municipality: obec.id, url: `https://downgrade-${STAMP}-${i}.cz/akce` },
-        overrideAccess: true,
-      })
-      ids.push(s.id)
-    }
-    // The platform moves the obec to a package of two sources; five are still switched on.
-    await setObec({ scrapingMaxSourcesOverride: 2 })
-    vi.mocked(enqueueImportEvents).mockClear()
-    await processScanEventSourcesJob({}, mondayNine)
-    const read = vi
-      .mocked(enqueueImportEvents)
-      .mock.calls.filter(([data]) => 'sourceId' in data && ids.includes(data.sourceId as number))
-    expect(read.length).toBeLessThanOrEqual(2)
     await payload.delete({ collection: 'event-sources', where: { id: { in: ids } }, overrideAccess: true })
   })
 

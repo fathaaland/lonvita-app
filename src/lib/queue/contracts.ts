@@ -90,8 +90,8 @@ export type EmailBatchJobResult = { sent: number; skipped: number; rejected: num
 /**
  * Brief §8 "Webová aplikace, tudíž oznámení o změně/zrušení musí jít přes SMS/mail" — sent via
  * BulkGate (worker sms.processor). `requestId` makes the queue job id, so the same announcement
- * isn't enqueued twice for one person. Sent on a cancel, a change of time or place and the reminder a
- * day before, for an event of fewer than SMS_LARGE_EVENT_CAPACITY places (collections/shared/notify).
+ * isn't enqueued twice for one person. Sent only on a cancel, to the approved registrants (at most one
+ * per place) of an event of fewer than SMS_LARGE_EVENT_CAPACITY places (collections/shared/notify).
  */
 export type SmsJobData = {
   to: string
@@ -261,6 +261,9 @@ export type EventCancelledJobData = {
   /** Pending/approved registrants to tell (the organizer excluded) — approved first, then by when
    * they signed up: the order SMS go out in when the quota runs short. */
   userIds: (number | string)[]
+  /** Who gets the SMS: approved registrants only (the organizer excluded). Optional: jobs queued before
+   * it existed carry none — then the first `capacity` of `userIds` (approved come first). */
+  smsUserIds?: (number | string)[]
   /** Every registration of the event, whose reminder jobs have to go. */
   registrationIds: (number | string)[]
   /** Volunteers whose invitation or offer for the event was still waiting — they hear it's off too.
@@ -354,7 +357,7 @@ export type AttendanceReminderJobResult = {
  * nightly check, or the night to Monday the full pass (`trigger` forces one). Enqueued only by the
  * worker's own scheduler.
  */
-/** Empty — which obce are due is worked out from their slots (scan-event-sources). */
+/** Retired — event sources are read only on request; kept so a job queued before still parses. */
 export type ScanEventSourcesJobData = { trigger?: 'daily' | 'weekly' }
 
 export type ScanEventSourcesJobResult = {

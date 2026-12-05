@@ -1,4 +1,4 @@
-import { buildEventsCsv, filterEvents, filterRegistrations, periodStart } from '@/lib/analytics'
+import { buildEventsCsv, filterEvents, periodStart } from '@/lib/analytics'
 import { computeOrganizationStats } from '@/lib/organization-stats'
 import { buildNarrative, buildReportRows, computeReportMetrics } from '@/lib/report'
 
@@ -48,9 +48,12 @@ export async function buildExport(payload: Payload, request: ExportRequest, owne
       const { municipalityId, scope, period } = request.params
       const data = await loadMunicipalityExportData(payload, municipalityId, scope === 'mine' ? ownerId : undefined)
       const start = periodStart(period)
+      const events = filterEvents(data.events, start)
+      // Each event's own registrations, whenever made — not only those made inside the period.
+      const eventIds = new Set(events.map((e) => e.id))
       const csv = buildEventsCsv(
-        filterEvents(data.events, start),
-        filterRegistrations(data.registrations, start),
+        events,
+        data.registrations.filter((r) => eventIds.has(r.event_id)),
         data.categories,
         data.profiles,
       )
