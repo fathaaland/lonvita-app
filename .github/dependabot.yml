@@ -18,7 +18,14 @@ updates:
       # The app runs on Node 24 (package.json engines) — its types stay on 24.x.
       - dependency-name: '@types/node'
         versions: ['>=25']
+      # Payload's database adapter brings its own drizzle-orm and pg — bumped apart from it, the
+      # project ends up with two copies whose types don't match (PR #30). They move with Payload.
+      - dependency-name: 'drizzle-orm'
+      - dependency-name: 'pg'
     groups:
+      # Payload on its own PR: a new version may change the schema and need a migration.
+      payload:
+        patterns: ['payload', '@payloadcms/*']
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
