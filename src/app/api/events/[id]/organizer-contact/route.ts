@@ -5,6 +5,11 @@ import config from '@payload-config'
 import { hasEventEnded } from '@/lib/eventEnded'
 import { isRegistrationOpen } from '@/lib/registrationCutoff'
 import { relationKey } from '@/lib/relations'
+import { consumeRateLimit } from '@/lib/security/rate-limit'
+
+/** A resident looks up a handful of organizers; walking through every event to collect phone
+ * numbers is what this stops. */
+const CONTACT_RATE_LIMIT = { max: 30, windowSeconds: 60 * 60 }
 
 /**
  * How to reach the event's pořadatel (who founded it) — for whoever can no longer sign up for it, or
@@ -21,6 +26,14 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const payload = await getPayload({ config })
   const { user } = await payload.auth({ headers: request.headers })
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const limit = await consumeRateLimit({ namespace: 'organizer-contact', identifier: String(user.id), ...CONTACT_RATE_LIMIT })
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Příliš mnoho dotazů na kontakty. Zkuste to znovu později.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfter) } },
+    )
+  }
 
   const event = await payload.findByID({ collection: 'events', id, depth: 0, overrideAccess: true }).catch(() => null)
   if (!event || event.deletedAt || event.status === 'cancelled') {

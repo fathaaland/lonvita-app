@@ -167,7 +167,10 @@ const sendSms = async (payload: SmsJobData, context?: QueueJobContext): Promise<
     })
   } catch (error) {
     // Timed out or no connection: retried (BulkGate's duplicates_check keeps a retry from texting twice).
-    await unclaim()
+    // A timeout may have gone out all the same — its ledger row stays (a retry reuses it, claimSmsParts),
+    // so the obec isn't texted for free. Only a request that never left (no connection) gives it back.
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+    if (!timedOut) await unclaim()
     throw error
   }
 

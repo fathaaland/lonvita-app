@@ -63,7 +63,17 @@ const setGeneratedPasswordIfMissing: CollectionBeforeValidateHook = ({ data, ope
  * server's own) aren't gated.
  */
 const requireLoginCaptcha: CollectionBeforeOperationHook = async ({ args, operation, req }) => {
-  if (operation !== 'login' || req.payloadAPI !== 'REST' || !isTurnstileEnabled()) return args
+  if (req.payloadAPI !== 'REST' || !isTurnstileEnabled()) return args
+  // Payload's own /api/users/forgot-password sits next to ours (/api/auth/forgot-password, which
+  // checks Turnstile itself) — without this it would send reset e-mails to anybody, captcha-free.
+  if (operation === 'forgotPassword') {
+    const token = (req.data as { turnstileToken?: unknown } | undefined)?.turnstileToken
+    if ((await verifyTurnstile(token, getClientIp(req.headers), 'login')) === 'failed') {
+      throw new APIError(TURNSTILE_REQUIRED_MESSAGE, 428)
+    }
+    return args
+  }
+  if (operation !== 'login') return args
   const ip = getClientIp(req.headers)
   const token = (req.data as { turnstileToken?: unknown } | undefined)?.turnstileToken
   if (token === undefined && (await loginFailuresOf(ip)) < LOGIN_FAILURES_BEFORE_CAPTCHA)

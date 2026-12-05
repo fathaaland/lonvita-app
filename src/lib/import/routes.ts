@@ -11,16 +11,34 @@ import { consumeRateLimit } from '@/lib/security/rate-limit'
  * the obec's package. */
 const AI_IMPORT_LIMIT = { max: 20, windowSeconds: 60 * 60 }
 
-export async function aiImportRateLimited(userId: number | string): Promise<NextResponse | null> {
+/** The same reads per obec and day, everyone of its admins and organizers together — one account (or
+ * a handful) can't run the obec's package dry, nor the platform's AI bill. */
+const AI_IMPORT_OBEC_DAILY_LIMIT = { max: 40, windowSeconds: 24 * 60 * 60 }
+
+export async function aiImportRateLimited(
+  userId: number | string,
+  municipalityId: number | string,
+): Promise<NextResponse | null> {
   const limit = await consumeRateLimit({
     namespace: 'import-ai',
     identifier: String(userId),
     ...AI_IMPORT_LIMIT,
   })
-  if (limit.allowed) return null
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Importů bylo za poslední hodinu moc — zkuste to prosím později.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfter) } },
+    )
+  }
+  const perObec = await consumeRateLimit({
+    namespace: 'import-ai-obec',
+    identifier: String(municipalityId),
+    ...AI_IMPORT_OBEC_DAILY_LIMIT,
+  })
+  if (perObec.allowed) return null
   return NextResponse.json(
-    { error: 'Importů bylo za poslední hodinu moc — zkuste to prosím později.' },
-    { status: 429, headers: { 'Retry-After': String(limit.retryAfter) } },
+    { error: 'Obec má na dnešek ruční importy vyčerpané — zkuste to prosím zítra.' },
+    { status: 429, headers: { 'Retry-After': String(perObec.retryAfter) } },
   )
 }
 

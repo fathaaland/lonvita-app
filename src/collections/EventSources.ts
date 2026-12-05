@@ -12,6 +12,7 @@ import { scrapingLimitsOf, sourceRefusal } from '@/lib/billing/scraping'
 import { lockRowOrRefuse } from '@/lib/db-lock'
 
 import { canAccessImportRecords, importOwnerFor } from './access/import'
+import { getAdministeredMunicipalityIds } from './access/shared'
 import { auditDeletion, writeAuditLog } from './shared/auditLog'
 import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { ImportFetchError, normalizeSourceUrl } from '@/lib/import/fetch'
@@ -138,6 +139,14 @@ const recordSourceChange: CollectionBeforeChangeHook = async ({ data, originalDo
       'Výjimku z robots.txt jde zapnout jen u zdroje, který robots.txt zablokoval.',
       400,
     )
+  }
+  // Only the obec vouches for running a web (its own) — an organizer's say-so isn't enough to read
+  // past a site's robots.txt.
+  if (waiverChanged && waived && req.user && req.user.role !== 'admin') {
+    const administered = await getAdministeredMunicipalityIds(req.payload, req.user.id, req)
+    if (!administered.includes(String(relationId(originalDoc?.municipality)))) {
+      throw new APIError('Výjimku z robots.txt může zapnout jen správce obce pro web obce.', 403)
+    }
   }
   const enabled = Boolean(data.enabled ?? originalDoc?.enabled)
   const switchedOn = enabled && !originalDoc?.enabled

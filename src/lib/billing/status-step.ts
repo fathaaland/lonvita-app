@@ -256,6 +256,17 @@ async function checkTrials(payload: Payload, now: Date, result: BillingStatusJob
           event: 'billing.trial_ended',
           municipalityId: m.id,
         })
+        // Its admins hear it too, not just the platform: the invoice that follows shouldn't surprise them.
+        const endedMessage =
+          `Zkušební provoz obce skončil ${pragueDate(new Date(end.getTime() - 1))}. Smlouva pokračuje jako placená ` +
+          `a provozovatel Lonvity vám pošle fakturu za licenci. Všechno v aplikaci zůstává, jak je.`
+        await sendNotificationToMany(payload, await getMunicipalityAdminUserIds(payload, m.id), {
+          category: 'obec_billing',
+          title: 'Zkušební provoz Lonvity skončil',
+          message: endedMessage,
+          link: '/admin-obce?tab=settings',
+          email: { subject: 'Lonvita: Zkušební provoz skončil', body: `<p>${escapeHtml(endedMessage)}</p>` },
+        })
         continue
       }
       const deadline = new Date(end.getTime() - TRIAL_CANCEL_DAYS * DAY_MS)

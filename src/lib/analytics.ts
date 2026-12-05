@@ -136,6 +136,17 @@ export function approvedParticipants(regs: RegistrationRow[]): RegistrationRow[]
   return regs.filter((r) => r.status === "approved" && r.role !== "volunteer");
 }
 
+/** Participants who took part: attendance marked "attended" — or, at an event without a capacity
+ * limit (nobody marks attendance there, moje-akce counts it the same way), an approved place.
+ * Volunteers help run the event and aren't counted, the same as approvedParticipants. */
+export function tookPart(regs: RegistrationRow[], eventsById: Map<string, EventRow>): RegistrationRow[] {
+  return approvedParticipants(regs).filter((r) => {
+    if (r.attendance_status === "attended") return true;
+    const event = eventsById.get(r.event_id);
+    return event !== undefined && isUnlimitedCapacity(event.capacity);
+  });
+}
+
 /** Whether naplněnost means anything for this event — an unlimited one (UNLIMITED_CAPACITY) is
  * never more than a sliver full, and counting it would drag every average towards zero. */
 export function hasFillRate(e: EventRow): boolean {

@@ -7,7 +7,7 @@ import { aiImportRateLimited } from '@/lib/import/routes'
 import { enqueueImportEvents } from '@/lib/queue/queues'
 import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
-import { isReadOnly, writeRefusedMessage } from '@/lib/billing/status'
+import { isReadOnly, servicesHeld, writeRefusedMessage } from '@/lib/billing/status'
 import { relationId } from '@/lib/relations'
 
 /**
@@ -30,7 +30,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
   if (!source.enabled) return NextResponse.json({ error: 'Zdroj je vypnutý.' }, { status: 409 })
-  // A read-only obec takes nothing new on — not even candidates from a free iCal read.
+  // A suspended (or read-only) obec takes nothing new on — not even candidates from a free iCal read.
   const obecId = relationId(source.municipality)
   const obec = obecId
     ? await payload.findByID({ collection: 'municipalities', id: obecId, select: { billingStatus: true }, depth: 0, overrideAccess: true }).catch(() => null)
@@ -38,8 +38,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (user.role !== 'admin' && isReadOnly(obec?.billingStatus)) {
     return NextResponse.json({ error: writeRefusedMessage(obec?.billingStatus) }, { status: 403 })
   }
+  if (servicesHeld(obec?.billingStatus)) {
+    return NextResponse.json({ error: 'Služby obce jsou pozastavené.' }, { status: 403 })
+  }
 
-  const limited = await aiImportRateLimited(user.id)
+  const limited = await aiImportRateLimited(user.id, obecId ?? source.id)
   if (limited) return limited
   // A full pass may cost an AI read of the page and of its events' own pages — a few a day.
   const perSource = await consumeRateLimit({

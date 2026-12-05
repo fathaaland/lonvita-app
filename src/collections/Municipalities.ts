@@ -332,6 +332,7 @@ const billingFields: Field[] = [
     name: 'trialEndsAt',
     type: 'date',
     access: platformOnlyField,
+    validate: validateTrialEnd,
     admin: { position: 'sidebar' },
   },
   {
@@ -484,6 +485,23 @@ const PRICE_FIELDS = [
  * agreed as (floorExceptionNote — a mikroregion, a deal with David). Checked when the platform changes
  * what the price is made of; the job writing its own fields never trips it.
  */
+/** A trial is up to 3 months (interní podklad 13. 11.) — counted from the contract's start, the
+ * licence period's, or today when neither is set. */
+function validateTrialEnd(
+  value: unknown,
+  { siblingData }: { siblingData?: { contractStart?: string | null; licencePeriodStart?: string | null } },
+): true | string {
+  if (!value) return true
+  const end = new Date(String(value))
+  if (Number.isNaN(end.getTime())) return 'Neplatné datum konce zkušebního provozu.'
+  const startValue = siblingData?.contractStart ?? siblingData?.licencePeriodStart
+  const start = startValue ? new Date(startValue) : new Date()
+  const limit = new Date(start)
+  limit.setMonth(limit.getMonth() + 3)
+  limit.setDate(limit.getDate() + 1)
+  return end.getTime() <= limit.getTime() ? true : 'Zkušební provoz může trvat nejvýš 3 měsíce od začátku smlouvy.'
+}
+
 const guardFloor: CollectionBeforeChangeHook = async ({ data, originalDoc, req, operation }) => {
   if (!data || !req.user) return data
   if (operation === 'update' && !PRICE_FIELDS.some((f) => f in data)) return data

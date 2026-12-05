@@ -3,8 +3,11 @@ import { queueConnectionOptions } from '@/lib/valkey/client'
 export const queueOptions = {
   connection: queueConnectionOptions,
   defaultJobOptions: {
-    attempts: 3,
-    backoff: { type: 'exponential' as const, delay: 1000 },
+    // Five tries 15 s doubling (15 s, 30 s, 1 min, 2 min) — a database or Redis blip of a few minutes
+    // (a failover, a deploy) no longer burns every attempt within seconds. What still fails stays in
+    // the failed set (removeOnFail) and a superadmin sends it through again (/api/superadmin/queues).
+    attempts: 5,
+    backoff: { type: 'exponential' as const, delay: 15_000 },
     removeOnComplete: {
       age: 60 * 60 * 24,
       count: 500,

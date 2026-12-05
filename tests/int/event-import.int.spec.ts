@@ -1913,7 +1913,7 @@ describe('Import — candidates, approval and access', () => {
         {},
         fakeDeps,
       )
-      expect(suspended.skipped).toBe('ai_held_back')
+      expect(suspended.skipped).toBe('obec_suspended')
       expect(ai).not.toHaveBeenCalled()
       expect(await lastRun()).toMatchObject({ status: 'skipped', errorCode: 'suspended' })
     } finally {

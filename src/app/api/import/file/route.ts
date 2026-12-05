@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     )
   }
 
-  const limited = await aiImportRateLimited(user.id)
+  const limited = await aiImportRateLimited(user.id, municipalityId)
   if (limited) return limited
 
   const fileName = (file.name || 'soubor').slice(0, 120)

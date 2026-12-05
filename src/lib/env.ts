@@ -56,7 +56,23 @@ const ENV_VARS: EnvVar[] = [
     description: 'BulkGate — SMS (cancellations, changes, reminders); none go out without it',
     required: false,
   },
-  { key: 'SENTRY_DSN', description: 'Sentry — errors of the server and the worker', required: false },
+  {
+    // The app reads the public DSN; SENTRY_DSN is the worker's name for the same value.
+    key: 'NEXT_PUBLIC_SENTRY_DSN',
+    aliases: ['SENTRY_DSN'],
+    description: 'Sentry — errors of the server and the browser',
+    required: false,
+  },
+  {
+    key: 'TURNSTILE_SECRET_KEY',
+    description: 'Cloudflare Turnstile — captcha on sign-in, registration and password reset (off without it)',
+    required: false,
+  },
+  {
+    key: 'NEXT_PUBLIC_TURNSTILE_SITE_KEY',
+    description: 'Cloudflare Turnstile — the widget\'s site key, together with TURNSTILE_SECRET_KEY',
+    required: false,
+  },
   {
     key: 'OPS_DISCORD_WEBHOOK_URL',
     description: 'Discord webhook of the platform team — crashes, attacks, data-loss risks (lib/alerts/ops)',

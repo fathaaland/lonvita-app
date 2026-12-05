@@ -9,7 +9,7 @@ import {
 
 import { listActiveUserSnapshots, type ActiveUserSnapshot } from './active-users'
 import { PACKAGE_LABELS } from './catalog'
-import { monthRange } from './period'
+import { monthRange, pragueMonthKey } from './period'
 import { importAiCostUsd } from './scraping-cost'
 import { countSmsParts } from './sms'
 import { billingStatusOf, erasureConfirmed, type BillingStatus } from './status'
@@ -335,6 +335,11 @@ export async function billingRowsFor(
   now: Date,
 ): Promise<BillingRow[]> {
   const { from, to } = monthRange(month)
+  // A past month is priced as it stood at its end — its licence, packages and prices — not as today.
+  const asOf = new Date(Math.min(now.getTime(), to.getTime() - 1))
+  // The snapshot of a month's end is taken on the 1st of the next one and carries that month's key
+  // (active-users takeActiveUserSnapshot).
+  const snapshotMonth = pragueMonthKey(to)
   const [municipalities, snapshots, runs, setUpBy, aiCost] = await Promise.all([
     payload.find({
       collection: 'municipalities',
@@ -346,7 +351,7 @@ export async function billingRowsFor(
     }),
     payload.find({
       collection: 'active-user-snapshots',
-      where: { month: { equals: month } },
+      where: { month: { equals: snapshotMonth } },
       depth: 0,
       pagination: false,
       overrideAccess: true,
@@ -384,7 +389,7 @@ export async function billingRowsFor(
   const rows: BillingRow[] = []
   for (const m of municipalities.docs) {
     const [services, smsMonth] = await Promise.all([
-      getMunicipalityServices(payload, m.id, now),
+      getMunicipalityServices(payload, m.id, asOf),
       countSmsParts(payload, m.id, from, to),
     ])
     const r = runsBy.get(m.id) ?? { runs: 0, input: 0, output: 0 }

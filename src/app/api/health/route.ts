@@ -6,9 +6,14 @@ import { getPayload } from 'payload'
 import { HEARTBEAT_STALE_MS, pingRedis, readWorkerHeartbeats } from '@/lib/health/heartbeat'
 import { logger, serializeError } from '@/lib/logger'
 import { OUTBOX_GIVE_UP_AFTER_MS, OUTBOX_STUCK_AFTER_MS } from '@/lib/outbox'
-import { EMAIL_QUEUE_NAME, HEAVY_QUEUE_NAME, QUEUE_NAME, SMS_QUEUE_NAME } from '@/lib/queue/contracts'
+import {
+  EMAIL_QUEUE_NAME,
+  HEAVY_QUEUE_NAME,
+  QUEUE_NAME,
+  SMS_QUEUE_NAME,
+} from '@/lib/queue/contracts'
 import { emailBacklogAlertThreshold } from '@/lib/queue/options'
-import { getEmailQueue } from '@/lib/queue/queues'
+import { getEmailQueue, getHeavyQueue, getQueue, getSmsQueue } from '@/lib/queue/queues'
 
 /** Every queue some worker must be consuming. */
 const WORKER_QUEUES = [QUEUE_NAME, EMAIL_QUEUE_NAME, SMS_QUEUE_NAME, HEAVY_QUEUE_NAME]
@@ -22,7 +27,9 @@ const CHECK_TIMEOUT_MS = 3_000
 const within = <T>(promise: Promise<T>): Promise<T> =>
   Promise.race([
     promise,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), CHECK_TIMEOUT_MS)),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('timeout')), CHECK_TIMEOUT_MS),
+    ),
   ])
 
 const check = async (name: string, run: () => Promise<unknown>): Promise<boolean> => {
@@ -30,7 +37,11 @@ const check = async (name: string, run: () => Promise<unknown>): Promise<boolean
     await within(run())
     return true
   } catch (error) {
-    logger.warn('Health check failed', { event: 'health.check_failed', check: name, ...serializeError(error) })
+    logger.warn('Health check failed', {
+      event: 'health.check_failed',
+      check: name,
+      ...serializeError(error),
+    })
     return false
   }
 }
@@ -89,6 +100,23 @@ export async function GET(request: Request) {
       emailsWaiting = await getEmailQueue().getWaitingCount()
     })
   }
+  // Jobs that used up their attempts (the failed set — the dead-letter queue), per queue. Reported,
+  // not a 503: a few lost jobs aren't an outage; the superadmin retries them (/api/superadmin/queues).
+  let failedJobs: Record<string, number> | null = null
+  if (redis) {
+    await check('failed-jobs', async () => {
+      const queues = {
+        [QUEUE_NAME]: getQueue(),
+        [EMAIL_QUEUE_NAME]: getEmailQueue(),
+        [SMS_QUEUE_NAME]: getSmsQueue(),
+        [HEAVY_QUEUE_NAME]: getHeavyQueue(),
+      }
+      const counts = await Promise.all(
+        Object.entries(queues).map(async ([name, q]) => [name, await q.getFailedCount()] as const),
+      )
+      failedJobs = Object.fromEntries(counts)
+    })
+  }
   // E-mails piling up — the provider down or throttling, or the worker not keeping up.
   const emailBacklog = emailsWaiting !== null && emailsWaiting > emailBacklogAlertThreshold()
 
@@ -108,7 +136,17 @@ export async function GET(request: Request) {
 
   const ok = database && redis && worker && !emailBacklog && !outboxStuck
   return NextResponse.json(
-    { status: ok ? 'ok' : 'degraded', database, redis, worker, workerQueues, emailsWaiting, emailBacklog, outboxStuck },
+    {
+      status: ok ? 'ok' : 'degraded',
+      database,
+      redis,
+      worker,
+      workerQueues,
+      emailsWaiting,
+      emailBacklog,
+      outboxStuck,
+      failedJobs,
+    },
     { status: ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
   )
 }
