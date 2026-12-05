@@ -1,5 +1,8 @@
 # Weekly update pull requests — security fixes come as soon as GitHub knows of them (Dependabot
 # security updates, switched on in the repository settings). Grouped, so a week is one or two PRs.
+# Major versions are never proposed here: each one (Tailwind 4, recharts 3, zod 4…) changes APIs
+# and gets its own hand-made PR. `ignore` is a version-update option — security updates aren't
+# meant to be held back by it.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -9,6 +12,12 @@ updates:
       day: monday
       timezone: Europe/Prague
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+      # The app runs on Node 24 (package.json engines) — its types stay on 24.x.
+      - dependency-name: '@types/node'
+        versions: ['>=25']
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -16,6 +25,9 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
     groups:
       actions:
         patterns: ['*']
