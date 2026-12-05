@@ -21,6 +21,8 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
+  // Lets env(safe-area-inset-*) report the iPhone's notch and home bar — without it they're always 0.
+  viewportFit: 'cover',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#f9efe7' },
     { media: '(prefers-color-scheme: dark)', color: '#2e2e2e' },

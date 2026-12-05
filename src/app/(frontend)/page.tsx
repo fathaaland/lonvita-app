@@ -267,8 +267,24 @@ function IndexContent() {
           points={allMunicipalities}
           selectedId={showAll ? null : viewing}
           onSelect={switchMunicipality}
-          className={cn("h-[55vh] min-h-[20rem]", MAP_POINTS_CLASS)}
+          className={cn("h-[40dvh] min-h-[14rem] sm:h-[55vh] sm:min-h-[20rem]", MAP_POINTS_CLASS)}
         />
+        {/* On a touchscreen the map's dots carry no visible name (only on hover) — the same obce as a
+            list of named buttons, so nobody picks blind. */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {[...allMunicipalities]
+            .sort((a, b) => a.name.localeCompare(b.name, "cs"))
+            .map((m) => (
+              <Button
+                key={m.id}
+                variant={!showAll && viewing === m.id ? "default" : "outline"}
+                onClick={() => switchMunicipality(m.id)}
+                className="h-auto min-h-11 whitespace-normal py-2 leading-tight"
+              >
+                {m.name}
+              </Button>
+            ))}
+        </div>
         {allMunicipalitiesButton}
         {profile?.municipality_id && viewing !== profile.municipality_id && (
           <Button variant="ghost" onClick={() => switchMunicipality(profile.municipality_id!)} className="w-full h-11">

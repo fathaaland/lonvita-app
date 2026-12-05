@@ -18,7 +18,7 @@ interface PageHeaderProps {
 export function PageHeader({ title, subtitle, back, right, className }: PageHeaderProps) {
   const router = useRouter();
   return (
-    <header className={cn("sticky top-0 z-30 bg-background/90 backdrop-blur px-4 pt-4 pb-3 border-b border-border", className)}>
+    <header className={cn("sticky top-[var(--top-bar-h,0px)] z-30 bg-background/90 backdrop-blur px-4 pt-4 pb-3 border-b border-border", className)}>
       <div className="flex items-center gap-2">
         {back && (
           <Button

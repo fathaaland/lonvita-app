@@ -220,8 +220,8 @@ function MyEventsContent() {
       {loading ? <Loading /> : (
         <Tabs value={tab} onValueChange={setTab} className="px-4 pt-4">
           <TabsList className="w-full h-12">
-            <TabsTrigger value="upcoming" className="flex-1 text-base">Nadcházející ({upcoming.length})</TabsTrigger>
-            <TabsTrigger value="past" className="flex-1 text-base">Proběhlé ({past.length})</TabsTrigger>
+            <TabsTrigger value="upcoming" className="flex-1 min-w-0 px-2 text-sm sm:text-base">Nadcházející ({upcoming.length})</TabsTrigger>
+            <TabsTrigger value="past" className="flex-1 min-w-0 px-2 text-sm sm:text-base">Proběhlé ({past.length})</TabsTrigger>
           </TabsList>
           <TabsContent value="upcoming" className="pt-4">
             {upcoming.length === 0 ? (
