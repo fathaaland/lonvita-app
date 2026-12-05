@@ -4,7 +4,7 @@
 #
 # The Postgres image brings pg_dump, and for the Sunday restore test initdb, pg_ctl and pg_restore —
 # the major version has to be at least the server's (Neon runs 18).
-FROM postgres:18-alpine
+FROM postgres:19-alpine
 
 RUN apk add --no-cache bash gnupg aws-cli curl jq
 
