@@ -10,6 +10,8 @@
 
 @layer base {
   :root {
+    /* Set by BottomNav to its height while it's shown. */
+    --bottom-nav-h: 0px;
     /* Brand palette (HSL) */
     /* Purple #C471C5 */
     --brand-purple: 299 39% 61%;

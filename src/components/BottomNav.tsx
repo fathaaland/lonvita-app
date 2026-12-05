@@ -2,6 +2,7 @@
 
 import { Home, CalendarHeart, PlusCircle, User, Shield, Bell } from "lucide-react";
 import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUnreadNotificationCount } from "@/hooks/useUnreadNotificationCount";
@@ -20,6 +21,21 @@ export function BottomNav() {
   } = useAuth();
   const pathname = usePathname();
   const unreadCount = useUnreadNotificationCount();
+  const [nav, setNav] = useState<HTMLElement | null>(null);
+  const navRef = useCallback((el: HTMLElement | null) => setNav(el), []);
+
+  // What a sticky bar at the bottom of a page (the event's "Přihlásit se") stands on — the nav's real
+  // height, safe area included, and 0 where the nav isn't shown (hidden on sm+ wide pages, signed out).
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!nav) return;
+    const observer = new ResizeObserver(() => root.style.setProperty("--bottom-nav-h", `${nav.offsetHeight}px`));
+    observer.observe(nav);
+    return () => {
+      observer.disconnect();
+      root.style.setProperty("--bottom-nav-h", "0px");
+    };
+  }, [nav]);
 
   if (!user) return null;
   if (["/auth", "/onboarding", "/reset-password"].some((p) => pathname.startsWith(p))) return null;
@@ -52,6 +68,7 @@ export function BottomNav() {
 
   return (
     <nav
+      ref={navRef}
       className="fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card/95 backdrop-blur"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >

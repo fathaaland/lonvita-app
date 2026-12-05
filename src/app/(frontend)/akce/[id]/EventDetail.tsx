@@ -393,12 +393,12 @@ function EventDetailContent() {
             )}
             {canEdit && (
               <Button asChild variant="outline" size="sm" className="h-10">
-                <Link href={`/upravit/${event.id}`}><Pencil className="h-4 w-4" />Upravit</Link>
+                <Link href={`/upravit/${event.id}`} aria-label="Upravit akci"><Pencil className="h-4 w-4" /><span className="hidden sm:inline">Upravit</span></Link>
               </Button>
             )}
             {canManage && (
               <Button asChild variant="outline" size="sm" className="h-10">
-                <Link href={`/spravovat/${event.id}`}><Settings className="h-4 w-4" />Spravovat</Link>
+                <Link href={`/spravovat/${event.id}`} aria-label="Spravovat akci"><Settings className="h-4 w-4" /><span className="hidden sm:inline">Spravovat</span></Link>
               </Button>
             )}
           </div>
@@ -665,7 +665,7 @@ function EventDetailContent() {
         )}
       </div>
 
-      <div className="sticky bottom-0 z-20 bg-background/95 backdrop-blur border-t border-border px-4 py-3 -mb-2">
+      <div className="sticky bottom-[var(--bottom-nav-h)] z-20 bg-background/95 backdrop-blur border-t border-border px-4 py-3 -mb-2">
         {event.is_draft ? (
           <div className="space-y-2 py-1 text-center">
             <p className="text-sm font-semibold text-muted-foreground">

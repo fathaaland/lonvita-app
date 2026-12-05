@@ -213,7 +213,8 @@ function OnboardingContent() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <div className="px-6 pt-8 pb-4 flex items-center gap-3">
+      {/* pr-16: the fixed accessibility button (AppShell) sits in the top-right corner. */}
+      <div className="pl-6 pr-16 pt-8 pb-4 flex items-center gap-3">
         <LonvitaLogo size="md" wordmark={false} />
         <div>
           <p className="text-xs text-muted-foreground">Pár krátkých otázek</p>
@@ -312,7 +313,8 @@ function OnboardingContent() {
                     <Button
                       key={g.v}
                       variant={gender === g.v ? "default" : "outline"}
-                      className="h-14 text-base"
+                      // Wraps rather than widening the page at 320 px ("Raději neuvedu").
+                      className="h-auto min-h-14 min-w-0 whitespace-normal px-2 text-base leading-tight"
                       onClick={() => setGender(g.v as Gender)}
                     >
                       {g.label}
