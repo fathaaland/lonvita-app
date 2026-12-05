@@ -25,6 +25,7 @@ import {
 } from '@/lib/security/turnstile'
 
 import { payloadTokenJwtStrategy } from './auth/strategies/payload-token-jwt'
+import { isForceDelete } from './shared/forceDelete'
 
 // An account created by a Google sign-in has no password of its own, but Payload's `auth`
 // system still requires a hashable one to exist — so generate a random one nobody will ever
@@ -154,7 +155,11 @@ const cleanupUserRelations: CollectionBeforeDeleteHook = async ({ id, req }) => 
     overrideAccess: true,
     req,
   })
-  if (organized.totalDocs > 0) {
+  if (organized.totalDocs > 0 && isForceDelete(req)) {
+    // The superadmin's force delete: the events go with the account, quietly (their cleanup takes
+    // registrations, photos and invitations along — Events cleanupEventRelations).
+    await payload.delete({ collection: 'events', where: { organizer: { equals: id } }, overrideAccess: true, req })
+  } else if (organized.totalDocs > 0) {
     throw new APIError(
       `Uživatel je pořadatelem ${organized.totalDocs} akcí. Nejdřív je zrušte nebo předejte jinému pořadateli, potom půjde účet smazat.`,
       400,

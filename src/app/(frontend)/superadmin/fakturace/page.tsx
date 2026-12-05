@@ -444,7 +444,7 @@ function Overview() {
                           {r.scrapingPackage} · {r.enabledSources}/{r.maxSources}
 
                           <span className="block text-xs text-muted-foreground">
-                            {r.scrapingFrequency} · {num(r.scrapingYearlyCzk)} Kč/rok
+                            {num(r.scrapingYearlyCzk)} Kč/rok
                           </span>
                         </>
                       ) : (

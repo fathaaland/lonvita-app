@@ -782,13 +782,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "licence_next_tier_approval": {
-          "name": "licence_next_tier_approval",
-          "type": "enum_municipalities_licence_next_tier_approval",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
         "licence_next_tier_users": {
           "name": "licence_next_tier_users",
           "type": "numeric",
@@ -11481,15 +11474,6 @@
         "terminated"
       ]
     },
-    "public.enum_municipalities_licence_next_tier_approval": {
-      "name": "enum_municipalities_licence_next_tier_approval",
-      "schema": "public",
-      "values": [
-        "pending",
-        "approved",
-        "rejected"
-      ]
-    },
     "public.enum_municipalities_sms_package": {
       "name": "enum_municipalities_sms_package",
       "schema": "public",
@@ -11759,6 +11743,7 @@
       "values": [
         "ical",
         "jsonld",
+        "api",
         "html",
         "feed",
         "pdf",
@@ -11896,6 +11881,6 @@
     "tables": {},
     "columns": {}
   },
-  "id": "4187f5c7-35e0-4445-bbf9-1cfac7d13d89",
+  "id": "c8e14eda-9941-4bff-97f8-1a65a6edc456",
   "prevId": "00000000-0000-0000-0000-000000000000"
 }

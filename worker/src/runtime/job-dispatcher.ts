@@ -19,7 +19,6 @@ import { processPasswordResetJob } from '../processors/password-reset.processor'
 import { processRegistrationDigestJob } from '../processors/registration-digest.processor'
 import { processReminderSmsJob } from '../processors/reminder-sms.processor'
 import { processRestoreRemindersJob } from '../processors/restore-reminders.processor'
-import { processScanEventSourcesJob } from '../processors/scan-event-sources.processor'
 import { processSmsJob } from '../processors/sms.processor'
 import { processSnapshotActiveUsersJob } from '../processors/snapshot-active-users.processor'
 import { processBillingStatusJob } from '../processors/billing-status.processor'
@@ -134,7 +133,8 @@ export const dispatchJobByType = async (
       return processDataRetentionJob()
 
     case JOB_NAMES.SCAN_EVENT_SOURCES:
-      return processScanEventSourcesJob(job.payload)
+      // Retired: sources are read only when somebody asks. One still queued from before is let go.
+      return { queued: 0 }
 
     case JOB_NAMES.IMPORT_EVENTS:
       return processImportEventsJob(job.payload, context)

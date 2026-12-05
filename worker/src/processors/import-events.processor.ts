@@ -5,7 +5,7 @@ import { getMunicipalityAdminUserIds, getPlatformDeciders, sendNotificationToMan
 import { ImportAiError, ImportAiUnavailableError } from '@/lib/import/ai'
 import { IMPORT_LIMITS, isFullPass, isImportFileType, type SourceTrigger } from '@/lib/import/contracts'
 import { ImportFetchError } from '@/lib/import/fetch'
-import { defaultImportDeps, ImportReadError, loadImportContext, readUrl, storeCandidates, waiveRobotsFor, type ImportDeps } from '@/lib/import/pipeline'
+import { defaultImportDeps, ImportReadError, knownEventsFor, loadImportContext, readUrl, storeCandidates, waiveRobotsFor, type ImportDeps } from '@/lib/import/pipeline'
 import { deleteImportFile, downloadImportFile } from '@/lib/import/storage'
 import { addDays, pragueToday } from '@/lib/import/time'
 import { aiRefusalFor, emptyTotals, isAiHeldBack, meterAi, sourceSpendThisMonthUsd, type UsageTotals } from '@/lib/import/usage'
@@ -340,7 +340,9 @@ async function processSource(
 
   // Only the next weeks (IMPORT_LIMITS.sourceWindowDays) — each pass takes what came into the window.
   const until = addDays(pragueToday(now), IMPORT_LIMITS.sourceWindowDays)
-  const aiContext = { ...importContext.aiContext, until }
+  // What the obec already has in the window is confirmed by the AI, not read (and taken in) again.
+  const known = await knownEventsFor(payload, { municipalityId, organizationId, until, now })
+  const aiContext = { ...importContext.aiContext, until, known }
 
   try {
     const read = await readUrl(
@@ -550,13 +552,25 @@ async function processManual(
   let succeeded = false
   try {
     if (!deps.aiAvailable()) throw new ImportReadError('AI čtení není zapnuté — import z textu a souborů teď nejde.')
+    // A program pasted (or uploaded) again, or overlapping one read before: what's known isn't
+    // written out, nor taken in, twice.
+    const now = deps.now()
+    const aiContext = {
+      ...importContext.aiContext,
+      known: await knownEventsFor(payload, {
+        municipalityId,
+        organizationId,
+        until: addDays(pragueToday(now), IMPORT_LIMITS.horizonDays),
+        now,
+      }),
+    }
     const events =
       data.kind === 'text'
-        ? await metered.extractWithAi({ kind: 'text', text: data.text, sourceUrl: null }, importContext.aiContext)
+        ? await metered.extractWithAi({ kind: 'text', text: data.text, sourceUrl: null }, aiContext)
         : isImportFileType(data.mimeType)
           ? await metered.extractWithAi(
               { kind: 'file', data: await downloadImportFile(data.fileKey), mimeType: data.mimeType, fileName: data.fileName },
-              importContext.aiContext,
+              aiContext,
             )
           : []
     const stored = await storeCandidates(

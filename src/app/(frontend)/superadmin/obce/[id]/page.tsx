@@ -9,7 +9,7 @@ import { RequireAuth, RequireRole } from '@/components/RequireAuth'
 import { PageHeader } from '@/components/PageHeader'
 import { EventAreaCard } from '@/components/admin/EventAreaCard'
 import { Loading } from '@/components/Loading'
-import { ServicesCostCard, WEEKDAY_NAMES } from '@/components/admin/ServicesCostCard'
+import { ServicesCostCard } from '@/components/admin/ServicesCostCard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -165,9 +165,6 @@ const FIELD_LABELS: Record<string, string> = {
   importAiEnabled: 'Scraping zapnut',
   scrapingPackage: 'Scraping balíček',
   scrapingMaxSourcesOverride: 'Max. zdrojů (ručně)',
-  scrapingSlotDay: 'Den slotu',
-  scrapingSlotHour: 'Hodina slotu',
-  scrapingFrequency: 'Frekvence',
   scrapingMaxInputTokensOverride: 'Limit tokenů (ručně)',
 }
 
@@ -873,60 +870,6 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                       placeholder="podle ceníku"
                       onChange={set('scrapingMaxInputTokensOverride')}
                     />
-                  </Field>
-                </div>
-                <div className="grid grid-cols-3 gap-3">
-                  <Field label="Den">
-                    <Select
-                      value={String(draft.scrapingSlotDay)}
-                      onValueChange={(v) => set('scrapingSlotDay')(Number(v))}
-                    >
-                      <SelectTrigger className="h-11">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {WEEKDAY_NAMES.map((name, i) => (
-                          <SelectItem key={name} value={String(i + 1)}>
-                            {name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field label="Hodina">
-                    <Select
-                      value={String(draft.scrapingSlotHour)}
-                      onValueChange={(v) => set('scrapingSlotHour')(Number(v))}
-                    >
-                      <SelectTrigger className="h-11">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Array.from({ length: 24 }, (_, h) => (
-                          <SelectItem key={h} value={String(h)}>
-                            {h}:00
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field label="Frekvence">
-                    <Select
-                      value={draft.scrapingFrequency}
-                      onValueChange={(v) =>
-                        set('scrapingFrequency')(v as Draft['scrapingFrequency'])
-                      }
-                    >
-                      <SelectTrigger className="h-11">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="weekly">1× týdně</SelectItem>
-                        <SelectItem value="twice_weekly">
-                          2× týdně (bez příplatku)
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
                   </Field>
                 </div>
               </>

@@ -83,3 +83,13 @@ export async function getEventAreaMap(municipalityId: string): Promise<import('@
 export async function getRegionEventAreaMap(microregionId: string): Promise<import('@/lib/events/area').EventAreaMap> {
   return get(`/superadmin/microregions/${microregionId}/event-map`)
 }
+
+export type { ImportProblemRow } from '@/app/api/superadmin/import-problems/route'
+
+/** Every event source with how its reads went lately — the ones with a problem first. */
+export async function getImportProblems(): Promise<{
+  days: number
+  rows: import('@/app/api/superadmin/import-problems/route').ImportProblemRow[]
+}> {
+  return get('/superadmin/import-problems')
+}

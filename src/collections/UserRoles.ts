@@ -503,7 +503,7 @@ export const UserRoles: CollectionConfig = {
       // Someone else took the role away (the obec's admin, or the platform admin) — the holder hears
       // it, rather than finding out from a "Vytvořit" button that's no longer there.
       async ({ doc, req, context }) => {
-        if (context?.accountDeleted || context?.deletingMunicipality || !req.user || String(req.user.id) === String(requiredRelationNumber(doc.user))) return
+        if (context?.accountDeleted || context?.deletingMunicipality || context?.forceDelete || !req.user || String(req.user.id) === String(requiredRelationNumber(doc.user))) return
         if (doc.role !== 'organizer' && doc.role !== 'municipality_admin') return
         const municipality = await req.payload
           .findByID({ collection: 'municipalities', id: requiredRelationNumber(doc.municipality), depth: 0, overrideAccess: true, req })

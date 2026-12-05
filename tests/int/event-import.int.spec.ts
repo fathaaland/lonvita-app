@@ -47,6 +47,7 @@ import { parseIcal } from '@/lib/import/ical'
 import { similarTitles, withoutContacts } from '@/lib/import/normalize'
 import { sourceActivity, type ImportSourceRow } from '@/integrations/payload/import-queries'
 import {
+  knownEventsFor,
   loadImportContext,
   readUrl,
   storeCandidates,
@@ -575,10 +576,9 @@ describe('Import — candidates, approval and access', () => {
     expect(source.url).toBe('https://www.import-obec.cz/kalendar')
     expect(source.label).toBe('import-obec.cz')
     expect(source.ownerConsentAt).toBeTruthy()
-    expect(vi.mocked(enqueueImportEvents)).toHaveBeenCalledWith(
-      { kind: 'source', sourceId: source.id, trigger: 'new_source', requestedBy: admin.id },
-      expect.anything(),
-    )
+    // Not read on its own — only when somebody asks ("Zkontrolovat teď").
+    expect(vi.mocked(enqueueImportEvents)).not.toHaveBeenCalled()
+    expect(source.queuedAt ?? null).toBeNull()
 
     await expect(
       payload.create({
@@ -862,6 +862,39 @@ describe('Import — candidates, approval and access', () => {
       expect(kept.locationText).toBe('Šlakhamerský mlýn, Šlakhamry 222, Hamry nad Sázavou')
       expect(kept.endsAt).toBe(pragueWallTimeToIso(date, '17:00'))
     })
+  })
+
+  it('an event read before is shown to the AI as known, and what it confirms is matched — no page opened, no duplicate', async () => {
+    const detailUrl = 'https://www.import-obec.cz/akce/svatomartinsky-pruvod'
+    const date = inDays(24)
+    await storeAsText([
+      event({ title: 'Svatomartinský průvod', detailUrl, start: { date, time: '17:00' }, locationName: 'Sokolovna' }),
+    ])
+    const countBefore = (await candidatesOf(obec.id)).length
+
+    const known = await knownEventsFor(payload, { municipalityId: obec.id, until: inDays(28), now: new Date() })
+    const mine = known.find((k) => k.event.title === 'Svatomartinský průvod')!
+    expect(mine.ref).toMatch(/^K\d+$/)
+    expect(mine.event.start).toEqual({ date, time: '17:00' })
+    expect(mine.event.detailUrl).toBe(detailUrl)
+
+    // A later run: the AI confirms it under its ref with a new time (lib/import/ai fromSeen).
+    let opened = 0
+    const result = await storeAsText(
+      [{ ...mine.event, start: { date, time: '17:30' }, alreadyRead: true }],
+      deps({
+        fetchUrl: async (url) => {
+          opened++
+          return { url, contentType: 'text/html', body: Buffer.from('<p>detail</p>') }
+        },
+      }),
+    )
+    expect(opened).toBe(0)
+    expect(result.created).toBe(0)
+    expect((await candidatesOf(obec.id)).length).toBe(countBefore)
+    const kept = (await candidatesOf(obec.id)).find((c) => c.title === 'Svatomartinský průvod')!
+    expect(kept.startsAt).toBe(pragueWallTimeToIso(date, '17:30'))
+    await payload.delete({ collection: 'event-import-candidates', id: kept.id, overrideAccess: true })
   })
 
   describe('the main image of an event\'s page — its poster — read by the stronger model', () => {
@@ -1422,11 +1455,8 @@ describe('Import — candidates, approval and access', () => {
       expect(waived.ignoreRobots).toBe(true)
       expect(waived.ignoreRobotsAt).toBeTruthy()
       expect(relationNumber(waived.ignoreRobotsBy)).toBe(admin.id)
-      // Read through right away.
-      expect(vi.mocked(enqueueImportEvents)).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'source', sourceId: source.id, trigger: 'manual' }),
-        expect.anything(),
-      )
+      // Not read on its own — the owner reads it through with "Zkontrolovat teď".
+      expect(vi.mocked(enqueueImportEvents)).not.toHaveBeenCalled()
 
       const result = await processImportEventsJob(
         { kind: 'source', sourceId: source.id, trigger: 'manual' },
@@ -1546,13 +1576,20 @@ describe('Import — candidates, approval and access', () => {
     expect(await noticesFor('Zdroj akcí je pozastavený')).toBe(1)
   })
 
-  it('a read is shown waiting, then running, then done', async () => {
+  it('a read asked for is shown waiting, then running, then done', async () => {
     const source = await payload.create({
       collection: 'event-sources',
       data: { municipality: obec.id, url: 'https://obec-prubeh.test/akce' },
       overrideAccess: true,
     })
-    expect(source.queuedAt).toBeTruthy()
+    // Never read on its own — only "Načíst akce" (api/import/sources/[id]/run) puts it in line.
+    expect(source.queuedAt ?? null).toBeNull()
+    await payload.update({
+      collection: 'event-sources',
+      id: source.id,
+      data: { queuedAt: new Date().toISOString() },
+      overrideAccess: true,
+    })
     let seenWhileRunning: { runningSince?: string | null; queuedAt?: string | null } | null = null
     await processImportEventsJob(
       { kind: 'source', sourceId: source.id, trigger: 'manual' },
@@ -1580,7 +1617,7 @@ describe('Import — candidates, approval and access', () => {
     expect(done.runningSince ?? null).toBeNull()
     expect(done.lastRunAt).toBeTruthy()
 
-    // Switched off and back on — read again, waiting first.
+    // Switched off and back on — not read again until someone asks.
     await payload.update({
       collection: 'event-sources',
       id: source.id,
@@ -1595,7 +1632,7 @@ describe('Import — candidates, approval and access', () => {
       user: admin,
       overrideAccess: false,
     })
-    expect(new Date(back.queuedAt!).getTime()).toBeGreaterThan(new Date(done.lastRunAt!).getTime())
+    expect(back.queuedAt ?? null).toBeNull()
   })
 
   it('an obec that does not pay for the AI import is read without it — and its admins hear why', async () => {

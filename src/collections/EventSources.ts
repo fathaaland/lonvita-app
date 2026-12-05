@@ -16,8 +16,6 @@ import { getAdministeredMunicipalityIds } from './access/shared'
 import { auditDeletion, writeAuditLog } from './shared/auditLog'
 import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { ImportFetchError, normalizeSourceUrl } from '@/lib/import/fetch'
-import { enqueueImportEvents } from '@/lib/queue/queues'
-import { logger, serializeError } from '@/lib/logger'
 import { relationId } from '@/lib/relations'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
 
@@ -109,8 +107,8 @@ const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operatio
     enabled: data.enabled !== false,
     createdBy: req.user?.id ?? null,
     ownerConsentAt: req.user ? new Date().toISOString() : null,
-    // Read straight away (readNewSource) — the panel shows it waiting.
-    queuedAt: data.enabled !== false ? new Date().toISOString() : null,
+    // Not read until somebody asks ("Zkontrolovat teď") — nothing in the import runs on its own.
+    queuedAt: null,
   }
 }
 
@@ -118,8 +116,7 @@ const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operatio
 const ROBOTS_ERROR_CODES = new Set(['robots_disallowed', 'robots_unavailable'])
 
 /** Who let the import past the web's robots.txt, and when — set with the switch, cleared with it.
- * A source switched back on, or just let past robots.txt, is read right away (readNewSource) — the
- * panel shows it waiting. */
+ * Neither that nor switching a source back on reads it: only "Zkontrolovat teď" does. */
 const recordSourceChange: CollectionBeforeChangeHook = async ({ data, originalDoc, operation, req }) => {
   if (operation !== 'update' || !data) return data
   const now = new Date().toISOString()
@@ -174,7 +171,6 @@ const recordSourceChange: CollectionBeforeChangeHook = async ({ data, originalDo
     ...(waiverChanged
       ? { ignoreRobotsAt: waived ? now : null, ignoreRobotsBy: waived ? (req.user?.id ?? null) : null }
       : {}),
-    ...((switchedOn || (waiverChanged && waived)) && enabled ? { queuedAt: now } : {}),
   }
 }
 
@@ -190,12 +186,9 @@ const refuseBulkUpdate: CollectionBeforeOperationHook = async ({ args, operation
   throw new APIError('Zdroje akcí se mění jen po jednom.', 403)
 }
 
-/** A new source is read straight away — the owner sees what it brings without waiting for the next
- * night; so is one switched back on, and one just let past its web's robots.txt. Never blocks
- * saving it. */
-const readNewSource: CollectionAfterChangeHook = async ({ doc, operation, previousDoc, req }) => {
-  const switchedOn = operation === 'update' && doc.enabled && !previousDoc?.enabled
-  const waived = operation === 'update' && doc.ignoreRobots && !previousDoc?.ignoreRobots
+/** Who added a source, and who let it past its web's robots.txt — kept in the audit log. Reading it
+ * is left to its owner ("Zkontrolovat teď"): nothing in the import runs on its own. */
+const auditSourceChange: CollectionAfterChangeHook = async ({ doc, operation, previousDoc, req }) => {
   if (operation === 'update' && Boolean(doc.ignoreRobots) !== Boolean(previousDoc?.ignoreRobots)) {
     // The owner's word that they run the web (the obec, or the organizer's organization) — kept with who gave it.
     writeAuditLog(req.payload, {
@@ -220,28 +213,6 @@ const readNewSource: CollectionAfterChangeHook = async ({ doc, operation, previo
       metadata: { url: doc.url, ownerConsent: Boolean(doc.ownerConsentAt) },
     })
   }
-  if ((operation === 'create' && doc.enabled) || switchedOn || (waived && doc.enabled)) {
-    // Let past robots.txt: read through now, whatever was (or wasn't) read before.
-    const trigger = operation === 'create' ? 'new_source' : waived ? 'manual' : 'daily'
-    // A moment's delay: this still runs inside the request's transaction.
-    await enqueueImportEvents(
-      {
-        kind: 'source',
-        sourceId: doc.id,
-        trigger,
-        requestedBy: req.user?.id ?? null,
-      },
-      // A source switched off and on again over and over is one read, not one per click — each kind
-      // of read on its own, so a waiver given right after adding the source still gets its read.
-      { delay: 3_000, deduplication: { id: `import-source-read-${doc.id}-${trigger}`, ttl: 60_000 } },
-    ).catch((error) =>
-      logger.warn('New import source not queued', {
-        event: 'import.source_enqueue_failed',
-        sourceId: doc.id,
-        ...serializeError(error),
-      }),
-    )
-  }
   return doc
 }
 
@@ -256,8 +227,7 @@ const hiddenSystemField = {
  * A page events are read from — the obec's own web calendar, the cultural centre's program, a public
  * Google Calendar — kept by an obec, looked after by its admins, or by one of its organizers for
  * their organization (access/import); either way within the obec's scraping package. The
- * worker checks every enabled one each night and reads it through once a week (and right after it's
- * added); what it finds waits for the owner in EventImportCandidates, and events already taken over
+ * worker reads it only when its owner asks ("Zkontrolovat teď" — never on a schedule); what it finds waits for the owner in EventImportCandidates, and events already taken over
  * from it are kept in step with it (lib/import/sync).
  */
 export const EventSources: CollectionConfig = {
@@ -352,6 +322,7 @@ export const EventSources: CollectionConfig = {
       options: [
         { label: 'iCal', value: 'ical' },
         { label: 'schema.org', value: 'jsonld' },
+        { label: 'API webu (JSON)', value: 'api' },
         { label: 'HTML (AI)', value: 'html' },
         { label: 'RSS/Atom (AI)', value: 'feed' },
         { label: 'PDF (AI)', value: 'pdf' },
@@ -416,7 +387,7 @@ export const EventSources: CollectionConfig = {
     ],
     beforeValidate: [prepareSource],
     beforeChange: [recordSourceChange],
-    afterChange: [readNewSource],
+    afterChange: [auditSourceChange],
     afterDelete: [
       auditDeletion<{ url?: string; municipality?: number | { id: number } | null }>((doc) => ({
         municipality: Number(relationId(doc.municipality)) || null,

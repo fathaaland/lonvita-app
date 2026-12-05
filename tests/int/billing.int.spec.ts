@@ -10,7 +10,6 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
   enqueueEmail: vi.fn(async () => undefined),
 }))
 
-import { enqueueImportEvents } from '@/lib/queue/queues'
 import {
   countActiveUsers,
   takeActiveUserSnapshot,
@@ -27,11 +26,6 @@ import { licencePeriodOf, pragueMonthKey } from '@/lib/billing/period'
 import { billingCsv, billingRowsFor } from '@/lib/billing/report'
 import { checkScrapingCost } from '@/lib/billing/scraping-cost'
 import { getMunicipalityServices, withoutPrices } from '@/lib/services/municipality-services'
-
-import {
-  isObecSlot,
-  processScanEventSourcesJob,
-} from '../../worker/src/processors/scan-event-sources.processor'
 
 let payload: Payload
 const STAMP = Date.now()
@@ -354,107 +348,6 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
     expect(restored.importAiEnabled).toBe(true)
   })
 
-  it("reads an obec's sources in its weekly slot only — and a suspended one's never", async () => {
-    // Monday 2. 11. 2026, 9:30 in Prague (CET).
-    const mondayNine = new Date('2026-11-02T08:30:00Z')
-    expect(isObecSlot({ scrapingSlotDay: 1, scrapingSlotHour: 9 }, mondayNine)).toBe(true)
-    expect(isObecSlot({ scrapingSlotDay: 1, scrapingSlotHour: 10 }, mondayNine)).toBe(false)
-    expect(isObecSlot({ scrapingSlotDay: 2, scrapingSlotHour: 9 }, mondayNine)).toBe(false)
-    // Twice a week: the slot day and three days later (Friday → Monday).
-    expect(
-      isObecSlot(
-        { scrapingSlotDay: 5, scrapingSlotHour: 9, scrapingFrequency: 'twice_weekly' },
-        mondayNine,
-      ),
-    ).toBe(true)
-
-    await payload.update({
-      collection: 'municipalities',
-      id: obec.id,
-      data: {
-        importAiEnabled: true,
-        scrapingSlotDay: 1,
-        scrapingSlotHour: 9,
-        scrapingMaxSourcesOverride: 5,
-      },
-      overrideAccess: true,
-    })
-    const source = await payload.create({
-      collection: 'event-sources',
-      data: { municipality: obec.id, url: `https://slot-${STAMP}.cz/akce` },
-      overrideAccess: true,
-    })
-    vi.mocked(enqueueImportEvents).mockClear()
-    await processScanEventSourcesJob({}, mondayNine)
-    expect(vi.mocked(enqueueImportEvents)).toHaveBeenCalledWith(
-      { kind: 'source', sourceId: source.id, trigger: 'weekly' },
-      expect.objectContaining({ jobId: `import-source-${source.id}-2026-11-02` }),
-    )
-
-    await payload.update({
-      collection: 'municipalities',
-      id: obec.id,
-      data: { billingStatus: 'suspended' },
-      overrideAccess: true,
-    })
-    vi.mocked(enqueueImportEvents).mockClear()
-    await processScanEventSourcesJob({}, mondayNine)
-    expect(
-      vi
-        .mocked(enqueueImportEvents)
-        .mock.calls.some(([data]) => 'sourceId' in data && data.sourceId === source.id),
-    ).toBe(false)
-    await payload.update({
-      collection: 'municipalities',
-      id: obec.id,
-      data: { billingStatus: 'active' },
-      overrideAccess: true,
-    })
-    await payload.delete({ collection: 'event-sources', id: source.id, overrideAccess: true })
-  })
-
-  it('catches up a source whose slot went by unread (the worker was down that hour)', async () => {
-    await payload.update({
-      collection: 'municipalities',
-      id: obec.id,
-      data: { importAiEnabled: true, billingStatus: 'active', scrapingSlotDay: 1, scrapingSlotHour: 3 },
-      overrideAccess: true,
-    })
-    const source = await payload.create({
-      collection: 'event-sources',
-      data: { municipality: obec.id, url: `https://catch-up-${STAMP}.cz/akce` },
-      overrideAccess: true,
-    })
-    // A Tuesday morning (not the slot, which is 3:00) at least two days from now — a new source is
-    // marked as queued with the real clock, and a fixed date in the past would count that mark as
-    // fresh (younger than six hours before "now"), so the source would never look overdue. Last read
-    // 8 days before it.
-    const tuesday = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
-    tuesday.setUTCHours(8, 30, 0, 0)
-    while (tuesday.getUTCDay() !== 2) tuesday.setUTCDate(tuesday.getUTCDate() + 1)
-    await payload.db.updateOne({
-      collection: 'event-sources',
-      id: source.id,
-      data: { lastRunAt: new Date(tuesday.getTime() - 8 * 24 * 60 * 60 * 1000).toISOString() },
-    })
-    const queuedFor = () =>
-      vi.mocked(enqueueImportEvents).mock.calls.some(([data]) => 'sourceId' in data && data.sourceId === source.id)
-    vi.mocked(enqueueImportEvents).mockClear()
-    await processScanEventSourcesJob({}, tuesday)
-    expect(queuedFor()).toBe(true)
-
-    // Read two days ago: nothing missed, nothing to catch up.
-    await payload.db.updateOne({
-      collection: 'event-sources',
-      id: source.id,
-      data: { lastRunAt: new Date(tuesday.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString() },
-    })
-    vi.mocked(enqueueImportEvents).mockClear()
-    await processScanEventSourcesJob({}, tuesday)
-    expect(queuedFor()).toBe(false)
-    await payload.delete({ collection: 'event-sources', id: source.id, overrideAccess: true })
-  })
-
   it("puts every obec in the month's overview and its CSV — opened by Czech Excel, no formulas", async () => {
     // The snapshot above was taken this month (real clock): it's the count at the end of the month
     // before, so that month's overview carries it.
@@ -470,12 +363,12 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`)
   })
 
-  it("puts in the month's overview everything to bill — SMS overage, first set-ups (no surcharge for extra sources nor twice a week) — and the AI cost", async () => {
+  it("puts in the month's overview everything to bill — SMS overage, first set-ups (no surcharge for extra sources) — and the AI cost", async () => {
     const fresh = await payload.create({
       collection: 'municipalities',
       data: {
         name: `Billing items ${STAMP}`, lat: 49.4, lng: 15.2, eventRadiusKm: 15, rulesForCreation: 'approved_organizers',
-        smsEnabled: true, importAiEnabled: true, scrapingPackage: 'm', scrapingMaxSourcesOverride: 14, scrapingFrequency: 'twice_weekly',
+        smsEnabled: true, importAiEnabled: true, scrapingPackage: 'm', scrapingMaxSourcesOverride: 14,
       } as never,
       overrideAccess: true,
     })
@@ -531,7 +424,6 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
       expect(rows.find((r) => r.municipalityId === fresh.id)).toMatchObject({
         enabledSources: 11,
         maxSources: 14,
-        scrapingFrequency: '2× týdně',
         scrapingYearlyCzk: 12_000,
         smsOveragePartsMonth: 3,
         smsOverageCzkMonth: 7.5,

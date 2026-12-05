@@ -88,9 +88,6 @@ export type MunicipalityServices = {
     maxSources: number
     enabledSources: number
     totalSources: number
-    slotDay: number
-    slotHour: number
-    frequency: 'weekly' | 'twice_weekly'
     maxInputTokensPerRun: number
     /** What the package itself allows (the platform may allow more, at no extra price). */
     packageMaxSources: number
@@ -133,9 +130,6 @@ type BillingDoc = Pick<
   | 'smsPackage'
   | 'smsQuotaOverride'
   | 'importAiEnabled'
-  | 'scrapingSlotDay'
-  | 'scrapingSlotHour'
-  | 'scrapingFrequency'
 >
 
 export async function getMunicipalityServices(
@@ -177,7 +171,6 @@ export async function getMunicipalityServices(
   const smsPackage = isPackageKey(m.smsPackage) ? m.smsPackage : 's'
   const smsEnabled = m.smsEnabled === true
   const smsPrice = catalog.smsPackages[smsPackage].yearlyPriceCzk
-  const frequency = m.scrapingFrequency === 'twice_weekly' ? 'twice_weekly' : 'weekly'
   const enabledSources = sources.docs.filter((s) => s.enabled).length
   const scrapingFree = quote.scrapingSFree && scraping.package === 's'
   const scrapingPrice = scrapingFree ? 0 : scrapingYearlyPriceOf(catalog, scraping.package)
@@ -232,9 +225,6 @@ export async function getMunicipalityServices(
       maxSources: scraping.maxSources,
       enabledSources,
       totalSources: sources.docs.length,
-      slotDay: m.scrapingSlotDay ?? 1,
-      slotHour: m.scrapingSlotHour ?? 2,
-      frequency,
       maxInputTokensPerRun: scraping.maxInputTokensPerRun,
       packageMaxSources: catalog.scrapingPackages[scraping.package].maxSources,
       yearlyPriceCzk: scrapingPrice,
