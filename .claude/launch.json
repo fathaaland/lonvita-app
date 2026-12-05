@@ -4,8 +4,28 @@
     {
       "name": "lonvita-dev",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["dev"],
+      "runtimeArgs": [
+        "dev"
+      ],
       "port": 3000
+    },
+    {
+      "name": "lonvita-responsive",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/daviddobrovolny/Projects/lonvita-app-responsive && pnpm exec next dev --port 3001"
+      ],
+      "port": 3001
+    },
+    {
+      "name": "lonvita-prod",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "export $(grep -E '^(DATABASE_URI|REDIS_URL|PAYLOAD_SECRET|S3_[A-Z_]+)=' .env | xargs) && unset DATABASE_URI_READ && export NEXT_PUBLIC_APP_URL=http://localhost:3002 && exec pnpm exec next start --port 3002"
+      ],
+      "port": 3002
     }
   ]
 }
