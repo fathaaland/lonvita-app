@@ -423,27 +423,11 @@ const billingFields: Field[] = [
   },
   // How many sources it may have, other than the package's.
   { name: 'scrapingMaxSourcesOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  // Retired with the weekly scan — event sources are read only when somebody asks. Kept (hidden) until
+  // a later migration drops the columns (two steps: code first, then the schema).
+  { name: 'scrapingSlotDay', type: 'number', min: 1, max: 7, defaultValue: 1, access: platformOnlyField, admin: { hidden: true } },
+  { name: 'scrapingSlotHour', type: 'number', min: 0, max: 23, defaultValue: 2, access: platformOnlyField, admin: { hidden: true } },
   {
-    // The weekly slot agreed with the obec — ISO weekday (1 = Monday) and the hour, Prague time.
-    name: 'scrapingSlotDay',
-    type: 'number',
-    min: 1,
-    max: 7,
-    defaultValue: 1,
-    access: platformOnlyField,
-    admin: { position: 'sidebar' },
-  },
-  {
-    name: 'scrapingSlotHour',
-    type: 'number',
-    min: 0,
-    max: 23,
-    defaultValue: 2,
-    access: platformOnlyField,
-    admin: { position: 'sidebar' },
-  },
-  {
-    // Twice a week: the slot and again three days later.
     name: 'scrapingFrequency',
     type: 'select',
     defaultValue: 'weekly',
@@ -452,7 +436,7 @@ const billingFields: Field[] = [
       { label: '2× týdně', value: 'twice_weekly' },
     ],
     access: platformOnlyField,
-    admin: { position: 'sidebar' },
+    admin: { hidden: true },
   },
   // Input tokens one run may use, other than the price list's safety net.
   { name: 'scrapingMaxInputTokensOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },

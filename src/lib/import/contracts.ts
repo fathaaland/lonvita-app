@@ -31,6 +31,9 @@ export type ExtractedEvent = {
   cancelled: boolean
   /** The source's own stable id (iCal UID + occurrence). */
   externalId: string | null
+  /** Already read before (a candidate of the obec's): the AI only confirmed it's still listed, and
+   * its date, time, place or cancellation as they stand — its page and poster aren't read again. */
+  alreadyRead?: boolean
 }
 
 /** Why a candidate isn't ready to approve as it is — or something the admin should look at. */
