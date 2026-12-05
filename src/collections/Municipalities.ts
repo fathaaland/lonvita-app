@@ -202,6 +202,9 @@ const platformOnlyField = { read: platformAdmin, create: platformAdmin, update: 
 /** Whether the obec has a service is no secret — the app leaves out what it doesn't pay for (no
  * "you'll get an SMS" without SMS); only the platform switches it. */
 const serviceSwitchField = { create: platformAdmin, update: platformAdmin }
+/** Part of the contract — the obec's name, centre and radius bound the licence and the import area,
+ * so an obec admin reads them but only the platform changes them. */
+const contractField = { create: platformAdmin, update: platformAdmin }
 
 /**
  * What the obec has bought (Balíčky služeb, lib/billing) — the yearly licence, the SMS and scraping
@@ -391,9 +394,9 @@ const billingFields: Field[] = [
     admin: { hidden: true },
   },
   // An individual yearly price instead of the band's (Žďár: 120 000).
-  { name: 'licenceCustomYearlyCzk', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  { name: 'licenceCustomYearlyCzk', type: 'number', min: 0, label: 'Individuální cena licence (Kč/rok bez DPH)', access: platformOnlyField, admin: { position: 'sidebar' } },
   // An individual one-off implementation fee instead of the price list's.
-  { name: 'implementationFeeCzk', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  { name: 'implementationFeeCzk', type: 'number', min: 0, label: 'Implementace (Kč bez DPH)', access: platformOnlyField, admin: { position: 'sidebar' } },
   {
     name: 'smsPackage',
     type: 'select',
@@ -662,6 +665,7 @@ export const Municipalities: CollectionConfig = {
       type: 'text',
       required: true,
       label: 'Municipality Name',
+      access: contractField,
     },
     {
       name: 'description',
@@ -670,6 +674,7 @@ export const Municipalities: CollectionConfig = {
     {
       name: 'lat',
       type: 'number',
+      access: contractField,
       required: true,
       admin: {
         description:
@@ -679,11 +684,13 @@ export const Municipalities: CollectionConfig = {
     {
       name: 'lng',
       type: 'number',
+      access: contractField,
       required: true,
     },
     {
       name: 'eventRadiusKm',
       type: 'number',
+      access: contractField,
       required: true,
       defaultValue: 15,
       admin: {

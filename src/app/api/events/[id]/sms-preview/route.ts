@@ -49,8 +49,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const allowance = await smsAllowanceOf(payload, municipalityId, new Date())
   if (!allowance.active) return NextResponse.json({ sms: false })
 
-  const { userIds } = await getEventRegistrants(payload, event.id, requiredRelationNumber(event.organizer))
-  const reachable = await findSmsReachable(payload, userIds)
+  // The same recipients the cancellation job texts: approved registrants, at most one per place.
+  const { smsUserIds } = await getEventRegistrants(payload, event.id, requiredRelationNumber(event.organizer))
+  const reachable = await findSmsReachable(payload, smsUserIds.slice(0, event.capacity ?? 0))
   const parts = smsPartsOf(cancellationSmsText(event.title, event.dateTime))
   const held = await smsPartsHeld(municipalityId)
   const plan = planCancellationSms(reachable, parts, allowance, held)

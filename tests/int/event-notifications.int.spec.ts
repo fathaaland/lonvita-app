@@ -318,6 +318,8 @@ describe('Event edit/cancel notifications fanned out by the worker', () => {
       const job = lastCancelledJob()
       expect(job.eventId).toBe(event.id)
       expect(job.userIds.map(Number).sort()).toEqual([approved.id, pending.id].sort())
+      // SMS only to who holds a place — a pending registrant hears it in-app and by e-mail.
+      expect(job.smsUserIds?.map(Number)).toEqual([approved.id])
       expect(job.registrationIds.map(Number).sort()).toEqual([...registrationIds].sort())
 
       expect(await processEventCancelledJob(job, { jobId: '7' })).toEqual({ notified: 2 })
@@ -409,13 +411,13 @@ describe('Event edit/cancel notifications fanned out by the worker', () => {
         ])
         await clearSmsReservations(municipality.id)
 
-        // With a quota of 2 both fit.
+        // With a quota of 2 there'd be room for both — but a pending registrant holds no place and
+        // gets no SMS (audit 30. 11.: 600 pending on a 10-place event would drain the obec's quota).
         vi.clearAllMocks()
         await payload.update({ collection: 'municipalities', id: municipality.id, data: { smsQuotaOverride: 2 }, overrideAccess: true })
         await processEventCancelledJob(job, { jobId: '10c' })
         expect(vi.mocked(enqueueSms).mock.calls.map((c) => c[0].requestId)).toEqual([
           `event-cancelled-${event.id}-10c-${approved.id}`,
-          `event-cancelled-${event.id}-10c-${pending.id}`,
         ])
         await clearSmsReservations(municipality.id)
       } finally {

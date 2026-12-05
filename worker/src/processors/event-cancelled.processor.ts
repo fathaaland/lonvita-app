@@ -78,11 +78,14 @@ export const processEventCancelledJob = async (
   const municipalityId = data.municipalityId ?? relationNumber(event?.municipality)
   // A bigger event (unlimited included) hears it in-app and by e-mail only — both the pořadatel and
   // the participants were told so up front. Unknown capacity (an old job, event gone): no SMS.
-  const smsAllowed = smsSentForCapacity(data.capacity ?? event?.capacity)
+  const capacity = data.capacity ?? event?.capacity
+  const smsAllowed = smsSentForCapacity(capacity)
+  // Never more texts than there are places — however many signed up while waiting for approval.
+  const smsUserIds = (data.smsUserIds ?? data.userIds).slice(0, typeof capacity === 'number' ? capacity : 0)
   const sms: SmsOutcome =
     municipalityId === null || !smsAllowed
       ? { wanted: 0, queued: 0, withheld: 0 }
-      : await sendCancellationSms(payload, municipalityId, data.userIds, data.title, announcementId, {
+      : await sendCancellationSms(payload, municipalityId, smsUserIds, data.title, announcementId, {
           // Whose event it was — the obec sees in its overview who used its SMS package.
           organizationId: data.organizationId ?? relationNumber(event?.organization),
           startsAt,
