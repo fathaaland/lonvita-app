@@ -44,6 +44,9 @@ const authenticateViaPayloadToken = async ({ headers, payload }: AuthStrategyFun
     const user = await payload.findByID({
       id: decoded.id as number,
       collection: decoded.collection as 'users',
+      // Runs on every signed-in request: the account row only, no relations populated (the default
+      // depth would add a query per relation to the hottest path in the app).
+      depth: 0,
       overrideAccess: true,
     })
 

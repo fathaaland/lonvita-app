@@ -189,11 +189,40 @@ const keepAliveUntilSettled = (promise: Promise<unknown>) => {
   context?.get?.()?.waitUntil?.(promise)
 }
 
+/**
+ * The table copy must not add to the load of a database that is already failing. After this many
+ * failed writes in a row the sink is left alone for SINK_PAUSE_MS (console and drain only), then
+ * one write tries again. Per process, like the repeat window.
+ */
+export const SINK_FAILURES_TO_PAUSE = 3
+export const SINK_PAUSE_MS = 30_000
+/** Writes in flight past which system lines wait for the drain instead — a burst of errors must not
+ * take the connections the requests themselves need. Security events still go in. */
+export const MAX_PENDING_SYSTEM_WRITES = 20
+
+let sinkFailures = 0
+let sinkPausedUntil = 0
+
+/** For tests: close the circuit again. */
+export const resetLogSinkCircuit = (): void => {
+  sinkFailures = 0
+  sinkPausedUntil = 0
+}
+
 const store = (entry: StoredLogEntry) => {
   if (!sink) return
+  if (Date.now() < sinkPausedUntil) return
+  if (entry.kind === 'system' && pending.size >= MAX_PENDING_SYSTEM_WRITES) return
   // A log that cannot be written must never break the request that wrote it — nor log itself
   // again, which would loop. The console line already carries the content.
-  const write = sink(entry).catch((error: unknown) => {
+  const write = sink(entry).then(() => {
+    sinkFailures = 0
+  }, (error: unknown) => {
+    sinkFailures++
+    if (sinkFailures >= SINK_FAILURES_TO_PAUSE) {
+      sinkPausedUntil = Date.now() + SINK_PAUSE_MS
+      sinkFailures = 0
+    }
     console.error(
       JSON.stringify({
         level: 'error',
