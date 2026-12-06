@@ -52,6 +52,10 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: node scripts/check-migration-lock-timeout.mjs "$BASE_REF"
+      # Every table says how its rows belong to an obec (municipality_id) and what keeps it from
+      # growing for ever — a new collection without that decision fails here (scripts/data-tables.json).
+      - name: Every table has an obec key and a growth rule
+        run: node scripts/check-data-tables.mjs
       # Blocks on critical advisories only — the high ones (48 when this was added) are being worked off;
       # tighten to --audit-level high once they're gone.
       - name: Audit production dependencies

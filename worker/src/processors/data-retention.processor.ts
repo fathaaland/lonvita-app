@@ -23,6 +23,7 @@ const cutoffsFor = (now: Date, r: Retention) => ({
   decidedRequest: daysBefore(now, r.decidedRequestDays).toISOString(),
   importRun: daysBefore(now, r.importRunDays).toISOString(),
   systemLog: daysBefore(now, r.systemLogDays).toISOString(),
+  billingLedger: monthsBefore(now, r.billingLedgerMonths).toISOString(),
   securityEvent: monthsBefore(now, r.securityEventMonths).toISOString(),
   organizerRequest: monthsBefore(now, r.organizerRequestMonths).toISOString(),
   staleEventData: monthsBefore(now, r.staleEventDataMonths).toISOString(),
@@ -194,6 +195,30 @@ const stepsFor = (r: Retention): Step[] => [
     select: (c, afterId, limit) => sql`
       SELECT r.id FROM import_runs r
       WHERE r.started_at < ${c.importRun}::timestamptz
+        AND r.id > ${afterId}
+      ORDER BY r.id LIMIT ${limit}`,
+    purge: deleteRows,
+  },
+  {
+    // The billing ledgers past the limitation period — nothing points at a row, every bill that used
+    // it has long been settled.
+    name: 'old-usage-events',
+    collection: 'usage-events',
+    rule: `recorded ${r.billingLedgerMonths}+ months ago`,
+    select: (c, afterId, limit) => sql`
+      SELECT r.id FROM usage_events r
+      WHERE r.created_at < ${c.billingLedger}::timestamptz
+        AND r.id > ${afterId}
+      ORDER BY r.id LIMIT ${limit}`,
+    purge: deleteRows,
+  },
+  {
+    name: 'old-sms-messages',
+    collection: 'sms-messages',
+    rule: `sent ${r.billingLedgerMonths}+ months ago`,
+    select: (c, afterId, limit) => sql`
+      SELECT r.id FROM sms_messages r
+      WHERE r.created_at < ${c.billingLedger}::timestamptz
         AND r.id > ${afterId}
       ORDER BY r.id LIMIT ${limit}`,
     purge: deleteRows,
@@ -404,6 +429,7 @@ export const processDataRetentionJob = async ({
   enforceSteps = retentionEnforcedSteps(),
   now = new Date(),
 }: { mode?: RetentionMode; enforceSteps?: Set<string>; now?: Date } = {}): Promise<DataRetentionJobResult> => {
+  const started = Date.now()
   const payload = await getWorkerPayload()
   const retention = await getRetention(payload)
   const cutoffs = cutoffsFor(now, retention)
@@ -427,6 +453,7 @@ export const processDataRetentionJob = async ({
     }
   }
 
+  const durationMs = Date.now() - started
   const enforced = all.filter((step) => modeOf(step.name) === 'enforce').map((step) => step.name)
   if (enforced.length > 0) {
     // That the rules were applied at all, and when — also on a night nothing was due.
@@ -434,10 +461,10 @@ export const processDataRetentionJob = async ({
       action: 'data-retention.run',
       targetCollection: 'audit-log',
       targetId: cutoffs.now,
-      metadata: { steps, failed, cutoffs, ...(mode === 'enforce' ? {} : { enforced }) },
+      metadata: { steps, failed, cutoffs, durationMs, ...(mode === 'enforce' ? {} : { enforced }) },
     }).catch((error) => logger.error('Data retention run not recorded', { event: 'retention.run_record_failed', ...serializeError(error) }))
   }
 
-  logger[failed.length > 0 ? 'error' : 'info']('Data retention finished', { event: 'retention.finished', mode, enforced, steps, failed })
-  return { mode, steps, failed }
+  logger[failed.length > 0 ? 'error' : 'info']('Data retention finished', { event: 'retention.finished', mode, enforced, steps, failed, durationMs })
+  return { mode, steps, failed, durationMs }
 }

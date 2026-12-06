@@ -335,6 +335,9 @@ export type DataRetentionJobResult = {
   steps: Record<string, DataRetentionStepResult>
   /** Steps that threw — the others ran regardless. */
   failed: string[]
+  /** How long the whole run took — the monthly capacity overview (scripts/capacity.sql) watches it:
+   * a run of minutes is the trigger for partitioning the logs. */
+  durationMs: number
 }
 
 /**
