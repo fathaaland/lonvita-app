@@ -66,8 +66,13 @@ export function TopNav() {
   return (
     // A frosted pill floating over the page (design "vlnka") — the page scrolls under it.
     <header className="hidden sm:block sticky top-0 z-40 px-6 pt-3 lg:px-10 xl:px-16">
-      <div className="glass-bar mx-auto w-full 2xl:max-w-[1568px] h-14 rounded-full shadow-soft pl-5 pr-2 flex items-center gap-4">
-        <Link href="/" className="shrink-0 rounded-full" aria-label="Lonvita – domů">
+      <div className="glass-bar mx-auto w-full 2xl:max-w-[1568px] h-14 rounded-full shadow-soft px-1.5 flex items-center gap-3">
+        {/* Shaped like the links beside it — a 44 px pill, so its focus ring sits evenly around the logo. */}
+        <Link
+          href="/"
+          className="shrink-0 inline-flex h-11 items-center rounded-full pl-3 pr-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Lonvita – domů"
+        >
           <LonvitaLogo size="sm" />
         </Link>
         <nav aria-label="Hlavní" className="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto [scrollbar-width:none]">
