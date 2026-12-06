@@ -113,7 +113,7 @@ export async function addImportSource(
     label: label?.trim() || undefined,
     // The form asks first: the web is theirs, or its operator lets them take events from it.
     ownerConsent: true,
-  })
+  }, { idempotent: true })
   return mapSource(doc)
 }
 
@@ -145,7 +145,7 @@ export async function importFromText(
   const result = await post<{ jobId?: string | null }>('/import/text', {
     municipalityId: Number(municipalityId),
     text,
-  })
+  }, { idempotent: true })
   return { jobId: result?.jobId ?? null }
 }
 

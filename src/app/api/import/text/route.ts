@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
+import { withIdempotency } from '@/lib/idempotency'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -18,6 +19,10 @@ const MIN_TEXT_LENGTH = 20
  * (`jobId`: its ImportRuns record shows how it went — the panel watches it)
  */
 export async function POST(request: Request) {
+  return withIdempotency(request, () => queueText(request))
+}
+
+async function queueText(request: Request) {
   const payload = await getPayload({ config })
   const { user } = await payload.auth({ headers: request.headers })
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

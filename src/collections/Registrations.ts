@@ -28,6 +28,7 @@ import { deletedAtField } from './shared/softDelete'
 import { requiredRelationNumber } from '@/lib/relations'
 import { afterCommit, deferredUntilCommit } from '@/lib/after-commit'
 import { lockRow, lockRowOrRefuse } from '@/lib/db-lock'
+import { readOperationalSwitches } from '@/lib/operational-switches'
 
 /** Who takes up the event's places: participants. A volunteer helping run it (an accepted
  * VolunteerInvitation) never uses up a participant's spot. */
@@ -605,6 +606,25 @@ const lockAttendanceOnceMarked: CollectionBeforeOperationHook = async ({ args, o
  * there as themselves, a participant like any other. Like lockAttendanceOnceMarked,
  * only when access control applies (every REST request); a platform admin may always.
  */
+/**
+ * The platform paused sign-ups for this event (globals/OperationalSwitches — a swamped event, a
+ * suspicious wave): a new registration is refused with a message to try again later. Existing
+ * registrations stay; cancelling still works. Only when access control applies; a platform admin may.
+ */
+const guardPausedRegistration: CollectionBeforeOperationHook = async ({ args, operation, req }) => {
+  if (operation !== 'create') return args
+  const { data, overrideAccess } = args as { data?: { event?: unknown }; overrideAccess?: boolean }
+  if (overrideAccess === true || req.user?.role === 'admin') return args
+  const raw = data?.event
+  const eventId = Number(typeof raw === 'object' && raw !== null ? (raw as { id?: unknown }).id : raw)
+  if (!Number.isInteger(eventId)) return args
+  const { registrationsPausedEventIds } = await readOperationalSwitches(req.payload, Date.now(), req)
+  if (registrationsPausedEventIds.includes(eventId)) {
+    throw new APIError('Přihlašování na tuhle akci je teď dočasně pozastavené. Zkuste to prosím za chvíli.', 503)
+  }
+  return args
+}
+
 const guardStatusChange: CollectionBeforeOperationHook = async ({ args, operation, req }) => {
   if (operation !== 'update') return args
   const { data, id, overrideAccess } = args as {
@@ -1125,6 +1145,7 @@ export const Registrations: CollectionConfig = {
       },
     ],
     beforeOperation: [
+      guardPausedRegistration,
       refuseBulkUpdate,
       guardRegistrationWindow,
       guardStatusChange,

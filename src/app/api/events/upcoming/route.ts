@@ -10,7 +10,9 @@ const MAX_MUNICIPALITIES = 100
 
 // A minute on the CDN, served stale for five more while it refreshes: a new or edited event shows
 // up on the listing within about a minute, and a rush of visitors costs one query a minute.
-const cacheHeaders = { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' }
+// stale-if-error: with the database down (the query throws → 500) the CDN keeps serving the last
+// listing for a day instead of the error — an old listing beats an empty home page.
+const cacheHeaders = { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300, stale-if-error=86400' }
 /** A signed-in viewer's own read (`?fresh=1`) — past the CDN, so what they just took over, created
  * or edited shows at once. The CDN keys by URL, so it never hands this out to anybody else. */
 const freshHeaders = { 'Cache-Control': 'private, no-store' }

@@ -55,6 +55,6 @@ export async function GET(request: Request) {
   // this route for its live numbers, so the cache is what carries a rush on one event.
   return NextResponse.json(
     { counts },
-    { headers: { 'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=30' } },
+    { headers: { 'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=30, stale-if-error=600' } },
   )
 }

@@ -187,8 +187,30 @@ export function get<T>(path: string): Promise<T> {
   return request<T>(path, { method: "GET" });
 }
 
-export function post<T>(path: string, data?: unknown): Promise<T> {
-  return request<T>(path, { method: "POST", body: data ? JSON.stringify(data) : undefined });
+/** Hex SHA-256 of what the request sends — the Idempotency-Key (lib/idempotency): the same create
+ * sent again within the server's window is one create. Null where Web Crypto isn't available
+ * (an insecure origin): the request then just goes without a key. */
+async function idempotencyKey(path: string, body: string): Promise<string | null> {
+  if (typeof crypto === "undefined" || !crypto.subtle) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`POST ${path}\n${body}`));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Idempotent POSTs in flight, by key: a double click shares the first request's promise. */
+const inFlight = new Map<string, Promise<unknown>>();
+
+export function post<T>(path: string, data?: unknown, options?: { idempotent?: boolean }): Promise<T> {
+  const body = data ? JSON.stringify(data) : undefined;
+  if (!options?.idempotent) return request<T>(path, { method: "POST", body });
+  return (async () => {
+    const key = await idempotencyKey(path, body ?? "");
+    if (!key) return request<T>(path, { method: "POST", body });
+    const running = inFlight.get(key);
+    if (running) return running as Promise<T>;
+    const sent = request<T>(path, { method: "POST", body, headers: { "Idempotency-Key": key } }).finally(() => inFlight.delete(key));
+    inFlight.set(key, sent);
+    return sent;
+  })();
 }
 
 export function patch<T>(path: string, data?: unknown): Promise<T> {
