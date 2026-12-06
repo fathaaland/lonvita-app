@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { idempotent } from '@/lib/idempotency'
 import { getPayload } from 'payload'
 
 import { inBrackets, loadEmailEvent } from '@/lib/email/event'
@@ -28,7 +29,7 @@ const MESSAGE_RATE_LIMIT = { max: 3, windowSeconds: 60 * 60 }
  *
  * POST /api/events/:id/message  { message } → { recipients }
  */
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+export const POST = idempotent(async (request: Request, context: { params: Promise<{ id: string }> }) => {
   const { id } = await context.params
   const payload = await getPayload({ config })
   const { user } = await payload.auth({ headers: request.headers })
@@ -111,4 +112,4 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     correlationId: correlationIdFromHeaders(request.headers),
   })
   return NextResponse.json({ recipients: recipients.length })
-}
+})

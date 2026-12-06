@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
+import { logger, serializeError } from '@/lib/logger'
 
 /**
  * An event as a signed-out visitor sees it (published, not deleted; Events.access.read with no user)
@@ -17,9 +18,15 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 
   const payload = await getPayload({ config })
   // No `user`, access enforced: exactly what an anonymous request to /api/events/:id would get.
-  const event = await payload
-    .findByID({ collection: 'events', id, depth: 1, overrideAccess: false, disableErrors: true })
-    .catch(() => null)
+  // disableErrors covers "no such event" and "not visible"; a database failure still throws, and must:
+  // answered as 503 (not 404) the CDN serves the last copy instead (stale-if-error below).
+  let event: Awaited<ReturnType<typeof payload.findByID>> | null
+  try {
+    event = await payload.findByID({ collection: 'events', id, depth: 1, overrideAccess: false, disableErrors: true })
+  } catch (error) {
+    logger.error('Public event unreadable', { event: 'events.public_read_failed', eventId: id, ...serializeError(error) })
+    return NextResponse.json({ error: 'Akci se teď nepodařilo načíst. Zkuste to prosím za chvíli.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+  }
 
   if (!event) {
     // Not cached: an event published a moment later must not stay "not found" for the visitor.
@@ -30,6 +37,6 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   // reaches a signed-out visitor within about that. Registration numbers come live from
   // /api/events/registration-counts, not from here.
   return NextResponse.json(event, {
-    headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' },
+    headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60, stale-if-error=86400' },
   })
 }

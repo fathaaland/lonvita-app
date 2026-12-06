@@ -68,6 +68,7 @@ import * as migration_20261204_174330_import_manual_api_format from './20261204_
 import * as migration_20261205_133026_growth_band_approval from './20261205_133026_growth_band_approval';
 import * as migration_20261206_120706_phase1_read_path_indexes from './20261206_120706_phase1_read_path_indexes';
 import * as migration_20261206_120854_phase1_operational_switches from './20261206_120854_phase1_operational_switches';
+import * as migration_20261206_134409_phase3_registrations_pause from './20261206_134409_phase3_registrations_pause';
 
 export const migrations = [
   {
@@ -418,6 +419,11 @@ export const migrations = [
   {
     up: migration_20261206_120854_phase1_operational_switches.up,
     down: migration_20261206_120854_phase1_operational_switches.down,
-    name: '20261206_120854_phase1_operational_switches'
+    name: '20261206_120854_phase1_operational_switches',
+  },
+  {
+    up: migration_20261206_134409_phase3_registrations_pause.up,
+    down: migration_20261206_134409_phase3_registrations_pause.down,
+    name: '20261206_134409_phase3_registrations_pause'
   },
 ];

@@ -2474,6 +2474,10 @@ export interface OperationalSwitch {
    * Čtvrteční rozesílka se přeskočí; lidé ji dostanou v dalším běhu.
    */
   tipsDigestPaused?: boolean | null;
+  /**
+   * Nové přihlášky na vybrané akce se odmítnou s hláškou, ať to lidé zkusí za chvíli (zahlcená akce, podezřelá vlna). Existující přihlášky zůstávají, rušit jde dál.
+   */
+  registrationsPausedEvents?: (number | Event)[] | null;
   updatedAt?: string | null;
   createdAt?: string | null;
 }
@@ -2588,6 +2592,7 @@ export interface OperationalSwitchesSelect<T extends boolean = true> {
   smsPaused?: T;
   importsPaused?: T;
   tipsDigestPaused?: T;
+  registrationsPausedEvents?: T;
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;

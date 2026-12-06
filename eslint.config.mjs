@@ -32,6 +32,23 @@ const eslintConfig = [
     },
   },
   {
+    // Server code: every call out of the app carries a time limit. A provider that stops answering
+    // otherwise holds the request (and its function, or the worker's job slot) until the platform's
+    // own limit, and every request behind it piles up. Use AbortSignal.timeout(…) in the options.
+    files: ['src/lib/**/*.ts', 'src/app/api/**/*.ts', 'src/collections/**/*.ts', 'src/globals/**/*.ts', 'worker/src/**/*.ts'],
+    // logger/client.ts runs in the browser (fire-and-forget to /api/log).
+    ignores: ['**/*.test.ts', '**/*.spec.ts', 'src/lib/logger/client.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.name='fetch']:not(:has(Property[key.name='signal']))",
+          message: 'Server-side fetch needs a timeout: pass { signal: AbortSignal.timeout(ms) }.',
+        },
+      ],
+    },
+  },
+  {
     ignores: [
       '.next/',
       'src/payload-types.ts',
