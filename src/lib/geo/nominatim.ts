@@ -1,3 +1,4 @@
+import { breakerOpenFor, recordBreakerFailure, recordBreakerSuccess } from '@/lib/circuit-breaker'
 import { consumeRateLimit, getClientIp } from '@/lib/security/rate-limit'
 
 const PUBLIC_INSTANCE = 'https://nominatim.openstreetmap.org'
@@ -66,6 +67,9 @@ export async function fetchNominatim<T>(
 ): Promise<T | null> {
   // The app's share of the provider's rate (ratePerSecond) — not per visitor. A visitor's lookup over
   // it comes back empty (callers already handle that); a background import waits for its turn.
+  // The provider failing again and again (lib/circuit-breaker): answer empty at once rather than
+  // keep every visitor's search — and a function each — waiting on it.
+  if ((await breakerOpenFor('nominatim')) > 0) return null
   const max = ratePerSecond()
   if (max !== null && !(await takeNominatimSlot(max, options?.waitForSlot ? 30 : 1))) return null
 
@@ -82,17 +86,31 @@ export async function fetchNominatim<T>(
         'User-Agent': 'Lonvita/1.0 (civic events platform; contact via app)',
         'Accept-Language': 'cs',
       },
+      // Without it a provider that stops answering holds the visitor's request (and its function)
+      // until the platform's own limit — every search typed meanwhile piles up behind it.
+      signal: AbortSignal.timeout(NOMINATIM_TIMEOUT_MS),
       ...(options?.revalidateSeconds != null
         ? { next: { revalidate: options.revalidateSeconds } }
         : {}),
     })
-    if (!res.ok) return null
+    if (!res.ok) {
+      // Overloaded or down (429, 5xx) counts towards the breaker; a 4xx about our request doesn't.
+      if (res.status === 429 || res.status >= 500) await recordBreakerFailure('nominatim', new Error(`HTTP ${res.status}`))
+      return null
+    }
 
-    return (await res.json()) as T
-  } catch {
+    const data = (await res.json()) as T
+    await recordBreakerSuccess('nominatim')
+    return data
+  } catch (error) {
+    // A timeout or the connection refused.
+    await recordBreakerFailure('nominatim', error)
     return null
   }
 }
+
+/** How long one lookup may take — an address search is typed live, a slower answer is no answer. */
+export const NOMINATIM_TIMEOUT_MS = 5_000
 
 export type GeocodeAttribution = { label: string; href: string }
 
