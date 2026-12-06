@@ -28,6 +28,7 @@ import { AuthIdentities } from './collections/AuthIdentities'
 import { Consents } from './collections/Consents'
 import { AuditLog } from './collections/AuditLog'
 import { Notifications } from './collections/Notifications'
+import { Favorites } from './collections/Favorites'
 import { OrganizerRequests } from './collections/OrganizerRequests'
 import { CoOrganizingRequests } from './collections/CoOrganizingRequests'
 import { EventDeletionRequests } from './collections/EventDeletionRequests'
@@ -167,6 +168,7 @@ const config = buildConfig({
     Consents,
     AuditLog,
     Notifications,
+    Favorites,
     OrganizerRequests,
     CoOrganizingRequests,
     EventDeletionRequests,

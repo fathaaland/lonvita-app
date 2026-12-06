@@ -1,5 +1,6 @@
 import type { Config } from "tailwindcss";
 import tailwindcssAnimate from "tailwindcss-animate";
+import plugin from "tailwindcss/plugin";
 
 export default {
   darkMode: ["class"],
@@ -28,6 +29,7 @@ export default {
           DEFAULT: "hsl(var(--rating))",
           strong: "hsl(var(--rating-strong))",
         },
+        "accent-ink": "hsl(var(--accent-ink))",
         ivory: "hsl(var(--brand-ivory))",
         graphite: "hsl(var(--brand-graphite))",
         sage: "hsl(var(--brand-sage))",
@@ -115,5 +117,9 @@ export default {
       },
     },
   },
-  plugins: [tailwindcssAnimate],
+  plugins: [
+    tailwindcssAnimate,
+    // `high-contrast:` — styles for the US-H-07 high-contrast mode (the class FontSizeContext puts on <html>).
+    plugin(({ addVariant }) => addVariant("high-contrast", ".high-contrast &")),
+  ],
 } satisfies Config;

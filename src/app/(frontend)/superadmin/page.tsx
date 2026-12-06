@@ -1400,6 +1400,7 @@ function SuperAdminContent() {
               <Card>
                 <CardContent className="p-0">
                   <EventForm
+                    sidePreview={false}
                     key={eventFormKey}
                     userId={evOrganizerId}
                     municipalityId={evMuniId}

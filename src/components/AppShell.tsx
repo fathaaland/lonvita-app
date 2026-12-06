@@ -29,9 +29,9 @@ export function AppShell({ children, noBottomPadding }: AppShellProps) {
   return (
     <div
       className={`[container-type:inline-size] min-h-screen bg-background ${
-        // The sticky top bar's height (TopNav from sm, GuestTopBar always, border included) — what a
+        // The sticky top bar's height (TopNav's floating pill from sm with its gap, GuestTopBar always, border included) — what a
         // page's own sticky PageHeader stops under instead of sliding beneath it.
-        isWide ? (user ? 'sm:[--top-bar-h:65px]' : '[--top-bar-h:57px] sm:[--top-bar-h:65px]') : ''
+        isWide ? (user ? 'sm:[--top-bar-h:72px]' : '[--top-bar-h:57px] sm:[--top-bar-h:65px]') : ''
       }`}
     >
       {/* First thing a keyboard reaches — past the navigation straight to the page (WCAG 2.4.1). */}

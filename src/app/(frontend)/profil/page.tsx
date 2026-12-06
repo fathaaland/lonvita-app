@@ -16,7 +16,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { AccessibilityControls } from "@/components/AccessibilityControls";
-import { LogOut, Settings, ArrowLeft, Mail, ShieldCheck, Building2, Download } from "lucide-react";
+import { LogOut, Settings, ArrowLeft, Mail, ShieldCheck, Building2, Download, Heart, CalendarCheck, CheckCircle2, HandHeart, ChevronRight } from "lucide-react";
+import { BrandWave } from "@/components/LonvitaLogo";
+import { useFavorites } from "@/hooks/useFavorites";
 import { toast } from "sonner";
 import { VolunteerCard } from "@/components/VolunteerCard";
 import { OrganizerRequestCard } from "@/components/OrganizerRequestCard";
@@ -81,44 +83,96 @@ function ProfileContent() {
     })();
   }, [user]);
 
+  const favorites = useFavorites();
   const roleLabel = isSuperAdmin ? "Superadmin" : isAdmin ? "Admin obce" : isOrganizer ? "Organizátor" : "Účastník";
 
-  return (
-    <div className="animate-fade-in md:mx-auto md:max-w-2xl">
-      <div className="bg-brand-purple-pale text-foreground px-6 pt-8 pb-6 relative overflow-hidden md:rounded-b-2xl md:mt-6">
-        {/* The halo the photo sits in — the header's only ornament. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute left-1/2 top-20 h-40 w-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[hsl(var(--brand-purple-light)/0.35)] ring-[24px] ring-[hsl(var(--brand-purple-light)/0.15)]"
-        />
-        <button
-          onClick={() => router.back()}
-          className="absolute top-4 left-4 z-10 h-9 w-9 rounded-full inline-flex items-center justify-center bg-card/70 hover:bg-card transition-colors"
-          aria-label="Zpět"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
-        <div className="relative flex flex-col items-center text-center">
-          <ProfileAvatarEditor />
-          <h1 className="mt-4 text-2xl font-extrabold tracking-tight">{profile?.full_name}</h1>
-          <span className="eyebrow mt-1">{roleLabel}</span>
-        </div>
-      </div>
+  // The places a role opens — tiles beside the settings, not a column of grey buttons.
+  const shortcuts = [
+    { href: "/oblibene", icon: Heart, label: "Oblíbené akce", hint: favorites.count ? `${favorites.count} uložených` : "Akce se srdíčkem", show: !isSuperAdmin },
+    { href: "/organizace", icon: Building2, label: "Organizace", hint: "Kdo s vámi pořádá", show: isOrganizer },
+    {
+      href: "/import",
+      icon: Download,
+      label: "Import akcí",
+      hint: "Akce z webu obce",
+      // An organizer's own import (an obec admin's is in Administrace obce) — the bottom bar has no room.
+      show: organizerMunicipalityIds.some((id) => !administeredMunicipalityIds.includes(id)),
+    },
+    { href: "/admin-obce", icon: Settings, label: "Administrace obce", hint: "Přehled a nastavení", show: isAdmin },
+    { href: "/superadmin", icon: ShieldCheck, label: "Panel superadmina", hint: "Celá platforma", show: isSuperAdmin },
+  ].filter((x) => x.show);
 
-      <div className="bg-card border-b border-border grid grid-cols-3 divide-x divide-border md:border md:rounded-xl md:mt-4">
+  return (
+    <div className="animate-fade-in pb-8 lg:mx-auto lg:max-w-5xl">
+      <section className="relative mx-3 mt-3 overflow-hidden rounded-3xl border border-border bg-card/60 hero-wash sm:mx-0 sm:mt-6 high-contrast:border-2 high-contrast:border-foreground">
+        <BrandWave animated strokeWidth={40} className="absolute -left-24 bottom-[-6rem] h-64 w-[44rem] max-w-none opacity-15 high-contrast:hidden" />
+        <div className="relative flex items-start justify-between gap-2 p-3 sm:p-4">
+          <Button variant="ghost" size="icon" onClick={() => router.back()} className="h-11 w-11 rounded-full bg-card/70" aria-label="Zpět">
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+          {!isSuperAdmin && (
+            <Button asChild variant="outline" className="relative h-11 rounded-full gap-2 bg-card px-4">
+              <Link href="/oblibene" aria-label={favorites.count ? `Oblíbené akce, ${favorites.count}` : "Oblíbené akce"}>
+                <Heart className={favorites.count ? "fill-current text-primary" : undefined} aria-hidden />
+                <span className="hidden sm:inline">Oblíbené</span>
+                {favorites.count > 0 && (
+                  <span className="rounded-full bg-primary px-2 text-xs font-bold tabular-nums text-primary-foreground" aria-hidden>
+                    {favorites.count}
+                  </span>
+                )}
+              </Link>
+            </Button>
+          )}
+        </div>
+        <div className="relative flex flex-col items-center gap-4 px-5 pb-6 text-center sm:flex-row sm:items-end sm:px-8 sm:pb-8 sm:text-left">
+          <ProfileAvatarEditor />
+          <div className="min-w-0">
+            <span className="eyebrow">{roleLabel}</span>
+            <h1 className="mt-1 text-3xl sm:text-4xl font-extrabold leading-tight break-words">
+              {profile?.full_name?.split(/\s+/)[0]}{" "}
+              <em className="italic text-accent-ink">{profile?.full_name?.split(/\s+/).slice(1).join(" ")}</em>
+            </h1>
+          </div>
+        </div>
+      </section>
+
+      <div className="mt-4 grid grid-cols-3 gap-3 px-4 sm:px-0">
         {[
-          { num: stats.upcoming, label: "Nadcházející" },
-          { num: stats.attended, label: "Navštíveno" },
-          { num: stats.volunteerHours, label: "Dobr. hodin" },
-        ].map((s) => (
-          <div key={s.label} className="py-4 text-center">
-            <div className="text-xl font-extrabold text-brand-purple-dark tracking-tight">{s.num}</div>
-            <div className="text-3xs uppercase tracking-wider text-muted-foreground mt-0.5">{s.label}</div>
+          { num: stats.upcoming, label: "Nadcházející", icon: CalendarCheck },
+          { num: stats.attended, label: "Navštíveno", icon: CheckCircle2 },
+          { num: stats.volunteerHours, label: "Dobr. hodin", icon: HandHeart },
+        ].map((st) => (
+          <div key={st.label} className="rounded-2xl border border-border bg-card p-3 text-center shadow-sm sm:p-4 high-contrast:border-2 high-contrast:border-foreground">
+            <st.icon className="mx-auto h-5 w-5 text-accent-ink" aria-hidden />
+            <div className="mt-1 text-2xl font-extrabold tabular-nums tracking-tight">{st.num}</div>
+            <div className="text-xs font-semibold text-muted-foreground">{st.label}</div>
           </div>
         ))}
       </div>
 
-      <div className="px-4 py-5 space-y-4">
+      {shortcuts.length > 0 && (
+        <nav aria-label="Rychlé odkazy" className="mt-4 grid gap-3 px-4 sm:grid-cols-2 sm:px-0 lg:grid-cols-3">
+          {shortcuts.map((x) => (
+            <Link
+              key={x.href}
+              href={x.href}
+              className="group flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors hover:border-primary high-contrast:border-2 high-contrast:border-foreground"
+            >
+              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-soft text-accent-ink" aria-hidden>
+                <x.icon className="h-5 w-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-bold">{x.label}</span>
+                <span className="block truncate text-sm text-muted-foreground">{x.hint}</span>
+              </span>
+              <ChevronRight className="h-5 w-5 text-muted-foreground motion-safe:transition-transform group-hover:translate-x-0.5" aria-hidden />
+            </Link>
+          ))}
+        </nav>
+      )}
+
+      <div className="px-4 pt-4 sm:px-0 grid gap-4 lg:grid-cols-2 lg:items-start">
+        <div className="space-y-4">
         <Card>
           <CardContent className="p-4">
             <AccessibilityControls />
@@ -128,7 +182,9 @@ function ProfileContent() {
         <PersonalDetailsCard />
 
         <NotificationPreferencesCard />
+        </div>
 
+        <div className="space-y-4">
         <EventFeedbackCard />
 
         {!isSuperAdmin && <AttendanceRecordCard />}
@@ -161,31 +217,6 @@ function ProfileContent() {
         <OrganizerRequestCard />
         <VolunteerCard />
 
-        {isOrganizer && (
-          <Button asChild variant="outline" className="w-full h-14 text-base">
-            <Link href="/organizace"><Building2 className="h-5 w-5" /> Organizace</Link>
-          </Button>
-        )}
-
-        {/* An organizer's own import (an obec admin's is in Administrace obce) — the bottom bar has no room. */}
-        {organizerMunicipalityIds.some((id) => !administeredMunicipalityIds.includes(id)) && (
-          <Button asChild variant="outline" className="w-full h-14 text-base">
-            <Link href="/import"><Download className="h-5 w-5" /> Import akcí</Link>
-          </Button>
-        )}
-
-        {isAdmin && (
-          <Button asChild variant="outline" className="w-full h-14 text-base">
-            <Link href="/admin-obce"><Settings className="h-5 w-5" /> Administrace obce</Link>
-          </Button>
-        )}
-
-        {isSuperAdmin && (
-          <Button asChild variant="outline" className="w-full h-14 text-base">
-            <Link href="/superadmin"><ShieldCheck className="h-5 w-5" /> Panel superadmina</Link>
-          </Button>
-        )}
-
         <SignOutButton>
           <Button variant="outline" className="w-full h-14 text-base">
             <LogOut className="h-5 w-5" /> Odhlásit se
@@ -194,6 +225,7 @@ function ProfileContent() {
 
         {/* A platform admin's account can't be deleted through the app (shared/anonymizeUser). */}
         {!isSuperAdmin && <DeleteAccountButton />}
+        </div>
       </div>
     </div>
   );

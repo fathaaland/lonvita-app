@@ -1170,6 +1170,7 @@ const cleanupEventRelations: CollectionBeforeDeleteHook = async ({ id, req }) =>
     'volunteer-invitations',
     'registrations',
     'co-organizing-requests',
+    'favorites',
   ] as const) {
     await payload.delete({ collection, where: { event: { equals: id } }, overrideAccess: true, req })
   }
