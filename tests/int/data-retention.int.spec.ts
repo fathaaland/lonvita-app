@@ -287,6 +287,30 @@ describe('Data retention', () => {
       SELECT 'audit-trail.exported', 'audit-log', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'), now(), now()
       FROM audit_log WHERE id = ${f.auditOld}`)
 
+    // The billing ledgers — past the limitation period goes, last year's bill stays.
+    const usageAt = async (age: string) =>
+      Number(
+        (
+          await db().execute(sql`
+            INSERT INTO usage_events (municipality_id, provider, model, operation_type, source, usage_kind, status, created_at, updated_at)
+            VALUES (${muni.id}, 'test', ${`retention-${STAMP}`}, 'event_import', 'worker', 'tokens', 'success', now() - ${age}::interval, now())
+            RETURNING id`)
+        ).rows[0].id,
+      )
+    const smsAt = async (age: string) =>
+      Number(
+        (
+          await db().execute(sql`
+            INSERT INTO sms_messages (municipality_id, request_id, parts, created_at, updated_at)
+            VALUES (${muni.id}, ${`retention-${STAMP}`}, 1, now() - ${age}::interval, now())
+            RETURNING id`)
+        ).rows[0].id,
+      )
+    f.usageOld = await usageAt('37 months')
+    f.usageRecent = await usageAt('13 months')
+    f.smsOld = await smsAt('37 months')
+    f.smsRecent = await smsAt('13 months')
+
     before = await statistics()
   })
 
@@ -313,6 +337,8 @@ describe('Data retention', () => {
                AND action IN ('data-retention.purge', 'data-retention.run', 'events.purge', 'events.cancel', 'audit-log.read', 'audit-trail.exported'))
            OR actor_id IN (SELECT id FROM users WHERE email LIKE ${`retention-%-${STAMP}@test.local`})`),
     )
+    await quiet(db().execute(sql`DELETE FROM usage_events WHERE model = ${`retention-${STAMP}`}`))
+    await quiet(db().execute(sql`DELETE FROM sms_messages WHERE request_id = ${`retention-${STAMP}`}`))
     await quiet(payload.delete({ collection: 'profiles', where: { user: { in: userIds } }, overrideAccess: true }))
     await quiet(payload.delete({ collection: 'user-roles', where: { user: { in: userIds } }, overrideAccess: true }))
     await quiet(payload.delete({ collection: 'users', where: { id: { in: userIds } }, overrideAccess: true }))
@@ -375,6 +401,8 @@ describe('Data retention', () => {
         ['pool-invitations', 'poolOld'],
         ['volunteer-invitations', 'volunteerOld'],
         ['audit-log', 'auditOld'],
+        ['usage-events', 'usageOld'],
+        ['sms-messages', 'smsOld'],
       ]
       for (const [collection, key] of gone) expect(await exists(collection, f[key]), `${key} should be gone`).toBe(false)
     })
@@ -404,6 +432,8 @@ describe('Data retention', () => {
         ['volunteer-invitations', 'volunteerAccepted'],
         ['audit-log', 'auditMid'],
         ['audit-log', 'auditOldUncopied'],
+        ['usage-events', 'usageRecent'],
+        ['sms-messages', 'smsRecent'],
       ]
       for (const [collection, key] of kept) expect(await exists(collection, f[key]), `${key} should stay`).toBe(true)
     })

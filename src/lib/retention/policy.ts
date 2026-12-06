@@ -50,6 +50,11 @@ export const RETENTION = {
    * seasons; the nightly copy in the write-once audit bucket outlives the row (worker
    * export-audit-trail, RETENTION.auditExportMonths). */
   securityEventMonths: 12,
+  /** The billing ledgers — what each AI call (UsageEvents) and each SMS (SmsMessages) cost the obec.
+   * The licence year's quota and the yearly settlement read the current year only; the invoice itself
+   * is the accounting record. Kept for the 3-year general limitation period (občanský zákoník § 629),
+   * for a dispute over a past bill, then removed: an AI call row names the user who made it. */
+  billingLedgerMonths: 36,
   /** How long the write-once audit bucket locks each night's copy of the audit log and security
    * events — the floor of vyhláška č. 409/2025 Sb. § 22 odst. 5 písm. c, kept outside the app. */
   auditExportMonths: 18,
