@@ -5,10 +5,21 @@ import { serializeError } from '@/lib/logger/serialize-error'
 
 type Task = () => Promise<unknown> | unknown
 
-/** Work waiting on a transaction, by its id — run once it commits, dropped if it rolls back. */
-const pending = new Map<string, { req: PayloadRequest; tasks: Task[] }>()
+// Shared through globalThis and marked on the database adapter itself, never kept in this module
+// alone: Next's dev server (HMR, separate route bundles) can load this file more than once, and a
+// copy with its own empty `installed` set used to think the commit hook was missing and run a task
+// right away — inside the still-open transaction. A task that locks the row the transaction holds
+// (syncEventFullStatus) then waited for the request that was waiting for it: the event stayed locked.
+const PENDING_KEY = Symbol.for('lonvita.afterCommit.pending')
+const INSTALLED_KEY = Symbol.for('lonvita.afterCommit.installed')
 
-const installed = new WeakSet<object>()
+type Pending = Map<string, { req: PayloadRequest; tasks: Task[] }>
+const registry = globalThis as typeof globalThis & { [PENDING_KEY]?: Pending }
+
+/** Work waiting on a transaction, by its id — run once it commits, dropped if it rolls back. */
+const pending: Pending = (registry[PENDING_KEY] ??= new Map())
+
+const isInstalled = (db: object): boolean => (db as { [INSTALLED_KEY]?: boolean })[INSTALLED_KEY] === true
 
 const run = async (tasks: Task[] | undefined) => {
   for (const task of tasks ?? []) {
@@ -30,8 +41,16 @@ const run = async (tasks: Task[] | undefined) => {
  */
 export async function afterCommit(req: PayloadRequest | undefined, task: Task): Promise<void> {
   const id = req?.transactionID ? await req.transactionID : undefined
-  if (id === undefined || id === null || !installed.has(req!.payload.db)) {
+  if (id === undefined || id === null) {
     await run([task])
+    return
+  }
+  if (!isInstalled(req!.payload.db)) {
+    // A transaction is open but nothing will say when it commits. Awaiting the task here would run
+    // it inside the transaction — and deadlock on any row the transaction locked. Let the request
+    // finish first; the task follows on its own.
+    logger.error('afterCommit without its commit hook — task deferred', { event: 'after_commit.not_installed' })
+    setTimeout(() => void run([task]), 0)
     return
   }
   const key = String(id)
@@ -59,8 +78,8 @@ export function installAfterCommit(payload: Payload): void {
     commitTransaction: (id: number | Promise<number | string> | string) => Promise<void>
     rollbackTransaction: (id: number | Promise<number | string> | string) => Promise<void>
   }
-  if (installed.has(db)) return
-  installed.add(db)
+  if (isInstalled(db)) return
+  ;(db as unknown as { [INSTALLED_KEY]?: boolean })[INSTALLED_KEY] = true
 
   const commit = db.commitTransaction.bind(db)
   const rollback = db.rollbackTransaction.bind(db)
