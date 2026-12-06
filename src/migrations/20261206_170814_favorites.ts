@@ -1,6 +1,8 @@
 import { MigrateUpArgs, MigrateDownArgs, sql } from '@payloadcms/db-postgres'
 
 export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
+  // Gives up after 5 s instead of queueing the app behind the ALTERs (scripts/check-migration-lock-timeout.mjs).
+  await db.execute(sql`SET LOCAL lock_timeout = '5s'`)
   await db.execute(sql`
    CREATE TABLE "favorites" (
   	"id" serial PRIMARY KEY NOT NULL,
