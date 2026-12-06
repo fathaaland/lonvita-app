@@ -1,6 +1,8 @@
-// Fails when a migration added or changed in this branch deletes data in its up() — DROP TABLE,
-// DROP COLUMN, DROP SCHEMA, TRUNCATE, DELETE FROM — unless the pull request carries the label
-// `destructive-ok` (CI passes it as DESTRUCTIVE_OK=1).
+// Fails when a migration added or changed in this branch deletes or rewrites data in its up() — DROP
+// TABLE, DROP COLUMN, DROP SCHEMA, TRUNCATE, DELETE FROM, a column's type changed (ALTER COLUMN … TYPE:
+// values are converted, a shorter varchar or a narrower number cuts them, an enum cast fails on a value
+// it no longer has), DROP TYPE (an enum replaced — what Payload generates when a select loses an
+// option) — unless the pull request carries the label `destructive-ok` (CI passes it as DESTRUCTIVE_OK=1).
 //
 // Why: migrations run on the production database as part of the deploy, and a dropped column or table
 // cannot be taken back by rolling the code back. The rule behind it is two steps — first a release
@@ -14,7 +16,8 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
-const DESTRUCTIVE = /\b(DROP\s+TABLE|DROP\s+COLUMN|DROP\s+SCHEMA|TRUNCATE|DELETE\s+FROM)\b/gi
+const DESTRUCTIVE =
+  /\b(DROP\s+TABLE|DROP\s+COLUMN|DROP\s+SCHEMA|DROP\s+TYPE|TRUNCATE|DELETE\s+FROM|ALTER\s+COLUMN\s+"?[\w.]+"?\s+(?:SET\s+DATA\s+)?TYPE)\b/gi
 
 const args = process.argv.slice(2)
 let files
@@ -44,7 +47,7 @@ for (const file of files) {
   lines.forEach((line, index) => {
     if (/^\s*(--|\/\/)/.test(line)) return
     for (const match of line.matchAll(DESTRUCTIVE)) {
-      findings.push(`${file}: up() has "${match[1].replace(/\s+/g, ' ').toUpperCase()}" (line ${index + 1} of up)`)
+      findings.push(`${file}: up() has "${match[1].replace(/\s+/g, ' ').replace(/"/g, '').toUpperCase()}" (line ${index + 1} of up)`)
     }
   })
 }
@@ -60,6 +63,8 @@ if (process.env.DESTRUCTIVE_OK === '1') {
   process.exit(0)
 }
 
-console.error('::error::A migration deletes data. Confirm the code no longer uses it, then add the label `destructive-ok` to the pull request.')
+console.error(
+  '::error::A migration deletes or rewrites data. Confirm the code no longer uses it (a changed type: that every stored value fits the new one), then add the label `destructive-ok` to the pull request.',
+)
 for (const finding of findings) console.error(`  ${finding}`)
 process.exit(1)
