@@ -5,6 +5,7 @@ import { sql } from '@payloadcms/db-postgres'
 import { afterCommit } from '@/lib/after-commit'
 import { logger, serializeError } from '@/lib/logger'
 import { getCorrelationId } from '@/lib/logger/correlation'
+import { currentJobTrace } from '@/lib/queue/trace'
 import { JOB_NAMES } from '@/lib/queue/contracts'
 import {
   chunked,
@@ -82,12 +83,14 @@ const enqueue = (job: OutboxEnvelope, options: EnqueueOptions) => {
 const enqueueOptions = (row: { jobId: string; job: OutboxEnvelope; runAt?: string | null }): EnqueueOptions => ({
   jobId: row.jobId,
   correlationId: row.job.correlationId,
+  ...(row.job.trace ? { trace: row.job.trace } : {}),
   // From when the row was written — a relay much later doesn't push the job out further.
   ...(row.runAt ? { delay: Math.max(0, new Date(row.runAt).getTime() - Date.now()) } : {}),
 })
 
 const toRowData = (input: OutboxJob) => {
-  const job = { ...input.job, correlationId: input.job.correlationId ?? getCorrelationId() }
+  const trace = input.job.trace ?? currentJobTrace()
+  const job = { ...input.job, correlationId: input.job.correlationId ?? getCorrelationId(), ...(trace ? { trace } : {}) }
   return {
     jobType: job.jobType,
     jobId: input.jobId ?? `${job.jobType}-${randomUUID()}`,
@@ -199,7 +202,7 @@ export async function enqueueEmailsOrPark(
       await enqueueEmailBatches(
         rows.map((row) => ({
           data: row.job.payload as EmailBatchJobData,
-          options: { jobId: row.jobId, correlationId: row.job.correlationId },
+          options: { jobId: row.jobId, correlationId: row.job.correlationId, ...(row.job.trace ? { trace: row.job.trace } : {}) },
         })),
       )
       result.queued += recipients

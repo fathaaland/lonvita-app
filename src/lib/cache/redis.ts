@@ -1,6 +1,6 @@
 import Redis from 'ioredis'
 
-export type CacheStore = Pick<Redis, 'get' | 'mget' | 'set' | 'incr' | 'del' | 'eval' | 'pttl'>
+export type CacheStore = Pick<Redis, 'get' | 'mget' | 'set' | 'incr' | 'del' | 'eval' | 'pttl' | 'getdel'>
 
 let client: CacheStore | null | undefined
 let override: CacheStore | null | undefined
