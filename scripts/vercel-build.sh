@@ -44,6 +44,9 @@ if [ "${VERCEL_ENV:-}" = "production" ] || [ "${MIGRATE_ON_BUILD:-}" = "true" ];
   # into the old schema.
   PAYLOAD_MIGRATING=true pnpm run build
 
+  # The point to restore to if a migration turns out wrong: Neon keeps point-in-time history (7 days),
+  # so this timestamp is the restore point — no snapshot needed. In the deploy's build log.
+  echo "vercel-build: restore point before migrations: $(date -u +%Y-%m-%dT%H:%M:%SZ) (Neon point-in-time restore)"
   echo "vercel-build: running migrations (VERCEL_ENV=${VERCEL_ENV:-unset})"
   # Migrations change the schema, which the app's own role (lonvita_app, scripts/neon-roles.sql) may not
   # — they run as the owner, through a direct (not -pooler) connection string when one is given.

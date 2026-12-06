@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq'
+import { DelayedError, Worker } from 'bullmq'
 
 import { logger, serializeError } from '@/lib/logger'
 import { runWithCorrelationId } from '@/lib/logger/correlation'
@@ -8,6 +8,7 @@ import { queueConnectionOptions } from '@/lib/valkey/client'
 import { APP_TIME_ZONE } from '@/lib/date'
 
 import { dispatchJobByType } from './job-dispatcher'
+import { isNewerThanThisWorker, NEWER_JOB_RETRY_MS, NEWER_JOB_STUCK_MS } from './job-version'
 import { ProviderRateLimitedError } from './provider-errors'
 import { scheduleOf } from './schedules'
 import { Sentry } from './sentry'
@@ -36,7 +37,18 @@ export type SpawnQueueWorkerOptions = {
 export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), limiter }: SpawnQueueWorkerOptions): QueueWorker => {
   const worker: Worker<QueueJobEnvelope, unknown, JobName> = new Worker<QueueJobEnvelope, unknown, JobName>(
     queueName,
-    async (job) => {
+    async (job, token) => {
+      // Written by newer code than this worker runs (lib/queue/contracts JOB_VERSION): the app was
+      // deployed first and this worker is about to be replaced. Back to the queue for a minute — not a
+      // failure, no try used up — until the new worker takes it.
+      if (isNewerThanThisWorker(job.data)) {
+        const waiting = Date.now() - job.timestamp
+        const fields = { event: 'queue.job_newer_version', jobId: job.id, jobType: job.data.jobType, jobVersion: job.data.v, waitingMs: waiting }
+        if (waiting > NEWER_JOB_STUCK_MS) logger.error('Job from newer code still waiting — is the new worker deployed?', fields)
+        else logger.warn('Job from newer code — deferred until the new worker runs', fields)
+        await job.moveToDelayed(Date.now() + NEWER_JOB_RETRY_MS, token)
+        throw new DelayedError()
+      }
       // Re-enter the trace the web request started: everything the processors log from here
       // on carries the same correlationId as the HTTP request that enqueued the job, so a
       // failed e-mail on Railway lines up with the click on Vercel that asked for it.

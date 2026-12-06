@@ -471,6 +471,21 @@ export type EventTipsDigestJobResult = {
 }
 
 /**
+ * The version of the job contract the enqueuing code speaks. The app (Vercel) and the worker (Railway)
+ * deploy minutes apart, in either order, so for a while one runs code the other doesn't have yet:
+ *
+ * - A newer app → older worker: a job type or payload the old worker can't handle. Bump JOB_VERSION
+ *   with any such change (a new job type, a new required field, a field read differently); the old
+ *   worker sees a version above its own and puts the job back for a minute until the new worker runs,
+ *   instead of failing it (worker runtime/job-version).
+ * - A newer worker → older app's jobs: always handled. A processor treats a field it added as optional
+ *   for as long as jobs without it can still be in the queue (delayed reminders: weeks).
+ *
+ * Only ever goes up.
+ */
+export const JOB_VERSION = 1
+
+/**
  * Carried on every job so a failure in the worker can be traced back to the web request that
  * produced it — the same id the proxy put on the original request. Without it the two halves
  * of a send ("user asked for a password reset" on Vercel, "Resend rejected it" on Railway) are
@@ -478,6 +493,9 @@ export type EventTipsDigestJobResult = {
  */
 type Traced = {
   correlationId?: string
+  /** JOB_VERSION of the code that enqueued it — a worker older than that defers the job (worker
+   * runtime/job-version). Missing on jobs from before versioning: read as 0. */
+  v?: number
   /** The Sentry trace to continue (lib/queue/trace). */
   trace?: import('./trace').JobTrace
 }

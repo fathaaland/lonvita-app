@@ -45,6 +45,13 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_REF"
           node scripts/check-destructive-migrations.mjs "$BASE_REF"
+      # A new migration gives up after a few seconds of waiting for a lock instead of queueing the app's
+      # queries behind it — the deploy fails and the previous release stays live (see the script).
+      - name: New migrations set a lock_timeout
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/check-migration-lock-timeout.mjs "$BASE_REF"
       # Blocks on critical advisories only — the high ones (48 when this was added) are being worked off;
       # tighten to --audit-level high once they're gone.
       - name: Audit production dependencies

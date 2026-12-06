@@ -5,7 +5,7 @@ import { Queue } from 'bullmq'
 import { getCorrelationId } from '@/lib/logger/correlation'
 import { currentJobTrace, type JobTrace } from './trace'
 
-import { EMAIL_BATCH_MAX, EMAIL_QUEUE_NAME, HEAVY_QUEUE_NAME, JOB_NAMES, QUEUE_NAME, SMS_QUEUE_NAME } from './contracts'
+import { EMAIL_BATCH_MAX, EMAIL_QUEUE_NAME, HEAVY_QUEUE_NAME, JOB_NAMES, JOB_VERSION, QUEUE_NAME, SMS_QUEUE_NAME } from './contracts'
 import { deliveryJobOptions, queueOptions } from './options'
 
 import type { DeduplicationOptions, DefaultJobOptions } from 'bullmq'
@@ -72,6 +72,9 @@ export type EnqueueOptions = {
   /** The trace to continue; by default the active one (lib/queue/trace). The outbox passes the
    * trace of the request that wrote the row, not the relay's. */
   trace?: JobTrace
+  /** The JOB_VERSION the job was written under, when it was written earlier (an outbox row) — by
+   * default this code's own. */
+  jobVersion?: number
   deduplication?: DeduplicationOptions
   /** BullMQ priority — see BULK_PRIORITY. Unset is the most urgent. */
   priority?: number
@@ -87,7 +90,7 @@ export const BULK_PRIORITY = 10
 
 const enqueueJob = (job: QueueJobEnvelope, options?: EnqueueOptions, queue: AppQueue = getQueue()) => {
   const trace = options?.trace ?? currentJobTrace()
-  const traced = { ...job, correlationId: options?.correlationId ?? getCorrelationId(), ...(trace ? { trace } : {}) }
+  const traced = { ...job, v: options?.jobVersion ?? job.v ?? JOB_VERSION, correlationId: options?.correlationId ?? getCorrelationId(), ...(trace ? { trace } : {}) }
 
   return withTimeout(
     queue.add(job.jobType, traced, {
@@ -112,7 +115,7 @@ export const ENQUEUE_BATCH_SIZE = 500
 
 export type EmailBatchItem = {
   data: EmailBatchJobData
-  options?: Pick<EnqueueOptions, 'jobId' | 'priority' | 'correlationId' | 'trace'>
+  options?: Pick<EnqueueOptions, 'jobId' | 'priority' | 'correlationId' | 'trace' | 'jobVersion'>
 }
 
 /**
@@ -135,6 +138,7 @@ export async function enqueueEmailBatches(items: EmailBatchItem[]) {
         data: {
           jobType: JOB_NAMES.SEND_EMAIL_BATCH,
           payload: data,
+          v: options?.jobVersion ?? JOB_VERSION,
           correlationId: options?.correlationId ?? correlationId,
           ...((options?.trace ?? trace) ? { trace: options?.trace ?? trace } : {}),
         },

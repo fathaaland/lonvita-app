@@ -4,7 +4,7 @@ import './runtime/sentry'
 
 import { APP_TIME_ZONE } from '@/lib/date'
 import { logger } from '@/lib/logger'
-import { JOB_NAMES } from '@/lib/queue/contracts'
+import { JOB_NAMES, JOB_VERSION } from '@/lib/queue/contracts'
 import { emailRatePerSecond, smsRatePerSecond } from '@/lib/queue/options'
 import { getHeavyQueue, getQueue } from '@/lib/queue/queues'
 import { retentionMode } from '@/lib/retention/policy'
@@ -47,7 +47,7 @@ if (selected.includes('main')) {
       { pattern: schedule.pattern, tz: APP_TIME_ZONE },
       {
         name: schedule.jobType,
-        data: { jobType: schedule.jobType, payload: {} } as QueueJobEnvelope,
+        data: { jobType: schedule.jobType, payload: {}, v: JOB_VERSION } as QueueJobEnvelope,
         ...(schedule.forgetWhenDone ? { opts: { removeOnComplete: true, removeOnFail: { count: 100 } } } : {}),
       },
     )
