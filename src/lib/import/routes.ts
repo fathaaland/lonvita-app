@@ -3,6 +3,7 @@ import { APIError, type Payload } from 'payload'
 
 import { logger, serializeError } from '@/lib/logger'
 import { servicesHeld } from '@/lib/billing/status'
+import { readOperationalSwitches } from '@/lib/operational-switches'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
 
 /** Shared by the /api/import routes. */
@@ -73,4 +74,13 @@ export function decisionErrorResponse(
   }
   logger.error('Import decision failed', { event: logEvent, ...context, ...serializeError(error) })
   return NextResponse.json({ error: 'Akci se nepodařilo převzít.' }, { status: 500 })
+}
+
+/** The platform paused imports (globals/OperationalSwitches) — a rush, an AI provider incident. */
+export async function importsPaused(payload: Payload): Promise<NextResponse | null> {
+  if (!(await readOperationalSwitches(payload)).importsPaused) return null
+  return NextResponse.json(
+    { error: 'Import akcí je teď dočasně pozastavený. Zkuste to prosím později.' },
+    { status: 503, headers: { 'Retry-After': '600' } },
+  )
 }

@@ -8,6 +8,7 @@ import { claimSmsParts, confirmSmsClaim, dropSmsClaim } from '@/lib/billing/sms-
 import { releaseSmsReservation } from '@/lib/billing/sms-reservations'
 import { markSmsSent, wasSmsSent } from '@/lib/billing/sms-sent-marker'
 import { logger, serializeError } from '@/lib/logger'
+import { readOperationalSwitches } from '@/lib/operational-switches'
 
 import { getWorkerPayload } from '../runtime/payload'
 
@@ -46,6 +47,11 @@ type BulkGateError = { type?: string; code?: number; error?: string; detail?: un
  */
 export const processSmsJob = async (payload: SmsJobData, context?: QueueJobContext): Promise<void> => {
   try {
+    // Paused by the platform (globals/OperationalSwitches): the whole SMS queue waits a minute and
+    // this job goes back without using up a try — the reservation stays held, nothing is lost.
+    if ((await readOperationalSwitches(await getWorkerPayload())).smsPaused) {
+      throw new ProviderRateLimitedError('SMS paused (operational switch)', SWITCH_RECHECK_MS)
+    }
     await sendSms(payload, context)
   } catch (error) {
     const lastAttempt = context?.attempts !== undefined && (context.attemptsMade ?? 0) + 1 >= context.attempts
@@ -54,6 +60,9 @@ export const processSmsJob = async (payload: SmsJobData, context?: QueueJobConte
     throw error
   }
 }
+
+/** How often a paused queue looks at the switch again. */
+const SWITCH_RECHECK_MS = 60_000
 
 const giveBackReservation = async (payload: SmsJobData) => {
   if (payload.municipalityId !== undefined && payload.overage !== true) {

@@ -13,6 +13,7 @@ import { Users } from './collections/Users'
 import { ImportSettings } from './globals/ImportSettings'
 import { BillingSettings } from './globals/BillingSettings'
 import { RetentionSettings } from './globals/RetentionSettings'
+import { OperationalSwitches } from './globals/OperationalSwitches'
 import { LegalRequirements } from './collections/LegalRequirements'
 import { ActiveUserSnapshots } from './collections/ActiveUserSnapshots'
 import { Media } from './collections/Media'
@@ -46,7 +47,7 @@ import { SystemLogs } from './collections/SystemLogs'
 import { SecurityEvents } from './collections/SecurityEvents'
 import { Outbox } from './collections/Outbox'
 import { writeAuditLog } from './collections/shared/auditLog'
-import { s3ClientConfig } from './lib/s3/client'
+import { mediaFileUrl, mediaPublicUrl, s3ClientConfig } from './lib/s3/client'
 import { logger, serializeError, setLogSink } from './lib/logger'
 import { logLoginFailure } from '@/lib/logger/auth-logger'
 import { createDatabaseLogSink } from './lib/logger/db-sink'
@@ -190,7 +191,7 @@ const config = buildConfig({
     // Not logged CRUD by CRUD: a row per announcement, written and marked by the app itself — the
     // outbox's own log lines (outbox.*) say what matters.
     .concat(Outbox),
-  globals: [ImportSettings, BillingSettings, RetentionSettings],
+  globals: [ImportSettings, BillingSettings, RetentionSettings, OperationalSwitches],
   hooks: {
     afterError: [
       ({ error, req, collection }) => {
@@ -294,6 +295,37 @@ const config = buildConfig({
               table.municipality,
               table.dateTime,
             ),
+            // The public listing (/api/events/upcoming) and the feeds: only what a visitor may see —
+            // published, not cancelled, not deleted — so the index holds just those rows, by obec and
+            // date. Its condition matches the listing's where clause; drift apart and it goes unused.
+            visibleByMunicipalityAndDate: index('events_visible_municipality_date_idx')
+              .on(table.municipality, table.dateTime)
+              .where(sql`${table.deletedAt} IS NULL AND ${table.isDraft} IS NOT TRUE AND ${table.status} <> 'cancelled'`),
+          }),
+        })
+        extendTable({
+          table: schema.tables.registrations,
+          extraConfig: (table) => ({
+            // The capacity count at every sign-up and approval, and the public counts on every listing
+            // (/api/events/registration-counts): one event's live registrations by status.
+            liveByEventAndStatus: index('registrations_live_event_status_idx')
+              .on(table.event, table.status)
+              .where(sql`${table.deletedAt} IS NULL`),
+          }),
+        })
+        // Append-only tables read by time (the retention job, the admin's lists, the dashboards): a BRIN
+        // index is a few pages where a B-tree on created_at grows with every row — rows arrive in time
+        // order, which is what BRIN needs.
+        extendTable({
+          table: schema.tables.system_logs,
+          extraConfig: (table) => ({
+            createdAtBrin: index('system_logs_created_at_brin_idx').using('brin', table.createdAt),
+          }),
+        })
+        extendTable({
+          table: schema.tables.security_events,
+          extraConfig: (table) => ({
+            createdAtBrin: index('security_events_created_at_brin_idx').using('brin', table.createdAt),
           }),
         })
         extendTable({
@@ -382,7 +414,20 @@ const config = buildConfig({
   sharp,
   plugins: [
     s3Storage({
-      collections: { media: { prefix: 'media' } },
+      collections: {
+        media: (() => {
+          const base = mediaPublicUrl()
+          return base
+            ? {
+                prefix: 'media',
+                // The files straight from the CDN (lib/s3/client mediaPublicUrl), not through Payload.
+                disablePayloadAccessControl: true as const,
+                generateFileURL: ({ filename, prefix }: { filename: string; prefix?: string }) =>
+                  mediaFileUrl(base, filename, prefix),
+              }
+            : { prefix: 'media' }
+        })(),
+      },
       bucket: process.env.S3_BUCKET!,
       config: s3ClientConfig,
     }),

@@ -39,6 +39,11 @@ const ENV_VARS: EnvVar[] = [
     description: 'S3-compatible endpoint (Cloudflare R2, MinIO) — unset means AWS S3 itself',
     required: false,
   },
+  {
+    key: 'MEDIA_PUBLIC_URL',
+    description: 'Public CDN address of the media bucket (https) — photos then skip /api/media/file',
+    required: false,
+  },
   { key: 'RESEND_API_KEY', description: 'Resend — every e-mail the app sends', required: true },
   {
     key: 'RESEND_FROM_EMAIL',

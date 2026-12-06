@@ -5,7 +5,7 @@ import config from '@payload-config'
 import { IMPORT_LIMITS, isImportFileType } from '@/lib/import/contracts'
 import { sniffFileType } from '@/lib/import/fetch'
 import { importOwnerFor } from '@/collections/access/import'
-import { aiImportNotSubscribed, aiImportRateLimited } from '@/lib/import/routes'
+import { aiImportNotSubscribed, aiImportRateLimited, importsPaused } from '@/lib/import/routes'
 import { importFileKey, uploadImportFile } from '@/lib/import/storage'
 import { logger, serializeError } from '@/lib/logger'
 import { enqueueImportEvents } from '@/lib/queue/queues'
@@ -33,6 +33,8 @@ export async function POST(request: Request) {
   // The obec's admin imports for the obec, an approved organizer for their organization.
   const owner = await importOwnerFor(payload, user, municipalityId)
   if (!owner) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const paused = await importsPaused(payload)
+  if (paused) return paused
   const notSubscribed = await aiImportNotSubscribed(payload, municipalityId)
   if (notSubscribed) return notSubscribed
   if (file.size > IMPORT_LIMITS.fileMaxBytes) {

@@ -8,9 +8,9 @@ BASE="${1:?usage: sh loadtest/check.sh <preview url>}"
 home=$(curl -s -o /dev/null -w '%{http_code}' -H "x-vercel-protection-bypass: $VERCEL_BYPASS" "$BASE/")
 echo "home:  $home   (200 = the bypass works; 302 = it does not)"
 
-# 25 wrong logins: over the normal limit of 20 per 15 minutes, far under the raised one.
+# 160 wrong logins: over the normal limit of 150 per 15 minutes, far under the raised one.
 last=""
-for i in $(seq 1 25); do
+for i in $(seq 1 160); do
   last=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
     -H "x-vercel-protection-bypass: $VERCEL_BYPASS" -H 'Content-Type: application/json' \
     -d '{"email":"nobody@example.invalid","password":"x"}' "$BASE/api/users/login")

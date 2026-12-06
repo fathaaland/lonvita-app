@@ -32,11 +32,20 @@ const cspReportUri = (() => {
   return `https://${host}/api/${project}/security/?sentry_key=${key}&sentry_environment=${environment}`
 })()
 
+/** The media CDN (MEDIA_PUBLIC_URL, lib/s3/client) — photos load from there once it is set. */
+const mediaOrigin = (() => {
+  try {
+    return process.env.MEDIA_PUBLIC_URL?.trim() ? new URL(process.env.MEDIA_PUBLIC_URL.trim()).origin : ''
+  } catch {
+    return ''
+  }
+})()
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === 'production' ? '' : " 'unsafe-eval'"} https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: ${tileOrigin}`,
+  `img-src 'self' data: blob: ${tileOrigin}${mediaOrigin ? ` ${mediaOrigin}` : ''}`,
   "font-src 'self' data:",
   "connect-src 'self' https://challenges.cloudflare.com",
   // Turnstile, and the Google Maps embed on an event's detail (EventDetail.tsx).
