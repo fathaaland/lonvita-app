@@ -2,7 +2,15 @@ import { NextResponse } from 'next/server'
 
 import { CURRENT_PATH_HEADER } from '@/lib/auth/redirect'
 import { acceptCorrelationId } from '@/lib/logger/correlation'
-import { consumeRateLimit, getClientIp, normalizeRateLimitPath, PROXY_RATE_LIMITS } from '@/lib/security/rate-limit'
+import {
+  consumeRateLimit,
+  getClientIp,
+  isMeteredWrite,
+  normalizeRateLimitPath,
+  PROXY_RATE_LIMITS,
+  sessionTokenFromCookies,
+  WRITE_RATE_LIMITS,
+} from '@/lib/security/rate-limit'
 
 import type { NextRequest } from 'next/server'
 
@@ -21,30 +29,40 @@ const applySecurityHeaders = (response: NextResponse) => {
   return response
 }
 
+const tooMany = (message: string, retryAfter: number, correlationId: string) =>
+  NextResponse.json(
+    { errors: [{ message }], correlationId },
+    { status: 429, headers: { 'Retry-After': String(retryAfter), 'x-correlation-id': correlationId } },
+  )
+
 /** Answers a metered endpoint over its limit before the route runs at all — in the same
  * `{ errors: [{ message }] }` shape Payload uses, so the client shows the message as is. */
 const rateLimited = async (request: NextRequest, correlationId: string): Promise<NextResponse | null> => {
-  if (request.method !== 'POST') return null
-
   const pathname = normalizeRateLimitPath(request.nextUrl.pathname)
-  const limit = PROXY_RATE_LIMITS[pathname]
-  if (!limit) return null
+  const ip = getClientIp(request.headers)
 
-  const result = await consumeRateLimit({
-    namespace: `route:${pathname}`,
-    identifier: getClientIp(request.headers),
-    max: limit.max,
-    windowSeconds: limit.windowSeconds,
-  })
-  if (result.allowed) return null
+  const limit = request.method === 'POST' ? PROXY_RATE_LIMITS[pathname] : undefined
+  if (limit) {
+    const result = await consumeRateLimit({
+      namespace: `route:${pathname}`,
+      identifier: ip,
+      max: limit.max,
+      windowSeconds: limit.windowSeconds,
+    })
+    if (!result.allowed) return tooMany(limit.message, result.retryAfter, correlationId)
+  }
 
-  return NextResponse.json(
-    { errors: [{ message: limit.message }], correlationId },
-    {
-      status: 429,
-      headers: { 'Retry-After': String(result.retryAfter), 'x-correlation-id': correlationId },
-    },
-  )
+  // Every write, on top of any limit of its own path: what one session and one address may make
+  // the database do in a minute (WRITE_RATE_LIMITS).
+  if (!isMeteredWrite(request.method, pathname)) return null
+  const token = sessionTokenFromCookies(request.headers.get('cookie'))
+  const results = await Promise.all([
+    consumeRateLimit({ namespace: 'writes:ip', identifier: ip, ...WRITE_RATE_LIMITS.ip }),
+    ...(token ? [consumeRateLimit({ namespace: 'writes:session', identifier: token, ...WRITE_RATE_LIMITS.session })] : []),
+  ])
+  const blocked = results.filter((r) => !r.allowed)
+  if (blocked.length === 0) return null
+  return tooMany(WRITE_RATE_LIMITS.message, Math.max(...blocked.map((r) => r.retryAfter)), correlationId)
 }
 
 export async function proxy(request: NextRequest) {

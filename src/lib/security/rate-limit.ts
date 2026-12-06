@@ -78,6 +78,36 @@ export const PROXY_RATE_LIMITS: Record<string, RateLimitConfig & { message: stri
 }
 
 /**
+ * Every other write to the API (POST, PUT, PATCH, DELETE under /api) — Payload's REST collections
+ * (registrations, events, profiles…) and our own routes. Not a guard against guessing (that's the
+ * per-path limits above) but a cap on what one client can make the database do: a script with an
+ * account would otherwise write as fast as it can. Per sign-in session where there is one (the
+ * token cookie, hashed — unverified here, but a made-up token only gets 401s and still counts
+ * against its address), and per address with room for a whole obec office behind one Wi-Fi.
+ * An organizer approving or marking attendance for a full event clicks well under the session cap.
+ */
+export const WRITE_RATE_LIMITS = {
+  session: { max: 120, windowSeconds: 60 },
+  ip: { max: 600, windowSeconds: 60 },
+  message: 'Příliš mnoho požadavků najednou. Zkuste to prosím za minutu znovu.',
+} as const
+
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/** Writes with a limit of their own already (the crash reports from the browser). */
+const WRITE_LIMIT_EXEMPT = new Set(['/api/log'])
+
+/** Whether a request counts against WRITE_RATE_LIMITS — `pathname` as normalizeRateLimitPath gives it. */
+export const isMeteredWrite = (method: string, pathname: string): boolean =>
+  WRITE_METHODS.has(method.toUpperCase()) && pathname.startsWith('/api/') && !WRITE_LIMIT_EXEMPT.has(pathname)
+
+/** The sign-in token from a Cookie header, if any (`<cookiePrefix>-token`, Payload's default prefix). */
+export const sessionTokenFromCookies = (cookieHeader: string | null): string | null => {
+  const match = /(?:^|;\s*)payload-token=([^;]+)/.exec(cookieHeader ?? '')
+  return match?.[1] ?? null
+}
+
+/**
  * The key a path is metered under. The limits are looked up by exact path, so `/api/users/login/`,
  * `//api/users/login` or `/api/users/%6Cogin` — which may still reach the same route — must not
  * fall through to "no limit".

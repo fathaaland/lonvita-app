@@ -12,8 +12,26 @@ export async function lockRow(req: PayloadRequest, table: string, id: number | s
   const db = req.payload.db as unknown as { sessions?: Record<string, { db?: { execute: (q: unknown) => Promise<unknown> } }> }
   const session = db.sessions?.[String(await req.transactionID)]?.db
   if (!session) return false
-  await session.execute(sql`SELECT id FROM ${sql.identifier(table)} WHERE id = ${Number(id)} FOR UPDATE`)
+  try {
+    await session.execute(sql`SELECT id FROM ${sql.identifier(table)} WHERE id = ${Number(id)} FOR UPDATE`)
+  } catch (error) {
+    // The role's lock_timeout (scripts/neon-timeouts.sql) ran out while a rush queued on this row:
+    // the client is told to try again, instead of a bare 500.
+    if (isLockTimeout(error)) throw new APIError(BUSY_MESSAGE, 503)
+    throw error
+  }
   return true
+}
+
+const BUSY_MESSAGE = 'Přihlašování je právě přetížené — zkuste to prosím za chvíli znovu.'
+
+/** Postgres `lock_not_available` (55P03) — lock_timeout, or NOWAIT — wherever the driver put it. */
+export const isLockTimeout = (error: unknown): boolean => {
+  for (let e = error as { code?: unknown; cause?: unknown } | undefined, depth = 0; e && depth < 4; depth++) {
+    if (e.code === '55P03') return true
+    e = e.cause as typeof e
+  }
+  return false
 }
 
 /**
@@ -26,5 +44,5 @@ export async function lockRow(req: PayloadRequest, table: string, id: number | s
 export async function lockRowOrRefuse(req: PayloadRequest, table: string, id: number | string): Promise<void> {
   if (await lockRow(req, table, id)) return
   req.payload.logger.error({ msg: `lockRowOrRefuse: no transaction to lock ${table} ${id} in`, event: 'db.lock_without_transaction' })
-  throw new APIError('Přihlašování je právě přetížené — zkuste to prosím za chvíli znovu.', 503)
+  throw new APIError(BUSY_MESSAGE, 503)
 }
