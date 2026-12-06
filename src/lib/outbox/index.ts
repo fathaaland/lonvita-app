@@ -6,7 +6,7 @@ import { afterCommit } from '@/lib/after-commit'
 import { logger, serializeError } from '@/lib/logger'
 import { getCorrelationId } from '@/lib/logger/correlation'
 import { currentJobTrace } from '@/lib/queue/trace'
-import { JOB_NAMES } from '@/lib/queue/contracts'
+import { JOB_NAMES, JOB_VERSION } from '@/lib/queue/contracts'
 import {
   chunked,
   enqueueEmail,
@@ -84,13 +84,20 @@ const enqueueOptions = (row: { jobId: string; job: OutboxEnvelope; runAt?: strin
   jobId: row.jobId,
   correlationId: row.job.correlationId,
   ...(row.job.trace ? { trace: row.job.trace } : {}),
+  ...(row.job.v !== undefined ? { jobVersion: row.job.v } : {}),
   // From when the row was written — a relay much later doesn't push the job out further.
   ...(row.runAt ? { delay: Math.max(0, new Date(row.runAt).getTime() - Date.now()) } : {}),
 })
 
 const toRowData = (input: OutboxJob) => {
   const trace = input.job.trace ?? currentJobTrace()
-  const job = { ...input.job, correlationId: input.job.correlationId ?? getCorrelationId(), ...(trace ? { trace } : {}) }
+  const job = {
+    ...input.job,
+    // The version of the code that wrote the row: a relay in an older worker must not re-stamp it.
+    v: input.job.v ?? JOB_VERSION,
+    correlationId: input.job.correlationId ?? getCorrelationId(),
+    ...(trace ? { trace } : {}),
+  }
   return {
     jobType: job.jobType,
     jobId: input.jobId ?? `${job.jobType}-${randomUUID()}`,
@@ -202,7 +209,12 @@ export async function enqueueEmailsOrPark(
       await enqueueEmailBatches(
         rows.map((row) => ({
           data: row.job.payload as EmailBatchJobData,
-          options: { jobId: row.jobId, correlationId: row.job.correlationId, ...(row.job.trace ? { trace: row.job.trace } : {}) },
+          options: {
+            jobId: row.jobId,
+            correlationId: row.job.correlationId,
+            ...(row.job.trace ? { trace: row.job.trace } : {}),
+            ...(row.job.v !== undefined ? { jobVersion: row.job.v } : {}),
+          },
         })),
       )
       result.queued += recipients
