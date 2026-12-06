@@ -153,11 +153,13 @@ export interface Config {
     'import-settings': ImportSetting;
     'billing-settings': BillingSetting;
     'retention-settings': RetentionSetting;
+    'operational-switches': OperationalSwitch;
   };
   globalsSelect: {
     'import-settings': ImportSettingsSelect<false> | ImportSettingsSelect<true>;
     'billing-settings': BillingSettingsSelect<false> | BillingSettingsSelect<true>;
     'retention-settings': RetentionSettingsSelect<false> | RetentionSettingsSelect<true>;
+    'operational-switches': OperationalSwitchesSelect<false> | OperationalSwitchesSelect<true>;
   };
   locale: null;
   widgets: {
@@ -2456,6 +2458,27 @@ export interface RetentionSetting {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "operational-switches".
+ */
+export interface OperationalSwitch {
+  id: number;
+  /**
+   * SMS zůstanou ve frontě a odejdou po vypnutí (BulkGate má výpadek, nebo neočekávaná útrata). Nic se neztratí.
+   */
+  smsPaused?: boolean | null;
+  /**
+   * Plánované kontroly zdrojů se přeskočí a nové ruční importy se odmítnou. Uvolní worker a databázi při špičce.
+   */
+  importsPaused?: boolean | null;
+  /**
+   * Čtvrteční rozesílka se přeskočí; lidé ji dostanou v dalším běhu.
+   */
+  tipsDigestPaused?: boolean | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "import-settings_select".
  */
 export interface ImportSettingsSelect<T extends boolean = true> {
@@ -2553,6 +2576,18 @@ export interface RetentionSettingsSelect<T extends boolean = true> {
   notificationReadDays?: T;
   decidedRequestDays?: T;
   organizerRequestMonths?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "operational-switches_select".
+ */
+export interface OperationalSwitchesSelect<T extends boolean = true> {
+  smsPaused?: T;
+  importsPaused?: T;
+  tipsDigestPaused?: T;
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;

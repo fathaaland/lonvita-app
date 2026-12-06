@@ -5,7 +5,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { importOwnerFor } from '@/collections/access/import'
-import { aiImportNotSubscribed, aiImportRateLimited } from '@/lib/import/routes'
+import { aiImportNotSubscribed, aiImportRateLimited, importsPaused } from '@/lib/import/routes'
 import { enqueueImportEvents } from '@/lib/queue/queues'
 
 const MIN_TEXT_LENGTH = 20
@@ -41,6 +41,8 @@ export async function POST(request: Request) {
   // The obec's admin imports for the obec, an approved organizer for their organization.
   const owner = await importOwnerFor(payload, user, municipalityId)
   if (!owner) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const paused = await importsPaused(payload)
+  if (paused) return paused
   const notSubscribed = await aiImportNotSubscribed(payload, municipalityId)
   if (notSubscribed) return notSubscribed
 

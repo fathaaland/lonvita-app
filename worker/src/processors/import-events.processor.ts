@@ -12,9 +12,11 @@ import { aiRefusalFor, emptyTotals, isAiHeldBack, meterAi, sourceSpendThisMonthU
 import { sourcesWithinPackage } from '@/lib/billing/scraping'
 import { checkScrapingCost } from '@/lib/billing/scraping-cost'
 import { logger, serializeError } from '@/lib/logger'
+import { readOperationalSwitches } from '@/lib/operational-switches'
 import { relationNumber } from '@/lib/relations'
 
 import { getWorkerPayload } from '../runtime/payload'
+import { ProviderRateLimitedError } from '../runtime/provider-errors'
 
 import type { ImportEventsJobData, ImportEventsJobResult } from '@/lib/queue/contracts'
 
@@ -624,6 +626,16 @@ export const processImportEventsJob = async (
   deps: ImportDeps = defaultImportDeps(),
 ): Promise<ImportEventsJobResult> => {
   const payload = await getWorkerPayload()
+  // Paused by the platform (globals/OperationalSwitches). A scheduled check of a source is skipped —
+  // the next one comes anyway. Someone's pasted program or file must not be lost: it waits, and the
+  // heavy queue with it (exports included), until the switch is off again.
+  if ((await readOperationalSwitches(payload)).importsPaused) {
+    if (data.kind === 'source') {
+      logger.info('Import skipped — paused', { event: 'import.paused', kind: data.kind, jobId: context.jobId })
+      return { found: 0, created: 0, updated: 0, skipped: 'paused' }
+    }
+    throw new ProviderRateLimitedError('Imports paused (operational switch)', 60_000)
+  }
   const isLastAttempt = (context.attemptsMade ?? 0) + 1 >= (context.attempts ?? 3)
   let result: ImportEventsJobResult
   try {

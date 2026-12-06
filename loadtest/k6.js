@@ -5,13 +5,14 @@
 //          -e USERS_FILE=loadtest/users.json loadtest/k6.js
 //
 // SCENARIO: browse (default) | signup | login
-//   browse  – PEAK_VUS (default 2000) virtual users reading the event list and counts (cacheable, public).
+//   browse  – PEAK_VUS (default 2000) signed-out visitors: the home page and the API calls it makes,
+//             then half of them open an event and watch its counts (mostly cacheable, public).
 //   signup  – up to 500 users sign in and register for ONE event (EVENT_ID) in a burst.
 //   login   – sign-in only.
 // USERS_FILE: JSON array of {"email","password"}, one per virtual user (seeded on the preview
 //   branch, with consent already accepted). Sign-in is rate-limited per IP (src/lib/security/
-//   rate-limit.ts, 20 / 15 min) — so signup/login need either several source IPs (k6 cloud,
-//   multiple runners) or the preview's limit raised for the test; otherwise 429s are expected.
+//   rate-limit.ts, 150 / 15 min), and so is every write — so signup/login need either several source
+//   IPs (k6 cloud, multiple runners) or RATE_LIMIT_MULTIPLIER on the preview; otherwise 429s are expected.
 import http from 'k6/http'
 import { check, sleep } from 'k6'
 import { SharedArray } from 'k6/data'
@@ -69,14 +70,51 @@ export const options = {
   thresholds: {
     http_req_failed: ['rate<0.01'],
     http_req_duration: ['p(95)<1500'],
+    // The public reads the CDN should carry (the SLO of the system design audit: p95 under 400 ms).
+    'http_req_duration{name:upcoming}': ['p(95)<400'],
+    'http_req_duration{name:reference}': ['p(95)<400'],
+    'http_req_duration{name:counts-list}': ['p(95)<400'],
+    'http_req_duration{name:counts-detail}': ['p(95)<400'],
   },
 }
 
+const get = (path, name) => http.get(`${BASE}${path}`, { headers: HEADERS, redirects: 0, tags: { name } })
+
+/**
+ * What a signed-out visitor's browser actually asks for — the home page is a client component, so the
+ * HTML alone is a shell and the load is in the API calls it makes (src/app/(frontend)/page.tsx,
+ * integrations/payload/queries): reference data, the upcoming listing, the counts of what it shows.
+ * Then half of them open one event: its page (rendered with the event's metadata), its public data
+ * and the counts it polls.
+ */
 export function browse() {
-  const list = http.get(`${BASE}/`, { headers: HEADERS, redirects: 0 })
-  check(list, { 'home 200': (r) => r.status === 200 })
-  const counts = http.get(`${BASE}/api/events/registration-counts?event=1&event=2&event=3`, { headers: HEADERS, redirects: 0 })
-  check(counts, { 'counts 200': (r) => r.status === 200 })
+  check(get('/', 'home'), { 'home 200': (r) => r.status === 200 })
+  check(get('/api/reference', 'reference'), { 'reference 200': (r) => r.status === 200 })
+  const upcoming = get('/api/events/upcoming', 'upcoming')
+  check(upcoming, { 'upcoming 200': (r) => r.status === 200 })
+
+  let ids = []
+  try {
+    ids = (upcoming.json('docs') || []).map((e) => e.id).filter(Boolean)
+  } catch {
+    // not JSON — the check above already failed
+  }
+  const shown = ids.slice(0, 30)
+  if (shown.length) {
+    const query = shown.slice().sort((a, b) => a - b).map((id) => `event=${id}`).join('&')
+    check(get(`/api/events/registration-counts?${query}`, 'counts-list'), { 'counts 200': (r) => r.status === 200 })
+  }
+  sleep(3 + Math.random() * 7)
+
+  if (shown.length && Math.random() < 0.5) {
+    const id = shown[Math.floor(Math.random() * shown.length)]
+    check(get(`/akce/${id}`, 'event-page'), { 'event page 200': (r) => r.status === 200 })
+    check(get(`/api/events/${id}/public`, 'event-public'), { 'event public 200': (r) => r.status === 200 })
+    for (let i = 0; i < 2; i++) {
+      sleep(10 + Math.random() * 5)
+      check(get(`/api/events/registration-counts?event=${id}`, 'counts-detail'), { 'counts 200': (r) => r.status === 200 })
+    }
+  }
   sleep(5 + Math.random() * 10)
 }
 

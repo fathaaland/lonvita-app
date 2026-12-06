@@ -3,7 +3,7 @@ import { getPayload } from 'payload'
 
 import config from '@payload-config'
 import { mayManageImport } from '@/collections/access/import'
-import { aiImportRateLimited } from '@/lib/import/routes'
+import { aiImportRateLimited, importsPaused } from '@/lib/import/routes'
 import { enqueueImportEvents } from '@/lib/queue/queues'
 import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
@@ -42,6 +42,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ error: 'Služby obce jsou pozastavené.' }, { status: 403 })
   }
 
+  const paused = await importsPaused(payload)
+  if (paused) return paused
   const limited = await aiImportRateLimited(user.id, obecId ?? source.id)
   if (limited) return limited
   // A full pass may cost an AI read of the page and of its events' own pages — a few a day.

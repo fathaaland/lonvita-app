@@ -66,6 +66,8 @@ import * as migration_20261201_203830_event_tips_digest from './20261201_203830_
 import * as migration_20261204_145142_import_browser_defaults from './20261204_145142_import_browser_defaults';
 import * as migration_20261204_174330_import_manual_api_format from './20261204_174330_import_manual_api_format';
 import * as migration_20261205_133026_growth_band_approval from './20261205_133026_growth_band_approval';
+import * as migration_20261206_120706_phase1_read_path_indexes from './20261206_120706_phase1_read_path_indexes';
+import * as migration_20261206_120854_phase1_operational_switches from './20261206_120854_phase1_operational_switches';
 
 export const migrations = [
   {
@@ -406,6 +408,16 @@ export const migrations = [
   {
     up: migration_20261205_133026_growth_band_approval.up,
     down: migration_20261205_133026_growth_band_approval.down,
-    name: '20261205_133026_growth_band_approval'
+    name: '20261205_133026_growth_band_approval',
+  },
+  {
+    up: migration_20261206_120706_phase1_read_path_indexes.up,
+    down: migration_20261206_120706_phase1_read_path_indexes.down,
+    name: '20261206_120706_phase1_read_path_indexes',
+  },
+  {
+    up: migration_20261206_120854_phase1_operational_switches.up,
+    down: migration_20261206_120854_phase1_operational_switches.down,
+    name: '20261206_120854_phase1_operational_switches'
   },
 ];

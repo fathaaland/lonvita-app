@@ -4,6 +4,8 @@ import { getPayload } from 'payload'
 
 import config from '@payload-config'
 
+import { reportDb } from '@/lib/db/report-db'
+
 export type RegistrationCounts = Record<string, { approved: number; pending: number }>
 
 /**
@@ -27,7 +29,9 @@ export async function GET(request: Request) {
   // Counted in the database (the rows themselves used to be fetched and summed here) — a popular
   // event has hundreds of registrations and this runs for every visitor of the listing.
   // `role IS DISTINCT FROM 'volunteer'` is PARTICIPANTS_ONLY (Registrations.ts).
-  const { rows } = await payload.db.drizzle.execute<{ event_id: number; status: string; n: string }>(sql`
+  // On the read replica when there is one (DATABASE_URI_READ): the numbers are only shown, and the CDN
+  // keeps them 5 s anyway — the capacity check itself counts on the primary, inside its lock.
+  const { rows } = await reportDb(payload).execute<{ event_id: number; status: string; n: string }>(sql`
     SELECT event_id, status, COUNT(*) AS n
     FROM registrations
     WHERE event_id IN (${sql.join(
