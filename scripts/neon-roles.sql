@@ -59,6 +59,8 @@ REVOKE UPDATE, TRUNCATE ON audit_log, security_events FROM lonvita_app;
 -- audit_log's one allowed UPDATE is nulling actor/obec when a user or obec is deleted — that is a
 -- foreign key action (ON DELETE SET NULL) and runs with the table owner's rights, not the app's.
 
+-- Time limits for the app's statements, locks and open transactions: scripts/neon-timeouts.sql.
+
 -- The backup: read everything, change nothing --------------------------------------------------------
 GRANT pg_read_all_data TO lonvita_backup;
 
