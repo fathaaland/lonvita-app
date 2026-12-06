@@ -3,6 +3,8 @@ import { getPayload } from 'payload'
 
 import config from '@payload-config'
 
+import { cached } from '@/lib/cache'
+
 import type { ReferenceData } from '@/lib/reference-data'
 
 const idOf = (value: unknown): number | null =>
@@ -17,6 +19,22 @@ const idOf = (value: unknown): number | null =>
  * GET /api/reference
  */
 export async function GET() {
+  // Behind the CDN, Redis: each edge region and each cold function would otherwise ask the database
+  // on its own miss. Bumped on every change of the three (lib/cache, the collections' hooks).
+  const data = await cached('reference', 'all', REFERENCE_TTL_SECONDS, loadReferenceData)
+
+  // Five minutes fresh, then served stale for up to a day while one request refreshes it in the
+  // background: a new obec or a renamed category shows up within minutes, and the database sees
+  // this query a few times an hour, not once per visit.
+  return NextResponse.json(data, {
+    headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400' },
+  })
+}
+
+/** The backstop when an invalidation is lost — a change shows within the hour at the latest. */
+const REFERENCE_TTL_SECONDS = 60 * 60
+
+async function loadReferenceData(): Promise<ReferenceData> {
   const payload = await getPayload({ config })
   const [municipalities, categories, microregions] = await Promise.all([
     payload.find({
@@ -44,7 +62,7 @@ export async function GET() {
     }),
   ])
 
-  const data: ReferenceData = {
+  return {
     municipalities: municipalities.docs.map((m) => ({ id: m.id, name: m.name, lat: m.lat, lng: m.lng })),
     categories: categories.docs.map((c) => ({ id: c.id, name: c.name, icon: c.icon ?? '', color: c.color ?? '' })),
     microregions: microregions.docs.map((r) => ({
@@ -54,11 +72,4 @@ export async function GET() {
       municipalities: (r.municipalities ?? []).map(idOf).filter((id): id is number => id !== null),
     })),
   }
-
-  // Five minutes fresh, then served stale for up to a day while one request refreshes it in the
-  // background: a new obec or a renamed category shows up within minutes, and the database sees
-  // this query a few times an hour, not once per visit.
-  return NextResponse.json(data, {
-    headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400' },
-  })
 }

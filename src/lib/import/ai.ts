@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import * as z from 'zod/v4'
 
+import { breakerOpenFor, recordBreakerFailure, recordBreakerSuccess } from '@/lib/circuit-breaker'
 import { logger, serializeError } from '@/lib/logger'
 
 import { IMPORT_LIMITS, type ExtractedEvent, type ImportFileType } from './contracts'
@@ -377,6 +378,9 @@ async function callModel<T extends z.ZodType>(
       }),
     )
   }
+  // The provider failing again and again (lib/circuit-breaker): tried later by the queue, nothing sent
+  // and nothing spent meanwhile.
+  if ((await breakerOpenFor('anthropic')) > 0) throw new ImportAiUnavailableError(null)
   const client = getClient()
   await guardInputBudget(client, model, system, content, inputTokenBudget)
   const format = zodOutputFormat(schema)
@@ -410,12 +414,16 @@ async function callModel<T extends z.ZodType>(
         status: error.status,
         message: error.message,
       })
-      if (isTransientAiError(error)) throw new ImportAiUnavailableError(error.status ?? null)
+      if (isTransientAiError(error)) {
+        await recordBreakerFailure('anthropic', error)
+        throw new ImportAiUnavailableError(error.status ?? null)
+      }
       if (isConfigurationError(error)) throw new ImportAiError(MISCONFIGURED_MESSAGE, 'misconfigured')
       throw new ImportAiError('AI extrakce selhala — zkuste to později.', 'failed')
     }
     throw error
   }
+  await recordBreakerSuccess('anthropic')
   const cachedInputTokens = response.usage.cache_read_input_tokens ?? 0
   await record({
     purpose,

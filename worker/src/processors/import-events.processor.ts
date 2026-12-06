@@ -12,6 +12,7 @@ import { aiRefusalFor, emptyTotals, isAiHeldBack, meterAi, sourceSpendThisMonthU
 import { sourcesWithinPackage } from '@/lib/billing/scraping'
 import { checkScrapingCost } from '@/lib/billing/scraping-cost'
 import { logger, serializeError } from '@/lib/logger'
+import { breakerOpenFor } from '@/lib/circuit-breaker'
 import { readOperationalSwitches } from '@/lib/operational-switches'
 import { relationNumber } from '@/lib/relations'
 
@@ -636,6 +637,10 @@ export const processImportEventsJob = async (
     }
     throw new ProviderRateLimitedError('Imports paused (operational switch)', 60_000)
   }
+  // The AI failing again and again (lib/circuit-breaker): the queue waits it out instead of running
+  // jobs that would each fail and spend an attempt.
+  const aiOpenFor = await breakerOpenFor('anthropic')
+  if (aiOpenFor > 0) throw new ProviderRateLimitedError('AI circuit breaker open', aiOpenFor)
   const isLastAttempt = (context.attemptsMade ?? 0) + 1 >= (context.attempts ?? 3)
   let result: ImportEventsJobResult
   try {

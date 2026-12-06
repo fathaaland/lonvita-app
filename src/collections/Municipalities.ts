@@ -18,6 +18,7 @@ import { auditDeletion, writeAuditLog } from './shared/auditLog'
 import { notDeleted } from './shared/softDelete'
 import { escapeHtml, getMunicipalityAdminUserIds, sendNotificationToMany } from './shared/notify'
 import { PACKAGE_KEYS, PACKAGE_LABELS } from '@/lib/billing/catalog'
+import { invalidateReferenceOnChange, invalidateReferenceOnDelete } from '@/lib/cache/hooks'
 import {
   BILLING_STATUSES,
   BILLING_STATUS_LABELS,
@@ -760,10 +761,10 @@ export const Municipalities: CollectionConfig = {
       guardReadOnlyObec({ collection: 'municipalities', operations: ['update'], municipalityOf: (r) => r.id }),
     ],
     beforeChange: [stampBillingStatusChange, guardFloor],
-    afterChange: [syncMunicipalityOrganization, auditBillingChange, notifyBillingStatusChange],
+    afterChange: [syncMunicipalityOrganization, auditBillingChange, notifyBillingStatusChange, invalidateReferenceOnChange],
     beforeDelete: [deleteMunicipalityData],
     // Takes everything of the obec along (deleteMunicipalityData) — one entry for all of it.
-    afterDelete: [auditDeletion<{ name?: string }>((doc) => ({ metadata: { name: doc.name } }))],
+    afterDelete: [invalidateReferenceOnDelete, auditDeletion<{ name?: string }>((doc) => ({ metadata: { name: doc.name } }))],
   },
   timestamps: true,
 }

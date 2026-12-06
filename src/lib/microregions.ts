@@ -1,5 +1,6 @@
 import type { Payload, PayloadRequest } from 'payload'
 
+import { cached as fromCache } from '@/lib/cache'
 import { relationId } from '@/lib/relations'
 
 /**
@@ -19,24 +20,34 @@ export async function regionMunicipalityIds(
   const key = `regionOf:${municipalityId}`
   const cached = req?.context?.[key] as string[] | undefined
   if (cached) return cached
-  const region = await payload.find({
-    collection: 'microregions',
-    where: { municipalities: { in: [municipalityId] } },
-    select: { municipalities: true },
-    depth: 0,
-    limit: 1,
-    overrideAccess: true,
-    req,
-  })
-  const ids = region.docs[0]
-    ? ((region.docs[0].municipalities ?? []) as unknown[])
-        .map(relationId)
-        .filter((id): id is string => id !== null)
-    : []
-  const result = ids.includes(String(municipalityId)) ? ids : [String(municipalityId)]
+  const load = async (): Promise<string[]> => {
+    const region = await payload.find({
+      collection: 'microregions',
+      where: { municipalities: { in: [municipalityId] } },
+      select: { municipalities: true },
+      depth: 0,
+      limit: 1,
+      overrideAccess: true,
+      req,
+    })
+    const ids = region.docs[0]
+      ? ((region.docs[0].municipalities ?? []) as unknown[])
+          .map(relationId)
+          .filter((id): id is string => id !== null)
+      : []
+    return ids.includes(String(municipalityId)) ? ids : [String(municipalityId)]
+  }
+  // Inside a transaction (a write) straight from the database: the write may be the one changing the
+  // region, and what it reads must be what it is about to commit. Elsewhere from the Redis cache,
+  // bumped once a region change commits (Microregions hooks).
+  const result = req?.transactionID
+    ? await load()
+    : await fromCache('reference', `region:${municipalityId}`, REGION_TTL_SECONDS, load)
   if (req?.context) req.context[key] = result
   return result
 }
+
+const REGION_TTL_SECONDS = 60 * 60
 
 /** Whether two obce are the same one or share a region. */
 export async function inSameRegion(

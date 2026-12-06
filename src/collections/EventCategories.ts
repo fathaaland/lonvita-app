@@ -1,3 +1,5 @@
+import { invalidateReferenceOnChange, invalidateReferenceOnDelete } from '@/lib/cache/hooks'
+
 import type { CollectionConfig } from 'payload'
 
 const platformAdminOnly = ({ req: { user } }: { req: { user: { role?: string } | null } }) =>
@@ -21,6 +23,11 @@ export const EventCategories: CollectionConfig = {
     create: platformAdminOnly,
     update: platformAdminOnly,
     delete: platformAdminOnly,
+  },
+  hooks: {
+    // /api/reference serves the list from Redis (lib/cache).
+    afterChange: [invalidateReferenceOnChange],
+    afterDelete: [invalidateReferenceOnDelete],
   },
   fields: [
     {

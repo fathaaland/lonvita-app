@@ -10,6 +10,7 @@ import { APIError } from 'payload'
 
 import { auditDeletion } from './shared/auditLog'
 import { getObecDeciders, sendNotificationToMany } from './shared/notify'
+import { invalidateReferenceOnChange, invalidateReferenceOnDelete } from '@/lib/cache/hooks'
 import { relationId } from '@/lib/relations'
 import { isForceDelete } from './shared/forceDelete'
 
@@ -338,8 +339,8 @@ export const Microregions: CollectionConfig = {
   ],
   hooks: {
     beforeValidate: [validateMembers],
-    afterChange: [notifyOnChange],
-    afterDelete: [notifyOnDelete, auditDeletion<{ name?: string }>((doc) => ({ metadata: { name: doc.name } }))],
+    afterChange: [notifyOnChange, invalidateReferenceOnChange],
+    afterDelete: [notifyOnDelete, invalidateReferenceOnDelete, auditDeletion<{ name?: string }>((doc) => ({ metadata: { name: doc.name } }))],
   },
   timestamps: true,
 }

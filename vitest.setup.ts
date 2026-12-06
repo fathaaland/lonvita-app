@@ -25,6 +25,10 @@ if (!['localhost', '127.0.0.1', '::1', 'postgres'].includes(testDatabaseHost) &&
 // worker would pick them up and try to mail the @test.local users — keep them on their own DB.
 process.env.REDIS_URL = TEST_REDIS_URL
 
+// The cache and the circuit breakers (lib/cache/redis) would outlive each test's rows — a region
+// cached by one file answered in the next under the same id. Their own tests plug in a store.
+process.env.CACHE_REDIS = 'off'
+
 // The platform team's real alert channels (lib/alerts/ops) — a test creating an event outside an
 // obec's radius, or logging a crash on purpose, would otherwise page Discord and the team's inbox.
 // Tests of the alerts stub their own.
