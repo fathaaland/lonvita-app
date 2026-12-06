@@ -101,15 +101,21 @@
     --rating: 43 96% 56%;
     --rating-strong: 38 92% 50%;
 
+    /* Italic purple emphasis in headings and small purple labels — #9A4D9D, 5:1 on ivory. */
+    --accent-ink: 298 34% 45%;
+    /* The frosted top bar and bottom bar. */
+    --glass: 0 0% 100%;
+
     --font-scale: 1;
   }
 
   .dark {
     --background: var(--brand-graphite);
     --foreground: var(--brand-ivory);
-    --card: 0 0% 12%;
+    /* #3A383B — a card is a step lighter than the page, so it reads raised rather than sunk. */
+    --card: 285 3% 22%;
     --card-foreground: var(--brand-ivory);
-    --popover: 0 0% 12%;
+    --popover: 285 3% 22%;
     --popover-foreground: var(--brand-ivory);
     --primary: 298 60% 72%;
     --primary-foreground: var(--brand-graphite);
@@ -117,10 +123,11 @@
     --accent: 298 60% 72%;
     --accent-foreground: var(--brand-graphite);
     --accent-soft: 298 30% 25%;
-    --secondary: 0 0% 22%;
+    --secondary: 285 3% 27%;
     --secondary-foreground: var(--brand-ivory);
-    --muted: 0 0% 22%;
-    --muted-foreground: 30 18% 75%;
+    --muted: 285 3% 27%;
+    /* Sand #D8CFC5 — 7:1 on the card. */
+    --muted-foreground: 30 18% 81%;
     --destructive: 4 64% 52%;
     --destructive-foreground: 0 0% 100%;
     --success: 100 22% 60%;
@@ -129,22 +136,25 @@
     --warning: 38 90% 60%;
     --warning-foreground: var(--brand-graphite);
     --warning-soft: 38 40% 22%;
-    --border: 0 0% 25%;
-    --input: 0 0% 25%;
+    --border: 285 3% 32%;
+    --input: 285 3% 36%;
     --ring: 298 60% 72%;
+    /* #E0B0E0 */
+    --accent-ink: 300 47% 78%;
+    --glass: 285 3% 20%;
 
     /* Brand tints used as surfaces and text (bg-brand-*-pale, text-brand-purple-dark) */
     --brand-purple-pale: 298 30% 25%;
     --brand-purple-dark: 298 60% 80%;
-    --brand-sand-pale: 30 8% 22%;
+    --brand-sand-pale: 285 3% 28%;
     --brand-sage-pale: 100 15% 22%;
     --brand-graphite-mid: 30 18% 80%;
 
-    --sidebar-background: 0 0% 12%;
+    --sidebar-background: 285 3% 22%;
     --sidebar-foreground: var(--brand-ivory);
     --sidebar-accent: 298 30% 25%;
     --sidebar-accent-foreground: 298 60% 80%;
-    --sidebar-border: 0 0% 25%;
+    --sidebar-border: 285 3% 32%;
 
     --shadow-sm: 0 2px 6px -2px hsl(0 0% 0% / 0.4);
     --shadow-md: 0 6px 16px -4px hsl(0 0% 0% / 0.45);
@@ -200,6 +210,8 @@
     --brand-sand-pale: 0 0% 90%;
     --rating: 30 100% 30%;
     --rating-strong: 30 100% 30%;
+    --accent-ink: 271 100% 28%;
+    --glass: 0 0% 100%;
   }
 }
 
@@ -309,8 +321,47 @@
       radial-gradient(55% 45% at 50% 40%, hsl(299 39% 61% / 0.18), transparent 70%),
       linear-gradient(to bottom, hsl(298 24% 7%), hsl(var(--background)));
   }
+  .text-accent-ink { color: hsl(var(--accent-ink)); }
+
+  /* Frosted bars (top pill, bottom tab bar). High contrast drops the blur for a solid surface
+     with a black edge — see-through chrome is the first thing that blurs for weak eyes. */
+  .glass-bar {
+    background-color: hsl(var(--glass) / 0.78);
+    -webkit-backdrop-filter: saturate(1.4) blur(18px);
+    backdrop-filter: saturate(1.4) blur(18px);
+    border: 1px solid hsl(var(--border) / 0.7);
+  }
+  .high-contrast .glass-bar {
+    background-color: hsl(var(--background));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 2px solid hsl(var(--foreground));
+  }
+
+  /* A soft lavender wash behind page heroes. */
+  .hero-wash {
+    background-image:
+      radial-gradient(60% 80% at 100% 0%, hsl(var(--brand-purple) / 0.16), transparent 70%),
+      radial-gradient(50% 70% at 0% 100%, hsl(var(--brand-sage) / 0.14), transparent 70%);
+  }
+  .high-contrast .hero-wash { background-image: none; }
+
+  /* The vlnka drawing itself once (Wave `animated`). Still for reduced motion. */
+  .wave-draw path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: wave-draw 1.6s cubic-bezier(0.65, 0, 0.35, 1) 0.15s forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wave-draw path { animation: none; stroke-dashoffset: 0; }
+  }
+
   .high-contrast .brand-panel,
   .high-contrast .brand-panel-fade {
     background: hsl(var(--brand-graphite));
   }
+}
+
+@keyframes wave-draw {
+  to { stroke-dashoffset: 0; }
 }

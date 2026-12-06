@@ -80,6 +80,7 @@ export interface Config {
     consents: Consent;
     'audit-log': AuditLog;
     notifications: Notification;
+    favorites: Favorite;
     'organizer-requests': OrganizerRequest;
     'co-organizing-requests': CoOrganizingRequest;
     'event-deletion-requests': EventDeletionRequest;
@@ -120,6 +121,7 @@ export interface Config {
     consents: ConsentsSelect<false> | ConsentsSelect<true>;
     'audit-log': AuditLogSelect<false> | AuditLogSelect<true>;
     notifications: NotificationsSelect<false> | NotificationsSelect<true>;
+    favorites: FavoritesSelect<false> | FavoritesSelect<true>;
     'organizer-requests': OrganizerRequestsSelect<false> | OrganizerRequestsSelect<true>;
     'co-organizing-requests': CoOrganizingRequestsSelect<false> | CoOrganizingRequestsSelect<true>;
     'event-deletion-requests': EventDeletionRequestsSelect<false> | EventDeletionRequestsSelect<true>;
@@ -769,6 +771,19 @@ export interface Notification {
    * Set when the recipient opens/dismisses the notification.
    */
   readAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * A person's saved events (Oblíbené). Private to them.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "favorites".
+ */
+export interface Favorite {
+  id: number;
+  user: number | User;
+  event: number | Event;
   updatedAt: string;
   createdAt: string;
 }
@@ -1437,6 +1452,10 @@ export interface PayloadLockedDocument {
         value: number | Notification;
       } | null)
     | ({
+        relationTo: 'favorites';
+        value: number | Favorite;
+      } | null)
+    | ({
         relationTo: 'organizer-requests';
         value: number | OrganizerRequest;
       } | null)
@@ -1882,6 +1901,16 @@ export interface NotificationsSelect<T extends boolean = true> {
   link?: T;
   dedupKey?: T;
   readAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "favorites_select".
+ */
+export interface FavoritesSelect<T extends boolean = true> {
+  user?: T;
+  event?: T;
   updatedAt?: T;
   createdAt?: T;
 }

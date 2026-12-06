@@ -1,6 +1,6 @@
 "use client";
 
-import { Home, CalendarHeart, PlusCircle, User, Shield, Bell } from "lucide-react";
+import { Home, CalendarHeart, Plus, User, Shield, Bell } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -60,7 +60,7 @@ export function BottomNav() {
     : [
         { to: "/", icon: Home, label: "Domů" },
         { to: "/moje-akce", icon: CalendarHeart, label: "Moje akce" },
-        ...(isOrganizer && canCreateHere ? [{ to: "/vytvorit", icon: PlusCircle, label: "Vytvořit" }] : []),
+        ...(isOrganizer && canCreateHere ? [{ to: "/vytvorit", icon: Plus, label: "Vytvořit" }] : []),
         ...(isAdmin && canManageObecHere ? [{ to: "/admin-obce", icon: Shield, label: "Obec" }] : []),
         { to: "/oznameni", icon: Bell, label: "Oznámení", badge: unreadCount },
         { to: "/profil", icon: User, label: "Profil" },
@@ -69,31 +69,55 @@ export function BottomNav() {
   return (
     <nav
       ref={navRef}
-      className="fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card/95 backdrop-blur"
+      aria-label="Hlavní"
+      className="glass-bar fixed bottom-0 inset-x-0 z-40 !border-x-0 !border-b-0 rounded-t-3xl shadow-elev"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <div className="mx-auto max-w-[480px] grid" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+          // "Vytvořit" is the one action, not a place — a raised round button in the middle of the bar.
+          if (item.to === "/vytvorit") {
+            return (
+              <Link
+                key={item.to}
+                href={item.to}
+                aria-current={isActive ? "page" : undefined}
+                className="group flex flex-col items-center justify-end gap-1 pb-2 text-xs font-semibold text-foreground min-h-[64px]"
+              >
+                <span
+                  className={cn(
+                    "-mt-7 inline-flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground",
+                    "shadow-elev ring-4 ring-background transition-transform motion-safe:group-active:scale-95",
+                    "high-contrast:ring-foreground",
+                  )}
+                >
+                  <Icon className="h-7 w-7 stroke-[2.5]" aria-hidden />
+                </span>
+                <span>{item.label}</span>
+              </Link>
+            );
+          }
           return (
             <Link
               key={item.to}
               href={item.to}
+              aria-current={isActive ? "page" : undefined}
               aria-label={item.badge ? `${item.label}, ${unreadLabel(item.badge)}` : undefined}
               className={cn(
                 "flex flex-col items-center justify-center gap-1 py-2 text-xs font-semibold transition-colors",
                 "min-h-[64px]",
-                isActive ? "text-brand-purple-dark" : "text-muted-foreground hover:text-foreground",
+                isActive ? "text-accent-ink" : "text-muted-foreground hover:text-foreground",
               )}
             >
               <span
                 className={cn(
                   "relative inline-flex items-center justify-center rounded-full transition-colors",
-                  isActive ? "bg-brand-purple-pale px-4 py-1" : "px-2 py-1",
+                  isActive ? "bg-primary-soft px-4 py-1" : "px-2 py-1",
                 )}
               >
-                <Icon className={cn("h-6 w-6", isActive && "stroke-[2.5]")} />
+                <Icon className={cn("h-6 w-6", isActive && "stroke-[2.5]")} aria-hidden />
                 <UnreadBadge count={item.badge ?? 0} ringClassName="ring-card" className="-top-1 left-1/2 ml-1" />
               </span>
               <span>{item.label}</span>

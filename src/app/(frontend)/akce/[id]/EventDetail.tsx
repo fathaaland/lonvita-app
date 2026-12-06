@@ -38,6 +38,8 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { Badge } from "@/components/ui/badge";
 import { JoinEventDialog } from "@/components/JoinEventDialog";
 import { ShareEventDialog } from "@/components/ShareEventDialog";
+import { FavoriteButton } from "@/components/FavoriteButton";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Calendar, MapPin, Users, Navigation, CheckCircle2, Clock, User as UserIcon, Settings, Tag, Accessibility, Pencil, HandHeart, XCircle, Share2, EyeOff, Info } from "lucide-react";
 import { formatEventDate, formatEventDateTime, formatEventTime } from "@/lib/date";
@@ -384,8 +386,10 @@ function EventDetailContent() {
   return (
     <article className="animate-fade-in pb-6 sm:mx-auto sm:max-w-3xl">
       <PageHeader title="Detail akce" back right={
-        canManage || shareable ? (
-          <div className="flex gap-2">
+        <div className="flex gap-2">
+          {!event.is_draft && <FavoriteButton eventId={event.id} eventTitle={event.title} variant="outline" className="h-10 w-10" />}
+          {(canManage || shareable) && (
+          <>
             {shareable && (
               <Button variant="outline" size="sm" className="h-10" onClick={() => setShareOpen(true)} aria-label="Sdílet akci">
                 <Share2 className="h-4 w-4" /><span className="hidden sm:inline">Sdílet</span>
@@ -401,15 +405,16 @@ function EventDetailContent() {
                 <Link href={`/spravovat/${event.id}`} aria-label="Spravovat akci"><Settings className="h-4 w-4" /><span className="hidden sm:inline">Spravovat</span></Link>
               </Button>
             )}
-          </div>
-        ) : null
+          </>
+          )}
+        </div>
       } />
 
       {event.image_url && (
         // Full-bleed on a phone; from sm up a contained, centred, rounded photo with a side gutter —
         // at full desktop width the 16:10 frame was nearly a screen tall. The 16:10 ratio itself
         // stays, so the organizer's chosen framing (imagePositionX/Y) matches the event cards.
-        <div className="aspect-[16/10] overflow-hidden bg-muted sm:mx-auto sm:mt-4 sm:w-[calc(100%_-_2rem)] sm:max-w-3xl sm:rounded-2xl">
+        <div className="aspect-[16/10] overflow-hidden bg-muted sm:mx-auto sm:mt-4 sm:w-[calc(100%_-_2rem)] sm:max-w-3xl sm:rounded-3xl sm:shadow-card">
           <img
             src={event.image_url}
             srcSet={event.image_srcset ?? undefined}
@@ -460,9 +465,9 @@ function EventDetailContent() {
             Platbu si domlouváte přímo s pořadatelem — aplikace platby nezpracovává.
           </p>
         )}
-        <h1 className="text-2xl font-extrabold leading-tight">{event.title}</h1>
+        <h1 className="text-3xl sm:text-4xl font-extrabold leading-[1.1] [text-wrap:balance] break-words">{event.title}</h1>
 
-        <div className="space-y-3 bg-secondary rounded-2xl p-4">
+        <div className="space-y-3 bg-card border border-border shadow-card rounded-3xl p-4 sm:p-5 high-contrast:border-2 high-contrast:border-foreground">
           <div className="flex items-start gap-3">
             <Calendar className="h-5 w-5 mt-0.5 text-primary shrink-0" />
             <div>
@@ -482,12 +487,25 @@ function EventDetailContent() {
           </div>
           <div className="flex items-start gap-3">
             <Users className="h-5 w-5 mt-0.5 text-primary shrink-0" />
+            <div className="flex-1 space-y-2">
             <p className="font-semibold">
               {isUnlimitedCapacity(event.capacity) ? `${approvedCount} přihlášených · neomezená kapacita` : `${approvedCount} / ${event.capacity} přihlášených`}
               {counts.pending > 0 && (
                 <span className="text-muted-foreground font-normal"> · {counts.pending} čeká</span>
               )}
             </p>
+            {!isUnlimitedCapacity(event.capacity) && event.capacity > 0 && (
+              <div className="h-2 w-full max-w-xs overflow-hidden rounded-full bg-muted high-contrast:border high-contrast:border-foreground" aria-hidden>
+                <div
+                  className={cn(
+                    "h-full rounded-full",
+                    approvedCount >= event.capacity ? "bg-destructive" : approvedCount / event.capacity >= 0.8 ? "bg-warning" : "bg-primary",
+                  )}
+                  style={{ width: `${Math.min(100, (approvedCount / event.capacity) * 100)}%` }}
+                />
+              </div>
+            )}
+            </div>
           </div>
           {/* The obec texts on a cancel, but not for an event this big — said up front, so a
               participant doesn't wait for an SMS that won't come. */}
@@ -665,7 +683,7 @@ function EventDetailContent() {
         )}
       </div>
 
-      <div className="sticky bottom-[var(--bottom-nav-h)] z-20 bg-background/95 backdrop-blur border-t border-border px-4 py-3 -mb-2">
+      <div className="glass-bar sticky bottom-[var(--bottom-nav-h)] z-20 !border-x-0 !border-b-0 px-4 py-3 -mb-2 sm:mx-4 sm:mb-4 sm:rounded-3xl sm:!border sm:shadow-elev">
         {event.is_draft ? (
           <div className="space-y-2 py-1 text-center">
             <p className="text-sm font-semibold text-muted-foreground">

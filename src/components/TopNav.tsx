@@ -64,22 +64,29 @@ export function TopNav() {
   ]
 
   return (
-    <header className="hidden sm:block sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
-      <div className="mx-auto w-full px-6 lg:px-10 xl:px-16 2xl:max-w-[1600px] h-16 flex items-center gap-6">
-        <Link href="/" className="shrink-0">
+    // A frosted pill floating over the page (design "vlnka") — the page scrolls under it.
+    <header className="hidden sm:block sticky top-0 z-40 px-6 pt-3 lg:px-10 xl:px-16">
+      <div className="glass-bar mx-auto w-full 2xl:max-w-[1568px] h-14 rounded-full shadow-soft px-1.5 flex items-center gap-3">
+        {/* Shaped like the links beside it — a 44 px pill, so its focus ring sits evenly around the logo. */}
+        <Link
+          href="/"
+          className="shrink-0 inline-flex h-11 items-center rounded-full pl-3 pr-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Lonvita – domů"
+        >
           <LonvitaLogo size="sm" />
         </Link>
-        <nav className="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto">
+        <nav aria-label="Hlavní" className="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto [scrollbar-width:none]">
           {links.map((l) => {
             const isActive = l.end ? pathname === l.to : pathname.startsWith(l.to)
             return (
               <Link
                 key={l.to}
                 href={l.to}
+                aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'px-3 py-2 rounded-md text-sm font-semibold whitespace-nowrap transition-colors',
+                  'inline-flex items-center px-4 rounded-full text-sm font-semibold whitespace-nowrap transition-colors',
                   isActive
-                    ? 'bg-brand-purple-pale text-brand-purple-dark'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground hover:bg-muted',
                 )}
               >
@@ -90,16 +97,17 @@ export function TopNav() {
         </nav>
         <Link
           href="/oznameni"
-          className="relative h-9 w-9 rounded-md inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          className="relative h-11 w-11 shrink-0 rounded-full inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           aria-label={unreadCount > 0 ? `Oznámení, ${unreadLabel(unreadCount)}` : 'Oznámení'}
         >
           <Bell className="h-5 w-5" />
-          <UnreadBadge count={unreadCount} className="-top-1 -right-1.5" />
+          <UnreadBadge count={unreadCount} className="top-1 right-1" />
         </Link>
         <SignOutButton>
-          <Button variant="ghost" size="sm" className="gap-2">
+          <Button variant="ghost" size="sm" className="gap-2 rounded-full h-11 px-4">
             <LogOut className="h-4 w-4" />
-            Odhlásit
+            <span className="hidden lg:inline">Odhlásit</span>
+            <span className="sr-only lg:hidden">Odhlásit</span>
           </Button>
         </SignOutButton>
       </div>

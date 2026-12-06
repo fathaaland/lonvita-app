@@ -650,6 +650,47 @@ export async function getMyRegistrationsWithEvents(
   })
 }
 
+// --- Favorites (Oblíbené) ------------------------------------------------------------
+
+/** Event id → the bookmark's id, for the viewer's own saved events (Favorites reads only them). */
+export async function getMyFavoriteIds(): Promise<Map<string, string>> {
+  const result = await get<PayloadListResponse<{ id: number; event: number | { id: number } | null }>>(
+    `/favorites?${buildQuery({ depth: 0, limit: 500, sort: '-createdAt' })}`,
+  )
+  const byEvent = new Map<string, string>()
+  for (const doc of result.docs) {
+    const eventId = relationId(doc.event)
+    if (eventId) byEvent.set(eventId, String(doc.id))
+  }
+  return byEvent
+}
+
+export type FavoriteWithEventRow = { id: string; events: EventRow & { categories: CategoryRow[] } }
+
+/** The /oblibene list — newest saved first, the event and its categories populated. An event the
+ * viewer can no longer see (cancelled, a draft again) comes back unpopulated and is left out. */
+export async function getMyFavoritesWithEvents(): Promise<FavoriteWithEventRow[]> {
+  const result = await get<PayloadListResponse<{ id: number; event: PayloadEventWithCategory | number | null }>>(
+    `/favorites?${buildQuery({ depth: 2, limit: 500, sort: '-createdAt' })}`,
+  )
+  return result.docs.flatMap((f) => {
+    if (!f.event || typeof f.event !== 'object') return []
+    const categories: CategoryRow[] = (f.event.categories ?? [])
+      .filter((c): c is PayloadCategoryPopulated => typeof c === 'object' && 'name' in c)
+      .map((c) => ({ id: String(c.id), name: c.name, icon: c.icon ?? '', color: c.color ?? '' }))
+    return [{ id: String(f.id), events: { ...mapEvent(f.event), categories } }]
+  })
+}
+
+export async function addFavorite(eventId: string): Promise<string> {
+  const doc = await post<{ doc?: { id: number }; id?: number }>('/favorites?depth=0', { event: Number(eventId) })
+  return String(doc.doc?.id ?? doc.id)
+}
+
+export async function removeFavorite(favoriteId: string): Promise<void> {
+  await del(`/favorites/${favoriteId}`)
+}
+
 // --- Event feedback -------------------------------------------------------------------
 
 export type EventFeedbackRow = {

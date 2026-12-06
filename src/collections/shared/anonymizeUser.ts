@@ -227,6 +227,7 @@ export async function anonymizeUser(req: PayloadRequest, userId: number): Promis
     ['auth-identities', 'user'],
     ['consents', 'user'],
     ['notifications', 'user'],
+    ['favorites', 'user'],
     ['pool-invitations', 'user'],
   ] as const) {
     await payload.delete({ collection, where: { [field]: { equals: userId } }, overrideAccess: true, req })
