@@ -27,7 +27,7 @@ export async function GET() {
   // background: a new obec or a renamed category shows up within minutes, and the database sees
   // this query a few times an hour, not once per visit.
   return NextResponse.json(data, {
-    headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400' },
+    headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400, stale-if-error=86400' },
   })
 }
 

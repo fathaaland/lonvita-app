@@ -23,6 +23,7 @@ describe('Operational switches', () => {
       smsPaused: true,
       importsPaused: false,
       tipsDigestPaused: false,
+      registrationsPausedEventIds: [],
     })
     await readOperationalSwitches(payload, 1_000 + OPERATIONAL_SWITCHES_TTL_MS - 1)
     expect(payload.findGlobal).toHaveBeenCalledTimes(1)
@@ -38,7 +39,13 @@ describe('Operational switches', () => {
       smsPaused: false,
       importsPaused: false,
       tipsDigestPaused: false,
+      registrationsPausedEventIds: [],
     })
+  })
+
+  it('reads the paused events as ids, populated or not', async () => {
+    const payload = payloadReturning(async () => ({ registrationsPausedEvents: [7, { id: 9 }, null] }))
+    expect((await readOperationalSwitches(payload)).registrationsPausedEventIds).toEqual([7, 9])
   })
 })
 

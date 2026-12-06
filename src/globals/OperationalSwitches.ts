@@ -7,6 +7,11 @@ const platformAdmin = ({ req }: { req: { user?: { role?: string | null } | null 
 
 const SWITCHES = ['smsPaused', 'importsPaused', 'tipsDigestPaused'] as const
 
+const relationIds = (value: unknown): number[] =>
+  Array.isArray(value)
+    ? value.map((item) => Number(typeof item === 'object' && item !== null ? (item as { id: unknown }).id : item)).filter((id) => Number.isInteger(id) && id > 0)
+    : []
+
 /** Flipping a switch is a change of how the whole platform runs — on the record. */
 const auditChange: GlobalAfterChangeHook = ({ doc, previousDoc, req }) => {
   if (!req.user) return doc
@@ -18,6 +23,7 @@ const auditChange: GlobalAfterChangeHook = ({ doc, previousDoc, req }) => {
     metadata: {
       before: Object.fromEntries(SWITCHES.map((key) => [key, previousDoc?.[key] ?? null])),
       after: Object.fromEntries(SWITCHES.map((key) => [key, doc?.[key] ?? null])),
+      registrationsPausedEvents: { before: relationIds(previousDoc?.registrationsPausedEvents), after: relationIds(doc?.registrationsPausedEvents) },
     },
     source: req,
   })
@@ -62,6 +68,17 @@ export const OperationalSwitches: GlobalConfig = {
       label: 'Pozastavit e-maily „Novinky a tipy na akce“',
       admin: {
         description: 'Čtvrteční rozesílka se přeskočí; lidé ji dostanou v dalším běhu.',
+      },
+    },
+    {
+      name: 'registrationsPausedEvents',
+      type: 'relationship',
+      relationTo: 'events',
+      hasMany: true,
+      label: 'Pozastavit přihlašování na tyto akce',
+      admin: {
+        description:
+          'Nové přihlášky na vybrané akce se odmítnou s hláškou, ať to lidé zkusí za chvíli (zahlcená akce, podezřelá vlna). Existující přihlášky zůstávají, rušit jde dál.',
       },
     },
   ],

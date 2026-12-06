@@ -10,6 +10,8 @@
 const AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const PROFILE_URL = 'https://www.googleapis.com/oauth2/v3/userinfo'
+/** Google answers in well under a second; a stalled call must not hold the sign-in function. */
+const GOOGLE_TIMEOUT_MS = 8_000
 
 export const GOOGLE_CALLBACK_PATH = '/api/auth/google/callback'
 
@@ -60,6 +62,7 @@ export async function exchangeCodeForAccessToken(code: string, callbackUrl: stri
   const response = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
     body: new URLSearchParams({
       code,
       client_id: process.env.GOOGLE_CLIENT_ID ?? '',
@@ -84,6 +87,7 @@ export async function exchangeCodeForAccessToken(code: string, callbackUrl: stri
 export async function fetchGoogleProfile(accessToken: string): Promise<GoogleProfile> {
   const response = await fetch(PROFILE_URL, {
     headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
   })
   if (!response.ok) throw new Error(`Google userinfo endpoint returned ${response.status}`)
 

@@ -18,6 +18,7 @@ import { relationNumber } from '@/lib/relations'
 
 import { getWorkerPayload } from '../runtime/payload'
 import { ProviderRateLimitedError } from '../runtime/provider-errors'
+import { emailQueueOverloaded } from '../runtime/shedding'
 
 import type { ImportEventsJobData, ImportEventsJobResult } from '@/lib/queue/contracts'
 
@@ -636,6 +637,12 @@ export const processImportEventsJob = async (
       return { found: 0, created: 0, updated: 0, skipped: 'paused' }
     }
     throw new ProviderRateLimitedError('Imports paused (operational switch)', 60_000)
+  }
+  // A scheduled check during an e-mail backlog (runtime/shedding): skipped like a paused one — new
+  // events would only add announcements to a queue that is already behind. The next check comes anyway.
+  if (data.kind === 'source' && (await emailQueueOverloaded())) {
+    logger.info('Import skipped — e-mail queue backlog', { event: 'import.shed', kind: data.kind, jobId: context.jobId })
+    return { found: 0, created: 0, updated: 0, skipped: 'shed' }
   }
   // The AI failing again and again (lib/circuit-breaker): the queue waits it out instead of running
   // jobs that would each fail and spend an attempt.

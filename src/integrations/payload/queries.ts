@@ -484,7 +484,7 @@ export async function createEvent(input: CreateEventInput): Promise<EventRow> {
     priceCents: input.isPaid ? input.priceCents : undefined,
     isVolunteering: input.isVolunteering ?? false,
     isDraft: input.isDraft ?? false,
-  })
+  }, { idempotent: true })
   return mapEvent(doc)
 }
 
@@ -715,7 +715,7 @@ export async function submitEventFeedback(input: {
     metSomeoneNew: input.metSomeoneNew ?? false,
     cameAlone: input.cameAlone ?? false,
     comment: input.comment || undefined,
-  })
+  }, { idempotent: true })
   return mapEventFeedback(doc)
 }
 
@@ -1626,7 +1626,7 @@ export async function sendEventMessage(
   eventId: string,
   message: string,
 ): Promise<{ recipients: number }> {
-  return post<{ recipients: number }>(`/events/${eventId}/message`, { message })
+  return post<{ recipients: number }>(`/events/${eventId}/message`, { message }, { idempotent: true })
 }
 
 /** Takes back the signed-in user's own request while it still waits for the obec. */
@@ -1649,7 +1649,7 @@ export async function requestOrganizerRole(
     organizationName: organization.name,
     organizationType: organization.type,
     volunteerAccessRequested: volunteerAccess,
-  })
+  }, { idempotent: true })
   return String(created.id)
 }
 
@@ -1660,7 +1660,7 @@ export async function requestVolunteerAccess(userId: string, municipalityId: str
     municipality: Number(municipalityId),
     kind: VOLUNTEER_ACCESS_KIND,
     reason: reason || undefined,
-  })
+  }, { idempotent: true })
   return String(created.id)
 }
 
@@ -1963,7 +1963,7 @@ export async function inviteCoOrganizer(
   const doc = await post<{ status: RequestStatus }>('/co-organizing-requests', {
     event: Number(eventId),
     organization: Number(organizationId),
-  })
+  }, { idempotent: true })
   return { status: doc.status }
 }
 
