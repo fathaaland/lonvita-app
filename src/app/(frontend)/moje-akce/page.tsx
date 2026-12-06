@@ -15,12 +15,13 @@ import { RequireAuth } from "@/components/RequireAuth";
 import { EventCard, EventCardData } from "@/components/EventCard";
 import { Loading } from "@/components/Loading";
 import { EmptyState } from "@/components/EmptyState";
-import { PageHeader } from "@/components/PageHeader";
+import { PageHero, HeroStat } from "@/components/PageHero";
+import Link from "next/link";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EventFeedbackDialog, FeedbackTarget } from "@/components/EventFeedbackCard";
-import { CalendarHeart, Clock, Megaphone, Star } from "lucide-react";
+import { CalendarHeart, CalendarCheck, Clock, Heart, History, Megaphone, Star } from "lucide-react";
 import { toast } from "sonner";
 import { isUnlimitedCapacity } from "@/lib/capacity";
 import { isPast } from "@/lib/date";
@@ -216,27 +217,50 @@ function MyEventsContent() {
 
   return (
     <div className="animate-fade-in">
-      <PageHeader title="Moje akce" subtitle="Akce, na které jste se přihlásili nebo které pořádáte" />
+      <PageHero
+        title="Moje"
+        accent="akce"
+        subtitle="Akce, na které jste se přihlásili nebo které pořádáte."
+        right={
+          <Button asChild variant="outline" className="h-11 rounded-full gap-2 bg-card">
+            <Link href="/oblibene">
+              <Heart className="h-4 w-4" aria-hidden /> Oblíbené
+            </Link>
+          </Button>
+        }
+      >
+        {!loading && (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:max-w-2xl">
+            <HeroStat value={upcoming.length} label="Nadcházející" icon={<CalendarCheck className="h-5 w-5" />} />
+            <HeroStat value={past.length} label="Proběhlé" icon={<History className="h-5 w-5" />} />
+            <HeroStat
+              value={items.filter((i) => i.isOrganizer).length}
+              label="Pořádám"
+              icon={<Megaphone className="h-5 w-5" />}
+            />
+          </div>
+        )}
+      </PageHero>
       {loading ? <Loading /> : (
-        <Tabs value={tab} onValueChange={setTab} className="px-4 pt-4">
-          <TabsList className="w-full h-12">
-            <TabsTrigger value="upcoming" className="flex-1 min-w-0 px-2 text-sm sm:text-base">Nadcházející ({upcoming.length})</TabsTrigger>
-            <TabsTrigger value="past" className="flex-1 min-w-0 px-2 text-sm sm:text-base">Proběhlé ({past.length})</TabsTrigger>
+        <Tabs value={tab} onValueChange={setTab} className="px-4 pt-6 sm:px-0 pb-8">
+          <TabsList className="w-full sm:w-auto">
+            <TabsTrigger value="upcoming" className="flex-1 min-w-0 px-3 text-sm sm:text-base sm:px-6">Nadcházející ({upcoming.length})</TabsTrigger>
+            <TabsTrigger value="past" className="flex-1 min-w-0 px-3 text-sm sm:text-base sm:px-6">Proběhlé ({past.length})</TabsTrigger>
           </TabsList>
           <TabsContent value="upcoming" className="pt-4">
             {upcoming.length === 0 ? (
               <EmptyState icon={CalendarHeart} title="Zatím žádné akce" description="Vyberte si akci z hlavní stránky, nebo nějakou uspořádejte." />
             ) : (
-              <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {upcoming.map((i) => (
                   <div key={i.event.id} className="relative">
                     <EventCard event={i.event} />
                     {i.isOrganizer ? (
-                      <Badge className="absolute top-3 left-3 bg-primary text-primary-foreground gap-1">
+                      <Badge className="absolute top-3 left-3 z-10 bg-primary text-primary-foreground gap-1 shadow-sm">
                         <Megaphone className="h-3 w-3" /> {organizerLabel(i, false)}
                       </Badge>
                     ) : i.isPending ? (
-                      <Badge className="absolute top-3 left-3 bg-warning text-warning-foreground gap-1">
+                      <Badge className="absolute top-3 left-3 z-10 bg-warning text-warning-foreground gap-1 shadow-sm">
                         <Clock className="h-3 w-3" /> Čeká
                       </Badge>
                     ) : null}
@@ -249,12 +273,12 @@ function MyEventsContent() {
             {past.length === 0 ? (
               <EmptyState icon={CalendarHeart} title="Žádné proběhlé akce" />
             ) : (
-              <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {past.map((i) => (
                   <div key={i.event.id} className="relative">
                     <EventCard event={i.event} ended />
                     {i.isOrganizer && (
-                      <Badge className="absolute top-3 left-3 bg-primary text-primary-foreground gap-1">
+                      <Badge className="absolute top-3 left-3 z-10 bg-primary text-primary-foreground gap-1 shadow-sm">
                         <Megaphone className="h-3 w-3" /> {organizerLabel(i, true)}
                       </Badge>
                     )}

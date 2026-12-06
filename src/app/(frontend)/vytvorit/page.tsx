@@ -115,7 +115,7 @@ function CreateEventContent() {
   }
 
   return (
-    <div className="animate-fade-in sm:mx-auto sm:max-w-3xl">
+    <div className="animate-fade-in sm:mx-auto sm:max-w-3xl lg:max-w-6xl">
       <PageHeader title="Vytvořit akci" back />
       <EventForm
         userId={String(user.id)}

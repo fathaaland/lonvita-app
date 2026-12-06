@@ -22,6 +22,7 @@ import { PayloadApiError } from "@/integrations/payload/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { RequireAuth, RequireRole } from "@/components/RequireAuth";
 import { PageHeader } from "@/components/PageHeader";
+import { PageHero } from "@/components/PageHero";
 import { Loading } from "@/components/Loading";
 import { EmptyState } from "@/components/EmptyState";
 import { OrganizationMark } from "@/components/EventCard";
@@ -235,9 +236,13 @@ function OrganizationContent() {
     exporter.start({ kind: "organization-report", format, params: { organizationId: organization.id } });
 
   return (
-    <div className="animate-fade-in sm:mx-auto sm:max-w-4xl">
-      <PageHeader title="Organizace" />
-      <div className="px-4 py-5 space-y-6">
+    <div className="animate-fade-in pb-8 lg:mx-auto lg:max-w-5xl">
+      <PageHero
+        title="Vaše"
+        accent="organizace"
+        subtitle="Pod organizací pořádáte akce — její fotka a jméno se ukazují u každé z nich."
+      />
+      <div className="px-4 py-6 sm:px-0 space-y-6">
         <CoOrganizingInvitations userId={String(user!.id)} onAccepted={() => loadData(organization.id)} />
 
         {organizations.length > 1 && (
@@ -250,10 +255,10 @@ function OrganizationContent() {
                 aria-selected={o.id === selectedId}
                 onClick={() => setSelectedId(o.id)}
                 className={cn(
-                  "shrink-0 flex items-center gap-2 rounded-full border-[1.5px] py-1.5 pl-1.5 pr-4 text-sm font-semibold transition-colors",
+                  "shrink-0 flex min-h-11 items-center gap-2 rounded-full border-[1.5px] py-1.5 pl-1.5 pr-4 text-sm font-semibold transition-colors",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   o.id === selectedId
-                    ? "border-primary bg-brand-purple-pale text-brand-purple-dark"
+                    ? "border-primary bg-primary-soft text-accent-ink"
                     : "border-border bg-card hover:border-brand-purple",
                 )}
               >
@@ -264,7 +269,7 @@ function OrganizationContent() {
           </div>
         )}
 
-        <section className="flex items-center gap-4">
+        <section className="flex flex-wrap items-center gap-4 rounded-3xl border border-border bg-card p-4 shadow-card sm:flex-nowrap sm:p-6 high-contrast:border-2 high-contrast:border-foreground">
           {/* The owner — or, for the obec's own, its admins — sets the photo every event shows with it. */}
           {organization.is_own || obec ? (
             <AvatarEditor
@@ -294,7 +299,7 @@ function OrganizationContent() {
             </p>
           </div>
           {organization.is_own && (
-            <Button variant="outline" size="sm" onClick={openEdit} className="shrink-0 gap-1.5">
+            <Button variant="outline" onClick={openEdit} className="h-11 shrink-0 gap-1.5 rounded-full">
               <Pencil className="h-4 w-4" /> <span className="sr-only sm:not-sr-only">Upravit</span>
             </Button>
           )}

@@ -21,7 +21,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { MunicipalitiesMap } from "@/components/map/MunicipalitiesMapClient";
 import { LonvitaIntro } from "@/components/LonvitaIntro";
 import { Sparkles, MapPin, ChevronDown, Globe2 } from "lucide-react";
-import { isToday, isThisWeek, isPast } from "@/lib/date";
+import { isToday, isThisWeek, isPast, pragueDateKey } from "@/lib/date";
+import { BrandWave } from "@/components/LonvitaLogo";
+import { NextEventSpotlight } from "@/components/home/NextEventSpotlight";
+import { DayFilter } from "@/components/home/DayFilter";
 import { getCategoryIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -74,6 +77,8 @@ function IndexContent() {
   }, [authLoading, needsOnboarding, router]);
 
   const [filter, setFilter] = useState<Filter>("all");
+  // One day picked in the calendar (Prague "YYYY-MM-DD") — overrides the Dnes/Tento týden filter.
+  const [day, setDay] = useState<string | null>(null);
   const [categoryId, setCategoryId] = useState<string | null>(searchParams.get("kategorie"));
 
   // Every municipality is fetched up front — the map needs all the pins anyway, and the
@@ -207,11 +212,25 @@ function IndexContent() {
       // Brief §2 "Jedna akce může mít víc kategorií zároveň" — matches if the event has this
       // category among possibly several, not just as its single category.
       if (categoryId && !(e.categories ?? []).some((c) => c.id === categoryId)) return false;
+      if (day) return pragueDateKey(e.date_time) === day;
       if (filter === "today") return isToday(e.date_time);
       if (filter === "week") return isThisWeek(e.date_time);
       return true;
     });
-  }, [events, filter, categoryId]);
+  }, [events, filter, categoryId, day]);
+
+  // How many upcoming events each category has — the number on its chip.
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const e of events) for (const c of e.categories ?? []) counts.set(c.id, (counts.get(c.id) ?? 0) + 1);
+    return counts;
+  }, [events]);
+  const eventDates = useMemo(() => events.map((e) => e.date_time), [events]);
+  // The soonest event, shown big in the hero (events come sorted by date).
+  const nextEvent = useMemo(
+    () => [...events].sort((a, b) => new Date(a.date_time).getTime() - new Date(b.date_time).getTime())[0],
+    [events],
+  );
 
   const recommended = useMemo(() => {
     // Brief §7 "doporučené akce na základě druhu... ukládat u uživatele data o typu...
@@ -306,44 +325,133 @@ function IndexContent() {
     );
   }
 
+  const firstName = profile?.full_name?.trim().split(/\s+/)[0];
+  const chip = (active: boolean) =>
+    cn(
+      "shrink-0 inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] px-4 text-sm font-semibold transition-colors",
+      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+      active
+        ? "bg-primary text-primary-foreground border-primary shadow-sm"
+        : "bg-card text-foreground border-border hover:border-primary",
+    );
+  const showRecommended = recommended.length > 0 && filter === "all" && !categoryId && !day;
+
   return (
     <div className="animate-fade-in">
       {switcherDialog}
-      {/* Header */}
-      <header className="px-4 pt-6 pb-4">
-        <button
-          onClick={() => setSwitcherOpen(true)}
-          className="flex items-center gap-1.5 text-sm text-muted-foreground mb-1 hover:text-foreground transition-colors"
-        >
-          {showAll ? <Globe2 className="h-4 w-4" /> : <MapPin className="h-4 w-4" />}
-          <span className="font-semibold">{viewingName}</span>
-          <ChevronDown className="h-3.5 w-3.5" />
-        </button>
-        <h1 className="text-3xl font-extrabold leading-tight">{showAll ? "Akce ze všech obcí" : "Akce v obci"}</h1>
-        <p className="text-muted-foreground mt-1">
-          {user ? "Vyberte si akci a přihlaste se." : "Registrace na akci vyžaduje přihlášení."}
-        </p>
-      </header>
+      {/* Hero — who's browsing where, with the soonest event beside it on wide screens. */}
+      <section className="relative mx-3 mt-3 sm:mx-0 sm:mt-6 overflow-hidden rounded-3xl border border-border bg-card/60 hero-wash high-contrast:border-2 high-contrast:border-foreground">
+        <BrandWave
+          animated
+          className="absolute -right-24 -top-10 h-72 w-[46rem] max-w-none opacity-20 high-contrast:hidden"
+          strokeWidth={40}
+        />
+        <div className="relative grid gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center lg:gap-10">
+          <div>
+            <button
+              type="button"
+              onClick={() => setSwitcherOpen(true)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-semibold text-foreground shadow-sm hover:border-primary transition-colors"
+              aria-label={`Procházíte: ${viewingName}. Změnit obec`}
+            >
+              {showAll ? <Globe2 className="h-4 w-4 text-accent-ink" aria-hidden /> : <MapPin className="h-4 w-4 text-accent-ink" aria-hidden />}
+              <span>{viewingName}</span>
+              <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden />
+            </button>
+            {firstName && <p className="mt-5 text-lg font-semibold text-muted-foreground">Dobrý den, {firstName}</p>}
+            <h1 className={cn("text-4xl sm:text-5xl font-extrabold leading-[1.05] [text-wrap:balance]", firstName ? "mt-1" : "mt-5")}>
+              Co se děje{" "}
+              <em className="italic font-extrabold text-accent-ink">
+                {showAll ? "ve všech obcích" : "u vás v obci"}
+              </em>
+            </h1>
+            <p className="mt-3 max-w-md text-base text-muted-foreground">
+              {user
+                ? "Vyberte si akci, uložte si ji srdíčkem a přihlaste se."
+                : "Prohlížet může každý. Na akci se přihlásíte po registraci."}
+            </p>
+          </div>
+          {!loading && nextEvent && <NextEventSpotlight event={toCard(nextEvent)} />}
+        </div>
+      </section>
 
       {loading ? (
         <Loading />
       ) : (
         <>
+          {/* When — a quick filter, or one exact day from the calendar. */}
+          <div className="mt-6 flex flex-wrap items-center gap-2 px-4 sm:px-0" role="group" aria-label="Kdy">
+            {([
+              { key: "all", label: "Všechny" },
+              { key: "today", label: "Dnes" },
+              { key: "week", label: "Tento týden" },
+            ] as { key: Filter; label: string }[]).map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                aria-pressed={!day && filter === f.key}
+                onClick={() => {
+                  setFilter(f.key);
+                  setDay(null);
+                }}
+                className={chip(!day && filter === f.key)}
+              >
+                {f.label}
+              </button>
+            ))}
+            <DayFilter eventDates={eventDates} value={day} onChange={setDay} />
+          </div>
+
+          {/* What — the categories, each with how many events it has. */}
+          <div className="mt-3 mb-6">
+            <div className="flex gap-2 overflow-x-auto px-4 pb-2 sm:px-0 [scrollbar-width:thin]" role="group" aria-label="Kategorie">
+              <button type="button" aria-pressed={!categoryId} onClick={() => updateCategory(null)} className={chip(!categoryId)}>
+                Vše
+                <span className={cn("rounded-full px-2 text-xs tabular-nums", !categoryId ? "bg-primary-foreground/20" : "bg-muted")}>
+                  {events.length}
+                </span>
+              </button>
+              {categories
+                .filter((c) => (categoryCounts.get(c.id) ?? 0) > 0 || categoryId === c.id)
+                .map((c) => {
+                  const Icon = getCategoryIcon(c.icon);
+                  const active = categoryId === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => updateCategory(active ? null : c.id)}
+                      className={chip(active)}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden />
+                      {c.name}
+                      <span className={cn("rounded-full px-2 text-xs tabular-nums", active ? "bg-primary-foreground/20" : "bg-muted")}>
+                        {categoryCounts.get(c.id) ?? 0}
+                      </span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
           {/* Doporučené */}
-          {recommended.length > 0 && filter === "all" && !categoryId && (
-            <section className="mb-6">
-              <div className="flex items-center gap-2 px-4 mb-3">
-                <Sparkles className="h-5 w-5 text-accent" />
-                <h2 className="text-lg font-bold">Doporučené pro vás</h2>
+          {showRecommended && (
+            <section className="mb-8" aria-labelledby="doporucene">
+              <div className="flex items-center gap-2 px-4 sm:px-0 mb-3">
+                <Sparkles className="h-5 w-5 text-accent-ink" aria-hidden />
+                <h2 id="doporucene" className="text-xl font-bold">
+                  Doporučené <em className="italic text-accent-ink">pro vás</em>
+                </h2>
               </div>
               <div className="flex gap-3 overflow-x-auto px-4 pb-2 snap-x snap-mandatory sm:hidden">
                 {recommended.map((e) => (
-                  <div key={e.id} className="snap-start shrink-0 w-[78%]">
+                  <div key={e.id} className="snap-start shrink-0 w-[82%]">
                     <EventCard event={toCard(e)} />
                   </div>
                 ))}
               </div>
-              <div className="hidden sm:grid gap-4 grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 px-4">
+              <div className="hidden sm:grid gap-5 grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {recommended.map((e) => (
                   <EventCard key={e.id} event={toCard(e)} />
                 ))}
@@ -351,81 +459,34 @@ function IndexContent() {
             </section>
           )}
 
-          {/* Filtry */}
-          <div className="px-4 mb-3">
-            <div className="flex gap-2">
-              {([
-                { key: "all", label: "Všechny" },
-                { key: "today", label: "Dnes" },
-                { key: "week", label: "Tento týden" },
-              ] as { key: Filter; label: string }[]).map((f) => (
-                <button
-                  key={f.key}
-                  onClick={() => setFilter(f.key)}
-                  className={cn(
-                    "px-4 py-2 rounded-full text-sm font-semibold transition-colors border-[1.5px]",
-                    filter === f.key
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-card text-foreground border-border hover:border-brand-purple",
-                  )}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Kategorie */}
-          <div className="mb-4">
-            <div className="flex gap-2 overflow-x-auto px-4 pb-2">
-              <button
-                onClick={() => updateCategory(null)}
-                className={cn(
-                  "shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border-[1.5px] transition-colors",
-                  !categoryId
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-card text-foreground border-border hover:border-brand-purple",
-                )}
-              >
-                Vše
-              </button>
-              {categories.map((c) => {
-                const Icon = getCategoryIcon(c.icon);
-                const active = categoryId === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => updateCategory(active ? null : c.id)}
-                    className={cn(
-                      "shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border-[1.5px] transition-colors",
-                      active
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "bg-card text-foreground border-border hover:border-brand-purple",
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {c.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           {/* Seznam */}
-          <section className="px-4">
+          <section className="px-4 sm:px-0 pb-8" aria-labelledby="vsechny-akce">
+            <h2 id="vsechny-akce" className="mb-3 text-xl font-bold">
+              {day ? "Akce ve vybraný den" : "Všechny akce"}{" "}
+              <span className="text-base font-semibold text-muted-foreground tabular-nums">({filtered.length})</span>
+            </h2>
             {filtered.length === 0 ? (
               <EmptyState
                 title="Žádné akce"
-                description="V této kategorii momentálně nic není. Zkuste jiný filtr."
+                description={day ? "Ten den se nic nekoná. Zkuste jiný den v kalendáři." : "V této kategorii momentálně nic není. Zkuste jiný filtr."}
                 action={
-                  <Button variant="outline" onClick={() => { setFilter("all"); setCategoryId(null); }}>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setFilter("all");
+                      setDay(null);
+                      updateCategory(null);
+                    }}
+                  >
                     Zobrazit vše
                   </Button>
                 }
               />
             ) : (
-              <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {filtered.map((e) => <EventCard key={e.id} event={toCard(e)} />)}
+              <div className="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {filtered.map((e) => (
+                  <EventCard key={e.id} event={toCard(e)} />
+                ))}
               </div>
             )}
           </section>

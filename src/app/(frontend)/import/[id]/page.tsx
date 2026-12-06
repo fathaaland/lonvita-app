@@ -128,7 +128,7 @@ function ImportApprovalContent({ id }: { id: string }) {
   // Found for an organizer: taken over as their organization, not as the obec (lib/import/approve).
   const asOrganization = Boolean(candidate.organization_id)
   return (
-    <div className="animate-fade-in sm:mx-auto sm:max-w-3xl">
+    <div className="animate-fade-in sm:mx-auto sm:max-w-3xl lg:max-w-6xl">
       <PageHeader title="Převzít akci" back />
       <div className="px-4 pt-4 space-y-1 text-sm text-muted-foreground">
         <p>

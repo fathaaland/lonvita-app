@@ -15,6 +15,12 @@ export const queryKeys = {
     municipalityDashboard: (municipalityId: string, scope: string) =>
       ['events', 'municipality-dashboard', municipalityId, scope] as const,
   },
+  /** The person's saved events (Oblíbené) — which ids, and the full list on /oblibene. */
+  favorites: {
+    all: ['favorites'] as const,
+    ids: (userId: string) => ['favorites', 'ids', userId] as const,
+    list: (userId: string) => ['favorites', 'list', userId] as const,
+  },
   imports: {
     all: ['imports'] as const,
     panel: (municipalityId: string) => ['imports', 'panel', municipalityId] as const,

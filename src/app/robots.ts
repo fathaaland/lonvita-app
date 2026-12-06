@@ -21,6 +21,7 @@ export default function robots(): MetadataRoute.Robots {
         '/superadmin',
         '/profil',
         '/moje-akce',
+        '/oblibene',
         '/oznameni',
         '/organizace',
         '/dobrovolnik',

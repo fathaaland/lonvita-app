@@ -81,6 +81,7 @@ const RULES: Record<string, Rule> = {
   consents: { kind: 'person', path: 'user' },
   exports: { kind: 'person', path: 'owner' },
   notifications: { kind: 'person', path: 'user' },
+  favorites: { kind: 'person', path: 'user' },
 }
 
 let payload: Payload
@@ -216,6 +217,7 @@ describe('Tenant isolation — every collection, every operation', () => {
       expiresAt: new Date(Date.now() + DAY).toISOString(),
     })
     await db('notifications', { user: resident.id, title: 'Tenancy', message: 'Tenancy' })
+    await db('favorites', { user: resident.id, event: event.id })
     return { obec, admin, organizer, resident, eventId: event.id }
   }
 
@@ -286,6 +288,7 @@ describe('Tenant isolation — every collection, every operation', () => {
       ['consents', { user: { in: userIds } }],
       ['exports', { owner: { in: userIds } }],
       ['notifications', { user: { in: userIds } }],
+      ['favorites', { user: { in: userIds } }],
     ] as const) {
       await quietly(payload.db.deleteMany({ collection: collection as 'events', where: where as Where }))
     }

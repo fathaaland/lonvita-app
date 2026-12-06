@@ -14,6 +14,7 @@
     "event_sources": { "obec": "municipality_id", "growth": "bounded: a few import sources per obec" },
     "events": { "obec": "municipality_id", "growth": "retention:cancelled-events" },
     "exports": { "obec": "person", "growth": "job:cleanup-exports" },
+    "favorites": { "obec": "person", "growth": "bounded: one row per person and event they saved; removed with the event (cleanupEventRelations) and the account (anonymizeUser)" },
     "import_runs": { "obec": "municipality_id", "growth": "retention:old-import-runs" },
     "import_settings": { "obec": "global", "growth": "global" },
     "legal_requirements": { "obec": "platform", "growth": "bounded: the platform's compliance list" },

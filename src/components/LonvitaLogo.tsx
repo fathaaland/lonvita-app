@@ -51,21 +51,35 @@ export function LonvitaLogo({
   )
 }
 
-export function BrandWave({ className, color }: { className?: string; color?: string }) {
+/** The brand vlnka — a round-capped stroke with two crests. `animated` draws it in once
+ * (still under reduced motion); keep it at 10–25 % opacity when it sits behind content. */
+export function BrandWave({
+  className,
+  color,
+  strokeWidth = 52,
+  animated = false,
+}: {
+  className?: string
+  color?: string
+  strokeWidth?: number
+  animated?: boolean
+}) {
   return (
     <svg
-      className={cn('pointer-events-none', className)}
+      className={cn('pointer-events-none', animated && 'wave-draw', className)}
       viewBox="0 0 600 400"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
+      focusable="false"
     >
       <path
         d="M30 80 C120 20, 220 160, 340 100 C460 40, 540 178, 640 122"
         stroke={color ?? 'hsl(var(--brand-purple))'}
-        strokeWidth="52"
+        strokeWidth={strokeWidth}
         fill="none"
         strokeLinecap="round"
+        pathLength={1}
       />
     </svg>
   )
