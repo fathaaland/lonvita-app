@@ -36,6 +36,7 @@ export const JOB_NAMES = {
   REGISTRATION_DIGEST: 'registration-digest',
   BILLING_STATUS: 'billing-status',
   EVENT_TIPS_DIGEST: 'event-tips-digest',
+  OPS_METRICS: 'ops-metrics',
 } as const
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES]
@@ -405,6 +406,30 @@ export type ExportAuditTrailJobResult = {
  */
 export type OutboxRelayJobData = Record<string, never>
 
+/**
+ * Every minute: one `ops.metrics` log line with the numbers a dashboard charts (worker
+ * processors/ops-metrics) — sign-ups, the outbox, the queues, the cache. Enqueued only by the
+ * worker's own scheduler; the line reaches the dashboard through the log drain.
+ */
+export type OpsMetricsJobData = Record<string, never>
+
+export type QueueMetrics = {
+  waiting: number
+  active: number
+  delayed: number
+  failed: number
+  /** Seconds the oldest waiting job has been in the queue; null when none waits. */
+  oldestWaitingSeconds: number | null
+}
+
+export type OpsMetricsJobResult = {
+  registrationsLast5Min: number | null
+  /** Seconds since the oldest row not yet handed to the queue was written; null when there is none. */
+  outboxOldestSeconds: number | null
+  queues: Record<string, QueueMetrics> | null
+  cache: { hits: number; misses: number; hitRatio: number | null } | null
+}
+
 export type OutboxRelayJobResult = {
   relayed: number
   failed: number
@@ -451,7 +476,11 @@ export type EventTipsDigestJobResult = {
  * of a send ("user asked for a password reset" on Vercel, "Resend rejected it" on Railway) are
  * two unrelated log lines minutes apart.
  */
-type Traced = { correlationId?: string }
+type Traced = {
+  correlationId?: string
+  /** The Sentry trace to continue (lib/queue/trace). */
+  trace?: import('./trace').JobTrace
+}
 
 export type QueueJobEnvelope =
   | ({ jobType: typeof JOB_NAMES.SEND_EMAIL; payload: EmailJobData } & Traced)
@@ -479,6 +508,7 @@ export type QueueJobEnvelope =
   | ({ jobType: typeof JOB_NAMES.BILLING_STATUS; payload: BillingStatusJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.COMPLIANCE_CHECK; payload: ComplianceCheckJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.OUTBOX_RELAY; payload: OutboxRelayJobData } & Traced)
+  | ({ jobType: typeof JOB_NAMES.OPS_METRICS; payload: OpsMetricsJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.RESTORE_REMINDERS; payload: RestoreRemindersJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.REGISTRATION_DIGEST; payload: RegistrationDigestJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.EVENT_TIPS_DIGEST; payload: EventTipsDigestJobData } & Traced)

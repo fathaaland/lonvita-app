@@ -88,9 +88,9 @@ export const setLogSink = (next: LogSink | null): void => {
 
 /** Diagnostics a table has no use for: every read and write of every collection (the audit log
  * holds the changes that matter), the audit log's own copy, and lines whose numbers live elsewhere
- * (AI calls on the usage-events ledger). */
+ * (AI calls on the usage-events ledger; the per-minute ops metrics on the log drain's dashboard). */
 const UNSTORED_EVENT =
-  /^(crud\.|payload\.(?!unhandled_error|request_error)|audit\.entry$|logger\.|import\.ai_call$)/
+  /^(crud\.|payload\.(?!unhandled_error|request_error)|audit\.entry$|logger\.|import\.ai_call$|ops\.metrics$)/
 
 /**
  * The lowest level of system log that is written into the database. Every line goes to the console

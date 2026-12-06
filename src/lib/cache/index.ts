@@ -20,6 +20,13 @@ import { cacheRedis } from './redis'
 export type CacheNamespace = 'reference'
 
 const versionKey = (namespace: CacheNamespace) => `cache:ver:${namespace}`
+/** Hit and miss counters, read and reset every minute by the worker's ops-metrics job. */
+export const cacheStatsKey = (namespace: CacheNamespace, outcome: 'hit' | 'miss') => `cache:stats:${namespace}:${outcome}`
+
+/** Not awaited: a counter must never slow a read down, and a lost increment only blurs a ratio. */
+const count = (redis: NonNullable<ReturnType<typeof cacheRedis>>, namespace: CacheNamespace, outcome: 'hit' | 'miss') => {
+  redis.incr(cacheStatsKey(namespace, outcome)).catch(() => undefined)
+}
 const entryKey = (namespace: CacheNamespace, key: string) => `cache:${namespace}:${key}`
 
 type Entry<T> = { v: string; d: T }
@@ -39,8 +46,12 @@ export async function cached<T>(
     version = storedVersion ?? '0'
     if (raw) {
       const entry = JSON.parse(raw) as Entry<T>
-      if (entry.v === version) return entry.d
+      if (entry.v === version) {
+        count(redis, namespace, 'hit')
+        return entry.d
+      }
     }
+    count(redis, namespace, 'miss')
   } catch (error) {
     logger.warn('Cache unreadable — reading the source', { event: 'cache.read_failed', namespace, ...serializeError(error) })
     return load()

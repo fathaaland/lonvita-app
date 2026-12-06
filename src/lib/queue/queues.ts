@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { Queue } from 'bullmq'
 
 import { getCorrelationId } from '@/lib/logger/correlation'
+import { currentJobTrace, type JobTrace } from './trace'
 
 import { EMAIL_BATCH_MAX, EMAIL_QUEUE_NAME, HEAVY_QUEUE_NAME, JOB_NAMES, QUEUE_NAME, SMS_QUEUE_NAME } from './contracts'
 import { deliveryJobOptions, queueOptions } from './options'
@@ -68,6 +69,9 @@ export type EnqueueOptions = {
   jobId?: string
   delay?: number
   correlationId?: string
+  /** The trace to continue; by default the active one (lib/queue/trace). The outbox passes the
+   * trace of the request that wrote the row, not the relay's. */
+  trace?: JobTrace
   deduplication?: DeduplicationOptions
   /** BullMQ priority — see BULK_PRIORITY. Unset is the most urgent. */
   priority?: number
@@ -82,7 +86,8 @@ export type EnqueueOptions = {
 export const BULK_PRIORITY = 10
 
 const enqueueJob = (job: QueueJobEnvelope, options?: EnqueueOptions, queue: AppQueue = getQueue()) => {
-  const traced = { ...job, correlationId: options?.correlationId ?? getCorrelationId() }
+  const trace = options?.trace ?? currentJobTrace()
+  const traced = { ...job, correlationId: options?.correlationId ?? getCorrelationId(), ...(trace ? { trace } : {}) }
 
   return withTimeout(
     queue.add(job.jobType, traced, {
@@ -107,7 +112,7 @@ export const ENQUEUE_BATCH_SIZE = 500
 
 export type EmailBatchItem = {
   data: EmailBatchJobData
-  options?: Pick<EnqueueOptions, 'jobId' | 'priority' | 'correlationId'>
+  options?: Pick<EnqueueOptions, 'jobId' | 'priority' | 'correlationId' | 'trace'>
 }
 
 /**
@@ -122,11 +127,17 @@ export async function enqueueEmailBatches(items: EmailBatchItem[]) {
     throw new Error(`enqueueEmailBatches: ${items.length} jobs in one add, at most ${ENQUEUE_BATCH_SIZE}`)
   }
   const correlationId = getCorrelationId()
+  const trace = currentJobTrace()
   return withTimeout(
     getEmailQueue().addBulk(
       items.map(({ data, options }) => ({
         name: JOB_NAMES.SEND_EMAIL_BATCH,
-        data: { jobType: JOB_NAMES.SEND_EMAIL_BATCH, payload: data, correlationId: options?.correlationId ?? correlationId },
+        data: {
+          jobType: JOB_NAMES.SEND_EMAIL_BATCH,
+          payload: data,
+          correlationId: options?.correlationId ?? correlationId,
+          ...((options?.trace ?? trace) ? { trace: options?.trace ?? trace } : {}),
+        },
         opts: {
           ...(options?.jobId ? { jobId: options.jobId } : {}),
           ...(options?.priority ? { priority: options.priority } : {}),

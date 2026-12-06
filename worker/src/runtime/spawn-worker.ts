@@ -40,13 +40,32 @@ export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), li
       // Re-enter the trace the web request started: everything the processors log from here
       // on carries the same correlationId as the HTTP request that enqueued the job, so a
       // failed e-mail on Railway lines up with the click on Vercel that asked for it.
-      const run = () =>
+      // …and the Sentry trace (lib/queue/trace): the job is a span of the request that asked for it.
+      const dispatch = () =>
         runWithCorrelationId(job.data.correlationId ?? 'no-correlation-id', () =>
           dispatchJobByType(job.data, {
             jobId: job.id,
             attemptsMade: job.attemptsMade,
             attempts: job.opts.attempts,
           }),
+        )
+      const run = () =>
+        Sentry.continueTrace({ sentryTrace: job.data.trace?.sentryTrace, baggage: job.data.trace?.baggage }, () =>
+          Sentry.startSpan(
+            {
+              name: `queue.process ${job.data.jobType}`,
+              op: 'queue.process',
+              attributes: {
+                'messaging.system': 'bullmq',
+                'messaging.destination.name': queueName,
+                'messaging.message.id': job.id ?? '',
+                'messaging.message.retry.count': job.attemptsMade,
+                // Time in the queue — how long the job waited before a worker took it.
+                'messaging.message.receive.latency': Math.max(0, Date.now() - job.timestamp),
+              },
+            },
+            dispatch,
+          ),
         )
       // A run of a schedule checks in with its Sentry cron monitor — a missed or failed run alerts.
       const schedule = job.repeatJobKey ? scheduleOf(job.data.jobType) : undefined

@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/node'
 
+import { setQueueTraceSource } from '@/lib/queue/trace'
 import { scrubBreadcrumb, scrubSentryEvent, scrubSpan } from '@/lib/scrub-pii'
 
 /**
@@ -21,11 +22,18 @@ Sentry.init({
   release: process.env.RAILWAY_GIT_COMMIT_SHA || undefined,
   serverName: 'lonvita-worker',
   initialScope: { tags: { service: 'worker' } },
+  // A job is traced exactly when the request that enqueued it was (its sentry-trace header, continued
+  // in runtime/spawn-worker): one trace from the click to the e-mail, at the app's sample rate and at
+  // no extra cost. Jobs nobody clicked for (schedules, the outbox relay) are not traced.
+  tracesSampler: ({ inheritOrSampleWith }) => inheritOrSampleWith(0),
   // A failed query's values, addresses and phone numbers in an error message stay here (lib/scrub-pii).
   beforeSend: scrubSentryEvent,
   beforeSendSpan: scrubSpan,
   beforeBreadcrumb: scrubBreadcrumb,
 })
+
+// Jobs this process enqueues (a follow-up of a job) carry the current trace on.
+setQueueTraceSource(() => Sentry.getTraceData())
 
 /** What is still on its way to Sentry — before the process exits (runtime/shutdown). */
 export const flushSentry = async (timeoutMs = 2_000): Promise<void> => {

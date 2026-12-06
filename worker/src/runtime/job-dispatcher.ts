@@ -14,6 +14,7 @@ import { processExportReadyJob } from '../processors/export-ready.processor'
 import { processFeedbackRequestJob } from '../processors/feedback-request.processor'
 import { processGenerateExportJob } from '../processors/generate-export.processor'
 import { processImportEventsJob } from '../processors/import-events.processor'
+import { processOpsMetricsJob } from '../processors/ops-metrics.processor'
 import { processOutboxRelayJob } from '../processors/outbox-relay.processor'
 import { processPasswordResetJob } from '../processors/password-reset.processor'
 import { processRegistrationDigestJob } from '../processors/registration-digest.processor'
@@ -40,6 +41,7 @@ import type {
   FeedbackRequestJobResult,
   GenerateExportJobResult,
   ImportEventsJobResult,
+  OpsMetricsJobResult,
   OutboxRelayJobResult,
   PasswordResetJobResult,
   QueueJobEnvelope,
@@ -59,6 +61,7 @@ type DispatchContext = {
 }
 
 type JobResult =
+  | OpsMetricsJobResult
   | EmailJobResult
   | EmailBatchJobResult
   | CleanupNotificationsJobResult
@@ -158,6 +161,9 @@ export const dispatchJobByType = async (
 
     case JOB_NAMES.OUTBOX_RELAY:
       return processOutboxRelayJob()
+
+    case JOB_NAMES.OPS_METRICS:
+      return processOpsMetricsJob()
 
     case JOB_NAMES.RESTORE_REMINDERS:
       return processRestoreRemindersJob()

@@ -108,6 +108,17 @@ export const WORKER_SCHEDULES: WorkerSchedule[] = [
     maxRuntimeMinutes: 5,
   },
   {
+    // The numbers the ops dashboard charts (processors/ops-metrics) — one log line a minute, read
+    // off the log drain. Forgotten when done, like the relay: it runs too often to keep.
+    jobType: JOB_NAMES.OPS_METRICS,
+    pattern: '* * * * *',
+    logEvent: 'worker.ops_metrics_schedule_registered',
+    logMessage: 'Ops metrics schedule registered',
+    forgetWhenDone: true,
+    checkinMarginMinutes: 5,
+    maxRuntimeMinutes: 2,
+  },
+  {
     // The reminders of the coming days, put back if Redis lost them (restore-reminders) — every hour,
     // so a lost 24h reminder still goes out on time, give or take an hour.
     jobType: JOB_NAMES.RESTORE_REMINDERS,
