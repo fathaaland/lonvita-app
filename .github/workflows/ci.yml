@@ -7,8 +7,13 @@ on:
   push:
     branches: [main]
 
+# A newer run cancels the older one of the same pull request or branch. By number, not ref: a merged
+# pull request's events carry the base branch's ref, and release-please swapping the release PR's
+# label right after the merge cancelled CI on main — which the production build waits for. Any label
+# but `destructive-ok` changes nothing to check, so its run gets a group of its own and cancels none
+# (a cancelled run leaves "Integration tests" red).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'destructive-ok' && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 # Read the code, nothing else — a compromised action or dependency gets no write token.
