@@ -3,6 +3,7 @@
 import config from '@payload-config'
 import { getPayload } from 'payload'
 
+import { PASSWORD_RESET_CONTEXT } from '@/lib/auth/admin-mfa'
 import { endAllSessions } from '@/lib/auth/sessions'
 
 import type { Payload } from 'payload'
@@ -91,6 +92,9 @@ export async function resetPasswordAction({ token, password, requestHeaders }: R
       collection: 'users',
       overrideAccess: true,
       data: { token: parsed.data.token, password: parsed.data.password },
+      // Payload's reset signs in; for an admin with a second factor that's refused (lib/auth/admin-mfa)
+      // unless it's this action, which ends every session right below.
+      context: { [PASSWORD_RESET_CONTEXT]: true },
     })
 
     const user = result.user as { id?: number | string; email?: string }

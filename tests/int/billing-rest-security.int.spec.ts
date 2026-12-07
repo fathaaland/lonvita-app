@@ -11,6 +11,7 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
 }))
 
 import { DELETE, GET, PATCH, POST } from '@/app/(payload)/api/[...slug]/route'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 const STAMP = Date.now()
@@ -39,6 +40,7 @@ describe('Billing over REST — an obec cannot raise its own SMS cap, quota or p
       data: { email: `restsec-${name}-${STAMP}@test.local`, password: 'test1234', role },
       overrideAccess: true,
     })) as TestUser
+    if (role === 'admin') await markSecondFactorOn(payload, u.id)
     userIds.push(u.id)
     return u
   }

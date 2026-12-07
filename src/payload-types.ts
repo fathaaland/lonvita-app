@@ -214,6 +214,22 @@ export interface User {
    * When the account was deleted. Its personal data is gone; the row stays so the registrations, attendance and ratings hanging off it keep counting in the overviews.
    */
   anonymizedAt?: string | null;
+  /**
+   * Kdy si účet zapnul dvoufázové ověření.
+   */
+  totpEnabledAt?: string | null;
+  totpSecret?: string | null;
+  totpPendingSecret?: string | null;
+  totpLastStep?: number | null;
+  totpRecoveryCodes?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   updatedAt: string;
   createdAt: string;
   email: string;
@@ -1587,6 +1603,11 @@ export interface UsersSelect<T extends boolean = true> {
   emailVerifiedAt?: T;
   emailCodeSentAt?: T;
   anonymizedAt?: T;
+  totpEnabledAt?: T;
+  totpSecret?: T;
+  totpPendingSecret?: T;
+  totpLastStep?: T;
+  totpRecoveryCodes?: T;
   updatedAt?: T;
   createdAt?: T;
   email?: T;

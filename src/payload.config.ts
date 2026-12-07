@@ -5,7 +5,7 @@ import { s3Storage } from '@payloadcms/storage-s3'
 import { sql } from 'drizzle-orm'
 import { index, uniqueIndex } from 'drizzle-orm/pg-core'
 import path from 'path'
-import { buildConfig, type PayloadRequest } from 'payload'
+import { buildConfig, type Config, type PayloadRequest } from 'payload'
 import { fileURLToPath } from 'url'
 import sharp from 'sharp'
 
@@ -51,6 +51,7 @@ import { writeAuditLog } from './collections/shared/auditLog'
 import { mediaFileUrl, mediaPublicUrl, s3ClientConfig } from './lib/s3/client'
 import { logger, serializeError, setLogSink } from './lib/logger'
 import { logLoginFailure } from '@/lib/logger/auth-logger'
+import { MfaRequiredError } from '@/lib/auth/admin-mfa'
 import { createDatabaseLogSink } from './lib/logger/db-sink'
 import { databaseConnectionString } from './lib/db/connection-string'
 import { handleIdlePoolErrors } from './lib/db/pool-errors'
@@ -210,6 +211,14 @@ const config = buildConfig({
         // dropped connection) is "the app is broken" and pages the platform team (lib/alerts/ops);
         // a 4xx is the request's fault (a wrong password, a refused access rule, a validation error).
         const status = (error as { status?: number }).status ?? 500
+
+        // Not a failure: the password was right and an admin's login goes on to the second step
+        // (lib/auth/admin-mfa) — the challenge in the data is for the client, and only for it.
+        if (error instanceof MfaRequiredError) {
+          logger.audit('Login awaits the second factor', { event: 'auth.mfa_challenge_issued', via: 'password', correlationId })
+          return { response: { errors: [{ message: error.message, data: error.data ?? undefined }], correlationId } }
+        }
+
         let pathname = ''
         try {
           pathname = new URL(req?.url ?? '', 'http://localhost').pathname
@@ -242,6 +251,8 @@ const config = buildConfig({
         // A 5xx message is ours, not the caller's: a database error carries the SQL with its parameters
         // (e-mails, phone numbers). The full text is in the log line above, under this correlationId.
         const message = status >= 500 ? 'Něco se pokazilo. Zkuste to prosím znovu.' : error.message
+        // The one error whose data the client needs: an admin's login handing over the challenge
+        // for the second step (lib/auth/admin-mfa). Any other error's data stays on the server.
         return { response: { errors: [{ message }], correlationId } }
       },
     ],
@@ -249,6 +260,9 @@ const config = buildConfig({
   // Nothing in the app speaks GraphQL (the frontend and the admin use REST and the Local API) — off,
   // rather than a second, unlimited query surface (no depth or complexity bound) over every collection.
   graphQL: { disable: true },
+  // An admin's login answered with the second step (lib/auth/admin-mfa) isn't an error, and its data
+  // carries the challenge — kept out of Payload's own error log; the afterError hook notes it.
+  loggingLevels: { MfaRequiredError: false } as Config['loggingLevels'],
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || '',
   // Frontend and backend are the same Next.js app now, so this is a safety net for

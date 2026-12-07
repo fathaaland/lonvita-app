@@ -18,6 +18,7 @@ import { licencePeriodOf } from '@/lib/billing/period'
 import { TRIAL_TERMINATED_DAYS, nextBillingStepAt } from '@/lib/billing/status'
 import { advanceBillingStatuses } from '@/lib/billing/status-step'
 import { getMunicipalityServices, withoutPrices } from '@/lib/services/municipality-services'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 const STAMP = Date.now()
@@ -120,6 +121,7 @@ describe('Ceník 2027 — licence by inhabitants', () => {
         data: { email: `pricing-${name}-${STAMP}@test.local`, password: 'test1234', role },
         overrideAccess: true,
       })) as TestUser
+      if (role === 'admin') await markSecondFactorOn(payload, u.id)
       userIds.push(u.id)
       return u
     }

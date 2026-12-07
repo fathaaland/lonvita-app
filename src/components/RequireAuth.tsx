@@ -48,9 +48,12 @@ export function RequireRole({
   children: ReactNode;
   role: "superadmin" | "municipality_admin" | "organizer";
 }) {
-  const { loading, isSuperAdmin, isAdmin, isOrganizer, refreshProfile } = useAuth();
+  const { loading, user, isSuperAdmin, isAdmin, isOrganizer, refreshProfile } = useAuth();
   const router = useRouter();
   const ok = role === "superadmin" ? isSuperAdmin : role === "municipality_admin" ? isAdmin : isOrganizer;
+  // A platform admin without the second factor has no platform rights yet (lib/auth/admin-mfa):
+  // straight to setting it up rather than away.
+  const needsMfaSetup = role === "superadmin" && user?.role === "admin" && !user.totpEnabledAt;
   // Roles are loaded once per session — someone the obec has just made an organizer opens the
   // "schválena" notification with the old ones. Re-read them once before turning them away.
   const rechecking = useRef(false);
@@ -58,6 +61,10 @@ export function RequireRole({
 
   useEffect(() => {
     if (loading || ok) return;
+    if (needsMfaSetup) {
+      router.replace(`/auth/dvoufazove-overeni?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`);
+      return;
+    }
     if (rechecked) {
       router.replace("/");
       return;
@@ -66,7 +73,7 @@ export function RequireRole({
     rechecking.current = true;
     refreshProfile().finally(() => setRechecked(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, ok, rechecked, router]);
+  }, [loading, ok, needsMfaSetup, rechecked, router]);
 
   if (loading || !ok) return <Loading />;
   return <>{children}</>;

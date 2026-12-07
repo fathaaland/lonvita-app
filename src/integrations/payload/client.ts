@@ -8,10 +8,14 @@ const API_BASE = "/api";
 
 export class PayloadApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** What the server attached to the error (Payload's `errors[0].data`) — the second-factor
+   * challenge of an admin's login, for one. */
+  data?: unknown;
+  constructor(message: string, status: number, data?: unknown) {
     super(message);
     this.name = "PayloadApiError";
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -136,7 +140,7 @@ async function errorOf(res: Response, fallback: string): Promise<PayloadApiError
     body?.errors?.[0]?.message ??
     body?.error ??
     (res.status >= 500 ? "Na serveru se něco pokazilo. Zkuste to prosím znovu." : res.status === 429 ? "Příliš mnoho požadavků. Zkuste to prosím za chvíli." : fallback);
-  return new PayloadApiError(message, res.status);
+  return new PayloadApiError(message, res.status, body?.errors?.[0]?.data);
 }
 
 // --- Changes the rest of the page has to hear about ------------------------------------
@@ -290,6 +294,8 @@ export type PayloadUser = {
   id: number;
   email: string;
   role: "admin" | "user";
+  /** When a platform admin turned the second factor on; until then the account has no platform rights. */
+  totpEnabledAt?: string | null;
 };
 
 /** GET /api/users/me — resolves the current session from the payload-token cookie. */
@@ -365,11 +371,48 @@ export async function loginWithPassword(
   email: string,
   password: string,
   turnstileToken?: string | null,
-): Promise<PayloadUser> {
-  const result = await post<{ user: PayloadUser }>("/users/login", {
-    email,
-    password,
-    ...(turnstileToken ? { turnstileToken } : {}),
-  });
-  return result.user;
+): Promise<{ user: PayloadUser } | { mfaChallenge: string }> {
+  try {
+    const result = await post<{ user: PayloadUser }>("/users/login", {
+      email,
+      password,
+      ...(turnstileToken ? { turnstileToken } : {}),
+    });
+    return { user: result.user };
+  } catch (error) {
+    // A platform admin with the second factor on: the password was right, the session comes from
+    // the second step (/auth/overeni) — lib/auth/admin-mfa.
+    const data = error instanceof PayloadApiError ? (error.data as { code?: string; challenge?: string } | undefined) : undefined;
+    if (data?.code === "mfa_required" && data.challenge) return { mfaChallenge: data.challenge };
+    throw error;
+  }
+}
+
+// --- Second factor of a platform admin (lib/auth/admin-mfa) ---------------------------------
+
+/** Where the password login leaves the challenge for /auth/overeni (the Google one is a cookie). */
+export const MFA_CHALLENGE_STORAGE_KEY = "lonvita-mfa-challenge";
+
+/** POST /api/auth/mfa/verify — the code from the app (or a recovery code) opens the session. */
+export async function verifySecondFactor(
+  code: string,
+  challenge?: string | null,
+): Promise<{ ok: true; usedRecoveryCode: boolean; recoveryCodesLeft: number }> {
+  return post("/auth/mfa/verify", { code, ...(challenge ? { challenge } : {}) });
+}
+
+export type MfaStatus = { admin: boolean; enabled: boolean; recoveryCodesLeft: number };
+
+export async function getMfaStatus(): Promise<MfaStatus> {
+  return get<MfaStatus>("/auth/mfa/setup");
+}
+
+/** A new secret to scan; `code` from the current app when replacing a phone. */
+export async function startMfaSetup(code?: string): Promise<{ secret: string; uri: string; qrSvg: string }> {
+  return post("/auth/mfa/setup", code ? { code } : {});
+}
+
+/** Confirms the scanned secret; answers the recovery codes, shown once. */
+export async function enableMfa(code: string): Promise<{ recoveryCodes: string[] }> {
+  return post("/auth/mfa/enable", { code });
 }

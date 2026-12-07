@@ -2,7 +2,7 @@ import { hasLiveSession, jwtSecretKey } from '@/lib/auth/sessions'
 
 import type { AuthStrategyFunctionArgs } from 'payload'
 
-type AuthenticatedUser = { collection?: string; _strategy?: string; _sid?: string }
+type AuthenticatedUser = { collection?: string; _strategy?: string; _sid?: string; _mfaSetupRequired?: boolean }
 
 /** How often a user's last-seen time is written — enough to count active users over 90 days. */
 export const LAST_SEEN_EVERY_MS = 12 * 60 * 60 * 1000
@@ -17,7 +17,14 @@ function noteSeen(payload: AuthStrategyFunctionArgs['payload'], user: { id: numb
     .catch(() => undefined)
 }
 
-const authenticateViaPayloadToken = async ({ headers, payload }: AuthStrategyFunctionArgs) => {
+/** The token from an `Authorization: JWT …` / `Bearer …` header — Payload's own JWT strategy reads
+ * those too, so this one must: otherwise a header token would skip the checks made here. */
+function tokenFromAuthorization(headers: Headers): string | null {
+  const match = /^(?:JWT|Bearer)\s+(\S+)$/i.exec(headers.get('authorization')?.trim() ?? '')
+  return match?.[1] ?? null
+}
+
+function tokenFromCookies(headers: Headers, cookieName: string): string | null {
   const cookieHeader = headers.get('cookie')
   if (!cookieHeader) return null
 
@@ -33,8 +40,11 @@ const authenticateViaPayloadToken = async ({ headers, payload }: AuthStrategyFun
     }
   })
 
-  const tokenCookieName = `${payload.config.cookiePrefix}-token`
-  const token = cookies.get(tokenCookieName)
+  return cookies.get(cookieName) ?? null
+}
+
+const authenticateViaPayloadToken = async ({ headers, payload }: AuthStrategyFunctionArgs) => {
+  const token = tokenFromCookies(headers, `${payload.config.cookiePrefix}-token`) ?? tokenFromAuthorization(headers)
   if (!token) return null
 
   try {
@@ -59,6 +69,13 @@ const authenticateViaPayloadToken = async ({ headers, payload }: AuthStrategyFun
     noteSeen(payload, user as { id: number; lastSeenAt?: string | null })
 
     const u = user as unknown as AuthenticatedUser
+    // A platform admin without the second factor on (lib/auth/admin-mfa) acts as an ordinary user
+    // until it's set up: the password alone never carries platform rights.
+    const account = user as { role?: string | null; totpEnabledAt?: string | null }
+    if (account.role === 'admin' && !account.totpEnabledAt) {
+      account.role = 'user'
+      u._mfaSetupRequired = true
+    }
     u.collection = decoded.collection as string
     u._strategy = 'payload-token-jwt'
     u._sid = decoded.sid as string
@@ -72,8 +89,8 @@ const authenticateViaPayloadToken = async ({ headers, payload }: AuthStrategyFun
 export const payloadTokenJwtStrategy = {
   name: 'payload-token-jwt',
   authenticate: async (args: AuthStrategyFunctionArgs) => {
-    // The one way in: the payload-token cookie, whether it came from a password login or from
-    // the Google callback minting the very same token.
+    // The one way in: the payload-token (cookie, or the Authorization header Payload's own strategy
+    // would read), whether it came from a password login, the Google callback or the second step.
     return { user: await authenticateViaPayloadToken(args) }
   },
 }

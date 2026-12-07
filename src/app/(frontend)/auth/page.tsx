@@ -8,6 +8,7 @@ import {
   requestPasswordReset,
   getAuthMode,
   loginWithPassword,
+  MFA_CHALLENGE_STORAGE_KEY,
   PayloadApiError,
 } from '@/integrations/payload/client'
 import { onboardingPath } from '@/lib/auth/onboarding'
@@ -164,7 +165,14 @@ function AuthPageContent() {
       }
       setLoading(true)
       try {
-        const loggedInUser = await loginWithPassword(parsed.data.email, parsed.data.password, turnstileToken)
+        const login = await loginWithPassword(parsed.data.email, parsed.data.password, turnstileToken)
+        if ('mfaChallenge' in login) {
+          // A platform admin: the session comes from the second step.
+          sessionStorage.setItem(MFA_CHALLENGE_STORAGE_KEY, login.mfaChallenge)
+          window.location.href = `/auth/overeni?next=${encodeURIComponent(redirectTo || '/superadmin')}`
+          return
+        }
+        const loggedInUser = login.user
         const userId = String(loggedInUser.id)
         // The profile decides this as much as the roles do: someone who hasn't been through
         // onboarding belongs on /onboarding, and sending them to "/" first meant the app

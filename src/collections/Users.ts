@@ -25,6 +25,7 @@ import {
 } from '@/lib/security/turnstile'
 
 import { payloadTokenJwtStrategy } from './auth/strategies/payload-token-jwt'
+import { requireAdminSecondFactor } from '@/lib/auth/admin-mfa'
 import { isForceDelete } from './shared/forceDelete'
 
 // An account created by a Google sign-in has no password of its own, but Payload's `auth`
@@ -393,9 +394,21 @@ export const Users: CollectionConfig = {
           'When the account was deleted. Its personal data is gone; the row stays so the registrations, attendance and ratings hanging off it keep counting in the overviews.',
       },
     },
+    // Second factor of a platform admin (lib/auth/totp, lib/auth/admin-mfa). Set only by the
+    // /api/auth/mfa routes, straight on the row; the secrets never leave the server (`hidden`).
+    {
+      name: 'totpEnabledAt',
+      type: 'date',
+      access: { create: () => false, update: () => false },
+      admin: { readOnly: true, position: 'sidebar', description: 'Kdy si účet zapnul dvoufázové ověření.' },
+    },
+    { name: 'totpSecret', type: 'text', hidden: true, access: { create: () => false, update: () => false } },
+    { name: 'totpPendingSecret', type: 'text', hidden: true, access: { create: () => false, update: () => false } },
+    { name: 'totpLastStep', type: 'number', hidden: true, access: { create: () => false, update: () => false } },
+    { name: 'totpRecoveryCodes', type: 'json', hidden: true, access: { create: () => false, update: () => false } },
   ],
   hooks: {
-    beforeLogin: [refuseAnonymizedLogin],
+    beforeLogin: [refuseAnonymizedLogin, requireAdminSecondFactor],
     beforeOperation: [requireLoginCaptcha, lockPlatformRole, notePasswordSet],
     beforeValidate: [setGeneratedPasswordIfMissing],
     beforeDelete: [cleanupUserRelations],

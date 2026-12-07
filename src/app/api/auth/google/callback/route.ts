@@ -12,7 +12,9 @@ import {
 } from '@/lib/auth/google/provider'
 import { OAUTH_STATE_COOKIE, OAUTH_STATE_COOKIE_PATH, verifyOAuthState } from '@/lib/auth/google/state'
 import { onboardingPath } from '@/lib/auth/onboarding'
+import { needsSecondFactor, readMfaRow } from '@/lib/auth/admin-mfa'
 import { buildPayloadTokenCookie } from '@/lib/auth/session-cookie'
+import { MFA_CHALLENGE_COOKIE, MFA_CHALLENGE_TTL_MS, passwordFingerprint, signMfaChallenge } from '@/lib/auth/totp'
 import { logger, serializeError } from '@/lib/logger'
 import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 
@@ -117,6 +119,28 @@ export async function GET(request: Request) {
       overrideAccess: true,
     })
     const destination = profiles.docs[0]?.onboardingCompleted ? verified.returnTo : onboardingPath(verified.returnTo)
+
+    // A platform admin with the second factor on gets no session from Google alone — a challenge
+    // for the second step instead (lib/auth/admin-mfa), redeemed on /auth/overeni.
+    const account = await readMfaRow(payload, result.user.id)
+    if (needsSecondFactor(account)) {
+      const response = NextResponse.redirect(new URL(`/auth/overeni?next=${encodeURIComponent(destination)}`, appUrl))
+      response.cookies.set(MFA_CHALLENGE_COOKIE, signMfaChallenge(account.id, passwordFingerprint(account)), {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/api/auth/mfa',
+        maxAge: MFA_CHALLENGE_TTL_MS / 1000,
+        secure: process.env.NODE_ENV === 'production',
+      })
+      clearStateCookie(response)
+      logger.audit('Google sign-in awaits the second factor', {
+        event: 'auth.mfa_challenge_issued',
+        via: 'google',
+        userId: result.user.id,
+        correlationId,
+      })
+      return response
+    }
 
     const response = NextResponse.redirect(new URL(destination, appUrl))
     response.headers.append('Set-Cookie', await buildPayloadTokenCookie(payload, result.user))

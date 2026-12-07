@@ -7,6 +7,7 @@ import { describe, it, beforeAll, afterAll, expect } from 'vitest'
 
 import { POST as decideComplaint } from '@/app/api/review-complaints/[id]/decide/route'
 import { removeOrganizerFromEvent } from '@/collections/shared/removeOrganizer'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 
@@ -38,6 +39,7 @@ describe('Business flow guards — roles, requests, cancelled events, handovers'
       data: { email: `guards-${name}-${STAMP}@test.local`, password: 'test1234', role },
       overrideAccess: true,
     })
+    if (role === 'admin') await markSecondFactorOn(payload, user.id)
     await payload.create({
       collection: 'profiles',
       data: { user: user.id, fullName: `guards ${name}`, municipality: municipality?.id ?? null, notifyEmail: false },

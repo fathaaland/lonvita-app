@@ -40,6 +40,13 @@ export const PROXY_RATE_LIMITS: Record<string, RateLimitConfig & { message: stri
     windowSeconds: 15 * 60,
     message: 'Příliš mnoho pokusů o přihlášení. Zkuste to znovu za 15 minut.',
   },
+  // The second step of an admin's sign-in (lib/auth/admin-mfa) — each account also locks itself
+  // after a few wrong codes; this caps one address trying many challenges.
+  '/api/auth/mfa/verify': {
+    max: 30,
+    windowSeconds: 15 * 60,
+    message: 'Příliš mnoho pokusů o ověření. Zkuste to znovu za 15 minut.',
+  },
   '/api/auth/register': {
     max: 20,
     windowSeconds: 60 * 60,
