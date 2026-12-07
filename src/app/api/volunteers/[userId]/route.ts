@@ -14,6 +14,7 @@ import {
   reviewsDecidedByPlatform,
 } from '@/lib/review-complaints'
 import { relationNumber } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * A volunteer's card — what organizers look at before inviting someone, and what the volunteer sees
@@ -26,7 +27,7 @@ import { relationNumber } from '@/lib/relations'
  */
 export async function GET(request: Request, { params }: { params: Promise<{ userId: string }> }) {
   const payload = await getPayload({ config })
-  const { user: viewer } = await payload.auth({ headers: request.headers })
+  const { user: viewer } = await authUser(payload, request.headers)
   if (!viewer) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

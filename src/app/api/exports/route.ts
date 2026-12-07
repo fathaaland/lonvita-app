@@ -9,6 +9,7 @@ import { logger, serializeError } from '@/lib/logger'
 import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 import { enqueueGenerateExport } from '@/lib/queue/queues'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
+import { authUser } from '@/lib/auth/request-user'
 
 /** One person rarely needs more than a couple of files in flight — the rest just queue behind them. */
 const MAX_PENDING_PER_USER = 3
@@ -25,7 +26,7 @@ const STALE_EXPORT_MS = 30 * 60 * 1000
  */
 export async function POST(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const parsed = exportRequestSchema.safeParse(await request.json().catch(() => null))

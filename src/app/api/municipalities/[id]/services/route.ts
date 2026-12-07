@@ -5,6 +5,7 @@ import config from '@payload-config'
 import { canAccessMunicipality } from '@/lib/exports/access'
 import { logger, serializeError } from '@/lib/logger'
 import { getMunicipalityServices, withoutPrices } from '@/lib/services/municipality-services'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The obec's packages and how much of them it used (lib/services) — for its admins without the
@@ -15,7 +16,7 @@ import { getMunicipalityServices, withoutPrices } from '@/lib/services/municipal
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (!(await canAccessMunicipality(payload, user, id))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

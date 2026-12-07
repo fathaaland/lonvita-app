@@ -1,4 +1,4 @@
-import { postgresAdapter } from '@payloadcms/db-postgres'
+import { postgresAdapter, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { resendAdapter } from '@payloadcms/email-resend'
 import { lexicalEditor } from '@payloadcms/richtext-lexical'
 import { s3Storage } from '@payloadcms/storage-s3'
@@ -53,6 +53,7 @@ import { logger, serializeError, setLogSink } from './lib/logger'
 import { logLoginFailure } from '@/lib/logger/auth-logger'
 import { createDatabaseLogSink } from './lib/logger/db-sink'
 import { databaseConnectionString } from './lib/db/connection-string'
+import { handleIdlePoolErrors } from './lib/db/pool-errors'
 import { correlationIdFromHeaders } from './lib/logger/correlation'
 import { withCrudLogging } from './lib/logger/collection-logger'
 import { runSeed } from './lib/seed/run'
@@ -104,6 +105,9 @@ const auditRefusal = ({
 
 const config = buildConfig({
   onInit: async (payload) => {
+    // An idle connection dying must not crash the process (lib/db/pool-errors).
+    handleIdlePoolErrors((payload.db as unknown as PostgresAdapter).pool, 'primary')
+
     // First: hooks may hand work to afterCommit from the very first request on.
     installAfterCommit(payload)
 

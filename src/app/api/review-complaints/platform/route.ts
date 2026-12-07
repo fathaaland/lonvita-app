@@ -4,6 +4,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { describeComplaintQueue } from '@/lib/review-complaint-queue'
 import { complaintsDecidedByPlatform } from '@/lib/review-complaints'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * Complaints about reviews the obec is a party to (complaintsDecidedByPlatform), across every obec,
@@ -13,7 +14,7 @@ import { complaintsDecidedByPlatform } from '@/lib/review-complaints'
  */
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (user.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 

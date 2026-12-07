@@ -22,6 +22,7 @@ import { runsByRegionRules } from '@/collections/Events'
 import { canCancelEvent, EVENT_CANCELLATION_CUTOFF_HOURS } from '@/lib/eventCancellation'
 import { hasEventEnded } from '@/lib/eventEnded'
 import { relationId } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * A spolupořadatel's organization stops co-organizing an event run by the mikroregion's rules
@@ -35,7 +36,7 @@ import { relationId } from '@/lib/relations'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const event = await payload

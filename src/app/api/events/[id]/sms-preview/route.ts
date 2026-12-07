@@ -10,6 +10,7 @@ import { cancellationSmsText, planCancellationSms, smsAllowanceOf, smsPartsOf } 
 import { smsPartsHeld } from '@/lib/billing/sms-reservations'
 import { smsSentForCapacity } from '@/lib/capacity'
 import { relationKey, relationNumber, requiredRelationNumber } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * What cancelling the event would text, as things stand — for the cancel dialog, so whoever cancels
@@ -30,7 +31,7 @@ import { relationKey, relationNumber, requiredRelationNumber } from '@/lib/relat
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const event = await payload.findByID({ collection: 'events', id, depth: 0, overrideAccess: true }).catch(() => null)

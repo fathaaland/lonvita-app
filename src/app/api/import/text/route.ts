@@ -8,6 +8,7 @@ import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { importOwnerFor } from '@/collections/access/import'
 import { aiImportNotSubscribed, aiImportRateLimited, importsPaused } from '@/lib/import/routes'
 import { enqueueImportEvents } from '@/lib/queue/queues'
+import { authUser } from '@/lib/auth/request-user'
 
 const MIN_TEXT_LENGTH = 20
 
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
 
 async function queueText(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as {

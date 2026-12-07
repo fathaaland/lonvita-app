@@ -17,6 +17,7 @@ import {
 } from '@/collections/shared/removeOrganizer'
 import { logger, serializeError } from '@/lib/logger'
 import { relationId } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The obec decides a request the requester escalated to it (…/escalate): `remove` takes them off
@@ -30,7 +31,7 @@ import { relationId } from '@/lib/relations'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as { remove?: unknown } | null

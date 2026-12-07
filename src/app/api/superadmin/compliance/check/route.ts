@@ -5,6 +5,7 @@ import config from '@payload-config'
 import { writeAuditLog } from '@/collections/shared/auditLog'
 import { logger, serializeError } from '@/lib/logger'
 import { enqueueComplianceCheck } from '@/lib/queue/queues'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * "Zkontrolovat teď" — the nightly check of the register of law (worker compliance-check) at once:
@@ -14,7 +15,7 @@ import { enqueueComplianceCheck } from '@/lib/queue/queues'
  */
 export async function POST(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user || user.role !== 'admin')
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 

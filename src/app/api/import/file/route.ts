@@ -9,6 +9,7 @@ import { aiImportNotSubscribed, aiImportRateLimited, importsPaused } from '@/lib
 import { importFileKey, uploadImportFile } from '@/lib/import/storage'
 import { logger, serializeError } from '@/lib/logger'
 import { enqueueImportEvents } from '@/lib/queue/queues'
+import { authUser } from '@/lib/auth/request-user'
 
 /** Longer than the project's default (Vercel → Settings → Functions): Stores an uploaded program (a PDF, a photo) for the worker. */
 export const maxDuration = 60
@@ -22,7 +23,7 @@ export const maxDuration = 60
  */
 export async function POST(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const form = await request.formData().catch(() => null)

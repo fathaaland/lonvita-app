@@ -9,6 +9,7 @@ import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
 import { isReadOnly, servicesHeld, writeRefusedMessage } from '@/lib/billing/status'
 import { relationId } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * Reads an event source now instead of at the next scheduled pass — "Projít teď" next to it.
@@ -19,7 +20,7 @@ import { relationId } from '@/lib/relations'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const source = await payload

@@ -14,6 +14,7 @@ import { logger } from '@/lib/logger'
 import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
 import { relationKey } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /** Every message is a notification and an e-mail to everyone signed up — a few per hour is plenty for
  * "sraz se přesouvá", and stops a slip of the finger (or anything worse) from mailing the same people
@@ -32,7 +33,7 @@ const MESSAGE_RATE_LIMIT = { max: 3, windowSeconds: 60 * 60 }
 export const POST = idempotent(async (request: Request, context: { params: Promise<{ id: string }> }) => {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as { message?: unknown } | null

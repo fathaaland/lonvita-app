@@ -8,6 +8,7 @@ import { sendNotification } from '@/collections/shared/notify'
 import { assertObecWritable } from '@/collections/shared/readOnlyObec'
 import { VOLUNTEER_ACCESS_KIND } from '@/lib/organizer-request-kinds'
 import { relationId, requiredRelationNumber } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The obec opens its volunteer pool to one of its organizers, or closes it again — the one way to
@@ -20,7 +21,7 @@ import { relationId, requiredRelationNumber } from '@/lib/relations'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as { volunteerAccess?: unknown } | null

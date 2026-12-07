@@ -5,6 +5,7 @@ import config from '@payload-config'
 import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
 import { findRunningEvents } from '@/collections/shared/runningEvents'
 import { relationId } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * What the organizer still runs in the obec — the obec's admin sees it before revoking their role,
@@ -16,7 +17,7 @@ import { relationId } from '@/lib/relations'
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const role = await payload.findByID({ collection: 'user-roles', id, depth: 0, overrideAccess: true }).catch(() => null)

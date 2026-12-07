@@ -6,6 +6,7 @@ import { isEventCreator } from '@/collections/Events'
 import { hasEventEnded } from '@/lib/eventEnded'
 import { relationId } from '@/lib/relations'
 import { assertObecWritable } from '@/collections/shared/readOnlyObec'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The event's creator marks it as one for volunteers (or takes the mark off) — no obec approval —
@@ -18,7 +19,7 @@ import { assertObecWritable } from '@/collections/shared/readOnlyObec'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as { isVolunteering?: unknown } | null

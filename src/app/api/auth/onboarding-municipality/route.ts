@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getPayload, type Payload } from 'payload'
 
 import config from '@payload-config'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * Signing up with e-mail picks the obec on the map in the registration form; signing up with
@@ -36,7 +37,7 @@ async function loadState(payload: Payload, userId: number) {
 
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

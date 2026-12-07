@@ -6,6 +6,7 @@ import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
 import { eventOrganizerIds } from '@/collections/Events'
 import { loadReliability } from '@/collections/shared/reliability'
 import { relationKey } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * How reliably each participant signed up for the event turns up (lib/reliability) — the badge next
@@ -18,7 +19,7 @@ import { relationKey } from '@/lib/relations'
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const event = await payload.findByID({ collection: 'events', id, depth: 0, overrideAccess: true }).catch(() => null)
