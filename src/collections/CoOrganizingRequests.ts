@@ -20,6 +20,7 @@ import { hasEventEnded } from '@/lib/eventEnded'
 import { inSameRegion } from '@/lib/microregions'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
 import { relationId } from '@/lib/relations'
+import { lockRowOrRefuse } from '@/lib/db-lock'
 import { CO_ORGANIZING_INVITATION_HOURS } from '@/lib/requestDeadlines'
 import { guardReadOnlyObec, municipalityOfEvent } from './shared/readOnlyObec'
 
@@ -183,6 +184,10 @@ const applyDecision: CollectionBeforeChangeHook = async ({ data, req, operation,
 
   const eventId = relationId(originalDoc?.event ?? data.event)
   const organizationId = Number(relationId(originalDoc?.organization ?? data.organization))
+  // Locked before it's read: the whole `coOrganizations` list is written back below, and an obec
+  // removing a spolupořadatel at the same moment must not be undone by this stale copy
+  // (removeOrganizer lockEventForUpdate).
+  if (eventId) await lockRowOrRefuse(req, 'events', eventId)
   const event = eventId
     ? await req.payload
         .findByID({ collection: 'events', id: eventId, depth: 0, overrideAccess: true, req })

@@ -121,6 +121,10 @@ export function createPageRenderer({
   }
 }
 
+const PAGE_METHODS_OWN = new Set(['GET', 'HEAD', 'POST'])
+const PAGE_METHODS_OTHER = new Set(['GET', 'HEAD'])
+const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization'])
+
 async function launch(): Promise<Browser | null> {
   try {
     const { chromium } = await import('playwright-core')
@@ -171,6 +175,11 @@ async function renderIn(
     if (type === 'script') return own || SCRIPT_CDNS.test(new URL(target).hostname)
     if (type === 'stylesheet') return own
     if (type === 'document' || type === 'xhr' || type === 'fetch') {
+      // Reading, not acting: the page's own site may also POST (a search form, an API that takes
+      // its filter as a body), any other site only GET or HEAD. Without that a source page could
+      // have the worker send DELETE or POST to anyone from our address (security report 7. 12.).
+      const method = request.method().toUpperCase()
+      if (!(own ? PAGE_METHODS_OWN : PAGE_METHODS_OTHER).has(method)) return false
       if (!(ignoreRobots && own)) await checkRobots(target)
       return true
     }
@@ -189,10 +198,14 @@ async function renderIn(
         await route.abort('blockedbyclient')
         return
       }
+      const own = sameSite(request.url(), url)
+      const headers = await request.allHeaders()
+      // Credentials stay with the site they belong to.
+      if (!own) for (const name of Object.keys(headers)) if (CREDENTIAL_HEADERS.has(name.toLowerCase())) delete headers[name]
       const response = await fetchForBrowser(request.url(), {
         method: request.method(),
-        headers: await request.allHeaders(),
-        body: request.postDataBuffer(),
+        headers,
+        body: own ? request.postDataBuffer() : null,
       })
       const type = request.resourceType()
       if (

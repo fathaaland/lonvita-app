@@ -13,6 +13,25 @@ import type { Event } from '@/payload-types'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
 import { municipalityOrganizationIds } from '../Organizations'
 import { relationId } from '@/lib/relations'
+import { lockRowOrRefuse } from '@/lib/db-lock'
+
+/**
+ * Locks the event's row for the rest of `req`'s transaction and reads it afresh. Every change to
+ * `coOrganizations` rewrites the whole list, so it has to be computed from the list as it is under
+ * the lock: two changes racing (an obec removing one spolupořadatel while another's invitation is
+ * approved) would otherwise each write their own stale copy, and the later one would bring the
+ * removed organization back or drop the new one. Refuses (503) outside a transaction.
+ */
+export async function lockEventForUpdate(req: PayloadRequest, eventId: number | string): Promise<Event> {
+  await lockRowOrRefuse(req, 'events', eventId)
+  const event = await req.payload
+    .findByID({ collection: 'events', id: eventId, depth: 0, overrideAccess: true, req })
+    .catch(() => null)
+  if (!event || event.deletedAt || event.status === 'cancelled') {
+    throw new APIError('Akce neexistuje nebo už byla zrušena.', 409)
+  }
+  return event
+}
 
 /**
  * Takes `leavingUserId` off the event, which goes on without them — the one way an organizer
@@ -26,10 +45,11 @@ import { relationId } from '@/lib/relations'
  */
 export async function removeOrganizerFromEvent(
   req: PayloadRequest,
-  event: Pick<Event, 'id' | 'organizer' | 'coOrganizations'>,
+  { id: eventId }: Pick<Event, 'id'>,
   leavingUserId: number | string,
   successorUserId: number | string | null,
 ): Promise<Event> {
+  const event = await lockEventForUpdate(req, eventId)
   const leaving = String(leavingUserId)
   const coOrganizationIds = (event.coOrganizations ?? []).map(relationId).filter((id): id is string => id !== null)
   const organizations =
@@ -99,9 +119,10 @@ export async function removeOrganizerFromEvent(
  */
 export async function handOverToObec(
   req: PayloadRequest,
-  event: Pick<Event, 'id' | 'organizer' | 'organization' | 'coOrganizations' | 'municipality'>,
+  { id: eventId }: Pick<Event, 'id'>,
   obecAdminId: number | string,
 ): Promise<Event> {
+  const event = await lockEventForUpdate(req, eventId)
   const municipalityId = relationId(event.municipality)!
   const obecOrganizationId = (await municipalityOrganizationIds(req, [municipalityId])).get(municipalityId)
   const leavingOrganizationId = relationId(event.organization)
@@ -258,9 +279,10 @@ export async function announceRequesterRemoved(
  */
 export async function removeObecFromEvent(
   req: PayloadRequest,
-  event: Pick<Event, 'id' | 'coOrganizations'>,
+  { id: eventId }: Pick<Event, 'id'>,
   municipalityId: number | string,
 ): Promise<Event> {
+  const event = await lockEventForUpdate(req, eventId)
   const coOrganizationIds = (event.coOrganizations ?? []).map(relationId).filter((id): id is string => id !== null)
   const obec =
     coOrganizationIds.length > 0

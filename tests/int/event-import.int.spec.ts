@@ -30,6 +30,7 @@ import {
   ImportFetchError,
   isAllowedByRobots,
   isPublicAddress,
+  fetchForBrowser,
   normalizeSourceUrl,
   parseRobots,
   sniffFileType,
@@ -71,8 +72,13 @@ const today = pragueToday()
 const inDays = (n: number) => addDays(today, n)
 
 describe('Import — fetching only from the public internet', () => {
+  it('the import browser never sends a request that changes something', async () => {
+    for (const method of ['DELETE', 'PUT', 'PATCH'])
+      await expect(fetchForBrowser('https://example.com/akce/42', { method }), method).rejects.toThrow(/neposílá/)
+  })
+
   it('tells public addresses from private ones, IPv6-wrapped ones included', () => {
-    for (const address of ['8.8.8.8', '185.15.59.224', '2a00:1450:4001:82b::200e'])
+    for (const address of ['8.8.8.8', '185.15.59.224', '2a00:1450:4001:82b::200e', '2606:4700::6810:84e5', '::ffff:8.8.8.8', '64:ff9b::808:808'])
       expect(isPublicAddress(address)).toBe(true)
     for (const address of [
       '127.0.0.1',
@@ -88,6 +94,18 @@ describe('Import — fetching only from the public internet', () => {
       '::ffff:127.0.0.1',
       '::ffff:7f00:1',
       '64:ff9b::10.0.0.1',
+      // Security report 7. 12.: forms that slipped past the old blocklist.
+      '::127.0.0.1',
+      '::7f00:1',
+      '0:0:0:0:0:ffff:7f00:1',
+      '64:ff9b:1::a9fe:a9fe',
+      '64:ff9b::a9fe:a9fe',
+      'fec0::1',
+      '2002:7f00:1::',
+      '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+      '2001:db8::1',
+      'ff02::1',
+      '::',
       'not-an-ip',
     ]) {
       expect(isPublicAddress(address), address).toBe(false)
