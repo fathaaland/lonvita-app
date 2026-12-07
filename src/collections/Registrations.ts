@@ -29,6 +29,7 @@ import { requiredRelationNumber } from '@/lib/relations'
 import { afterCommit, deferredUntilCommit } from '@/lib/after-commit'
 import { lockRow, lockRowOrRefuse } from '@/lib/db-lock'
 import { readOperationalSwitches } from '@/lib/operational-switches'
+import { allForReq } from '@/lib/db-parallel'
 
 /** Who takes up the event's places: participants. A volunteer helping run it (an accepted
  * VolunteerInvitation) never uses up a participant's spot. */
@@ -430,9 +431,9 @@ const notifyOnNoShow: CollectionAfterChangeHook = async ({ doc, previousDoc, ope
   try {
     const userId = requiredRelationNumber(doc.user)
     const eventId = requiredRelationNumber(doc.event)
-    const [event, record] = await Promise.all([
-      req.payload.findByID({ collection: 'events', id: eventId, depth: 0, overrideAccess: true, req }),
-      reliabilityOf(req.payload, userId, { req }),
+    const [event, record] = await allForReq(req, [
+      () => req.payload.findByID({ collection: 'events', id: eventId, depth: 0, overrideAccess: true, req }),
+      () => reliabilityOf(req.payload, userId, { req }),
     ])
     const base =
       `Mrzí nás, že jste na akci „${event.title}“ nedorazil(a). Když příště nebudete moci přijít, odhlaste se ` +
@@ -815,7 +816,7 @@ const guardVolunteerDelete: CollectionBeforeOperationHook = async ({ args, opera
     overrideAccess: true,
     req,
   })
-  const creatorOf = await Promise.all(events.docs.map((e) => isEventCreator(req, req.user!, e)))
+  const creatorOf = await allForReq(req, events.docs.map((e) => () => isEventCreator(req, req.user!, e)))
   if (events.docs.length === eventIds.length && creatorOf.every(Boolean)) return args
   throw new APIError('O dobrovolnících na akci rozhoduje jen pořadatel, který ji založil.', 403)
 }

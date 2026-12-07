@@ -46,6 +46,7 @@ import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
 import type { Event } from '@/payload-types'
 import { relationId } from '@/lib/relations'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
+import { allForReq } from '@/lib/db-parallel'
 
 /**
  * Brief §3 "Pravidla pro vznik akcí" — a municipality picks one of two modes
@@ -254,9 +255,9 @@ const canReadEvent: Access = async ({ req }) => {
   const key = `hiddenEventsReadableBy:${user.id}`
   let or = req.context?.[key] as Where[] | undefined
   if (!or) {
-    const [administeredIds, registrations] = await Promise.all([
-      administeredIdsFor(req, user.id),
-      payload.find({
+    const [administeredIds, registrations] = await allForReq(req, [
+      () => administeredIdsFor(req, user.id),
+      () => payload.find({
         collection: 'registrations',
         where: { and: [{ user: { equals: user.id } }, { status: { in: ['pending', 'approved'] } }] },
         select: { event: true },
@@ -527,14 +528,14 @@ const guardBackToDraft: CollectionBeforeChangeHook = async ({ data, req, operati
   if (!data.isDraft || originalDoc.isDraft) return data
   if (originalDoc.status === 'cancelled') throw new APIError('Zrušenou akci do konceptu vrátit nejde.', 409)
   const eventId = originalDoc.id
-  const [registrations, invitations] = await Promise.all([
-    req.payload.count({
+  const [registrations, invitations] = await allForReq(req, [
+    () => req.payload.count({
       collection: 'registrations',
       where: { and: [{ event: { equals: eventId } }, { status: { in: ['pending', 'approved'] } }] },
       overrideAccess: true,
       req,
     }),
-    req.payload.count({
+    () => req.payload.count({
       collection: 'volunteer-invitations',
       where: { and: [{ event: { equals: eventId } }, { status: { in: ['pending', 'accepted'] } }] },
       overrideAccess: true,
@@ -557,14 +558,14 @@ const platformAdminOnly = ({ req: { user } }: { req: { user: { role?: string } |
 /** Whether a volunteer has signed up for the event — offered to help (still waiting on the creator),
  * or is on it (an accepted offer or invitation). From then on the event stays a volunteering one. */
 export async function hasVolunteersSignedUp(req: PayloadRequest, eventId: number | string): Promise<boolean> {
-  const [onEvent, offers] = await Promise.all([
-    req.payload.count({
+  const [onEvent, offers] = await allForReq(req, [
+    () => req.payload.count({
       collection: 'registrations',
       where: { and: [{ event: { equals: eventId } }, { role: { equals: 'volunteer' } }, { status: { in: ['pending', 'approved'] } }] },
       overrideAccess: true,
       req,
     }),
-    req.payload.count({
+    () => req.payload.count({
       collection: 'volunteer-invitations',
       where: { and: [{ event: { equals: eventId } }, { kind: { equals: 'application' } }, { status: { equals: 'pending' } }] },
       overrideAccess: true,
