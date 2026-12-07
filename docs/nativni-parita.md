@@ -152,7 +152,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Follow-up žádosti | ✅ | ✅ pozvánky spolupořadatelům | ✅ |
 | Sdílený obrázek akce | ✅ | ⬜ | ⬜ |
 | SMS preview | ✅ | ✅ před potvrzeným zrušení akce | ✅ |
-| Export přihlášených | ✅ | ⬜ | ⬜ |
+| Export přihlášených | ✅ | ✅ CSV ke sdílení ze správy akce | ✅ |
 
 ## 10. Správa obce
 

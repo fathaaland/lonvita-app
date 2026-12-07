@@ -414,6 +414,67 @@ export async function rateVolunteer(
   })
 }
 
+// --- Registrations export ----------------------------------------------------------
+
+export type ManageRegistrationCsvRow = {
+  id: string
+  full_name: string
+  phone: string | null
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled'
+  role: 'participant' | 'volunteer'
+  attendance_status: 'not_marked' | 'attended' | 'no_show' | 'excused'
+  excuse_message: string | null
+}
+
+/** Renders the event's registrations as CSV (semicolon-separated, Czech locale). */
+export function renderRegistrationsCsv(rows: ManageRegistration[]): string {
+  const esc = (value: string | null | undefined) => {
+    const text = value ?? ''
+    if (/[",;\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`
+    return text
+  }
+  const statusLabels: Record<string, string> = {
+    pending: 'Čeká na schválení',
+    approved: 'Schválen',
+    rejected: 'Zamítnut',
+    cancelled: 'Zrušeno',
+  }
+  const roleLabels: Record<string, string> = {
+    participant: 'Účastník',
+    volunteer: 'Dobrovolník',
+  }
+  const attendanceLabels: Record<string, string> = {
+    not_marked: 'Neznačeno',
+    attended: 'Přišel/a',
+    no_show: 'Nedorazil/a',
+    excused: 'Omluven/a',
+  }
+
+  const lines = [
+    [
+      'ID',
+      'Jméno',
+      'Telefon',
+      'Stav',
+      'Role',
+      'Docházka',
+      'Omluva',
+    ].join(';'),
+    ...rows.map((row) =>
+      [
+        esc(row.id),
+        esc(row.full_name),
+        esc(row.phone),
+        statusLabels[row.status] ?? row.status,
+        roleLabels[row.role] ?? row.role,
+        attendanceLabels[row.attendance_status] ?? row.attendance_status,
+        esc(row.excuse_message),
+      ].join(';'),
+    ),
+  ]
+  return lines.join('\n')
+}
+
 // --- SMS preview (zrušení akce) ---------------------------------------------------
 
 export type SmsPreview = {

@@ -1,5 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
+import { File, Paths } from 'expo-file-system'
 import { Image } from 'expo-image'
+import * as Sharing from 'expo-sharing'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
 import {
@@ -8,6 +10,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -45,6 +48,7 @@ import {
   type VolunteerOffer,
   type VolunteerRating,
 } from '@/lib/events'
+import { renderRegistrationsCsv } from '@/lib/events'
 import { formatLongDate, formatTimeRange } from '@/lib/format'
 import { useAuth } from '@/providers/auth'
 import { colors, fontSize, radius, spacing } from '@/theme'
@@ -89,6 +93,7 @@ export default function ManageEventScreen() {
   const [message, setMessage] = useState('')
   const [sendingMessage, setSendingMessage] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [smsPreview, setSmsPreview] = useState<SmsPreview | null>(null)
 
   const load = useCallback(
@@ -389,6 +394,38 @@ export default function ManageEventScreen() {
     )
   }
 
+  const exportRegistrations = async () => {
+    if (!event || registrations.length === 0) return
+    setExporting(true)
+    try {
+      const csv = renderRegistrationsCsv(registrations)
+      const safeTitle = event.title.replace(/[^a-z0-9áčďéěíňóřšťúůýž]/gi, '_').slice(0, 40)
+      const fileName = `prihlaseni-${safeTitle}-${event.id}.csv`
+      const file = new File(Paths.cache, fileName)
+      const encoder = new TextEncoder()
+      const writable = file.writableStream()
+      const writer = writable.getWriter()
+      await writer.write(encoder.encode(csv))
+      await writer.close()
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: 'text/csv',
+          dialogTitle: 'Přihlášení na akci',
+          UTI: 'public.comma-separated-values-text',
+        })
+      } else {
+        Alert.alert('Soubor připraven', `Uložen jako ${file.uri}`)
+      }
+    } catch (cause) {
+      Alert.alert(
+        'Export se nepodařil',
+        cause instanceof Error ? cause.message : 'Zkuste to prosím znovu.',
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
+
   if (!user) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -485,6 +522,18 @@ export default function ManageEventScreen() {
               onPress={() => router.push(`/events/${event.id}`)}
               style={styles.actionButton}
             />
+            {registrations.length > 0 ? (
+              <Button
+                label="Export přihlášených"
+                size="sm"
+                variant="ghost"
+                icon="download-outline"
+                loading={exporting}
+                disabled={exporting}
+                onPress={() => void exportRegistrations()}
+                style={styles.actionButton}
+              />
+            ) : null}
           </View>
         </View>
 
