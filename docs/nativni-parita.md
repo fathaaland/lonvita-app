@@ -81,7 +81,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Docházka (účast, omluva) | ✅ | ✅ u správy akce | ✅ |
 | Hodnocení akce | ✅ | 🟡 z „Moje akce“ po potvrzené účasti | 🟡 |
 | Hodnocení dobrovolníka | ✅ | ✅ u správy akce | ✅ |
-| Export do kalendáře | ✅ | ⬜ | ⬜ |
+| Export do kalendáře | ✅ | 🟡 soubor .ics ke sdílení do kalendářové aplikace | 🟡 |
 
 ## 5. Profil
 
@@ -151,7 +151,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Zrušení akce a žádost o smazání | ✅ | 🟡 přímé zrušení; souhlas spolupořadatelů zůstává na webu | 🟡 |
 | Follow-up žádosti | ✅ | ✅ pozvánky spolupořadatelům | ✅ |
 | Sdílený obrázek akce | ✅ | ⬜ | ⬜ |
-| SMS preview | ✅ | ⬜ | ⬜ |
+| SMS preview | ✅ | ✅ před potvrzeným zrušení akce | ✅ |
 | Export přihlášených | ✅ | ⬜ | ⬜ |
 
 ## 10. Správa obce

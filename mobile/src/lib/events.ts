@@ -413,3 +413,18 @@ export async function rateVolunteer(
     comment: comment.trim() || undefined,
   })
 }
+
+// --- SMS preview (zrušení akce) ---------------------------------------------------
+
+export type SmsPreview = {
+  sms: boolean
+  wanted?: number
+  texted?: number
+  overage?: number
+  remaining?: number
+}
+
+/** Kolik SMS by odeslání zrušení akce stálo a kolik jich bude doručeno — pro cancel dialog. */
+export async function loadSmsPreview(eventId: string): Promise<SmsPreview> {
+  return api.get<SmsPreview>(`/events/${eventId}/sms-preview`)
+}

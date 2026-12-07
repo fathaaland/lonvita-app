@@ -96,6 +96,9 @@ Proč ne Capacitor / WebView:
   včetně upozornění na mikroregion a stav licence,
 - superadmin: seznam obcí (vytvoření, úprava, smazání, hledání místa) a všech účtů
   (profil, zájmy, role v obcích, přístup k dobrovolníkům, anonymizace),
+  organizace, mikroregiony, žádosti napříč obcemi, import (přehled zdrojů, AI vypínač),
+  fakturace (přehled, detail licence, snímek uživatelů, smazání), compliance
+  (kontrola předpisů), auditní log (filtry, CSV), test provozních alertů,
 - Oznámení: seznam, označení přečteného, „označit vše“, deep link z push,
 - Profil: avatar z kamery/galerie, passkeys, push oprávnění, odkazy na dokumenty,
   **smazání účtu** (App Store 5.1.1(v)),

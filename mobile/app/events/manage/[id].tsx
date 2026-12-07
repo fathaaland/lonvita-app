@@ -33,6 +33,7 @@ import {
   loadManageableEvent,
   loadManageRegistrations,
   loadPendingVolunteerInvitations,
+  loadSmsPreview,
   loadVolunteerOffers,
   loadVolunteerRatings,
   rateVolunteer,
@@ -40,6 +41,7 @@ import {
   withdrawVolunteerInvitation,
   type ManageRegistration,
   type PendingVolunteerInvitation,
+  type SmsPreview,
   type VolunteerOffer,
   type VolunteerRating,
 } from '@/lib/events'
@@ -87,6 +89,7 @@ export default function ManageEventScreen() {
   const [message, setMessage] = useState('')
   const [sendingMessage, setSendingMessage] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [smsPreview, setSmsPreview] = useState<SmsPreview | null>(null)
 
   const load = useCallback(
     async (mode: 'initial' | 'refresh' = 'initial') => {
@@ -334,11 +337,28 @@ export default function ManageEventScreen() {
     }
   }
 
-  const cancelEvent = () => {
+  const cancelEvent = async () => {
     if (!event) return
+    setSmsPreview(null)
+    try {
+      const preview = await loadSmsPreview(event.id)
+      setSmsPreview(preview)
+    } catch {
+      setSmsPreview({ sms: false })
+    }
+
+    const smsLine =
+      smsPreview?.sms
+        ? `Pošle se ${smsPreview.texted ?? 0} SMS z ${smsPreview.wanted ?? 0} přihlášených, kteří si ji vybrali.${
+            smsPreview.remaining != null
+              ? ` Zbývá v kvótě obce ${smsPreview.remaining} SMS.`
+              : ''
+          }`
+        : 'Pro tuto akci se SMS neodesílá.'
+
     Alert.alert(
       `Zrušit akci „${event.title}“?`,
-      'Všichni přihlášení dostanou upozornění a akce zmizí z přehledu. Zrušení nejde vrátit zpět.',
+      `${smsLine}\nVšichni přihlášení dostanou upozornění a akce zmizí z přehledu. Zrušení nejde vrátit zpět.`,
       [
         { text: 'Ponechat akci', style: 'cancel' },
         {

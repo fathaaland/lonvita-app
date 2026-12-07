@@ -1,4 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
+import { File, Paths } from 'expo-file-system'
+import ExpoFileSystem from 'expo-file-system'
+import * as Sharing from 'expo-sharing'
 import { Image } from 'expo-image'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -304,6 +307,46 @@ export default function EventDetailScreen() {
     })
   }
 
+  const shareCalendar = async () => {
+    if (!event) return
+    const start = new Date(event.date_time).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
+    const end = event.end_date_time
+      ? new Date(event.end_date_time).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
+      : start
+    const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Lonvita//Kalendář akcí//CS',
+      'BEGIN:VEVENT',
+      `UID:lonvita-${event.id}@lonvita.cz`,
+      `DTSTAMP:${now}`,
+      `DTSTART:${start}`,
+      `DTEND:${end}`,
+      `SUMMARY:${event.title}`,
+      `DESCRIPTION:${event.description ?? ''}\\n\\nhttps://app.lonvita.cz/akce/${event.id}`,
+      `LOCATION:${event.location_text ?? ''}`,
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n')
+    const fileName = `lonvita-${event.id}.ics`
+    const file = new File(Paths.cache, fileName)
+    try {
+      const encoder = new TextEncoder()
+      const writable = file.writableStream()
+      const writer = writable.getWriter()
+      await writer.write(encoder.encode(ics))
+      await writer.close()
+      await Sharing.shareAsync(file.uri, {
+        mimeType: 'text/calendar',
+        dialogTitle: 'Přidat do kalendáře',
+        UTI: 'public.calendar-ics-file',
+      })
+    } catch {
+      Alert.alert('Kalendář se nepodařilo připravit', 'Zkuste to prosím znovu.')
+    }
+  }
+
   const categories = useMemo(
     () =>
       (event?.category_ids ?? [])
@@ -416,6 +459,14 @@ export default function EventDetailScreen() {
               style={styles.circleButton}
             >
               <Ionicons name="share-outline" size={21} color={colors.ink} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Přidat do kalendáře"
+              onPress={() => void shareCalendar()}
+              style={styles.circleButton}
+            >
+              <Ionicons name="calendar-outline" size={21} color={colors.ink} />
             </Pressable>
           </View>
         </View>
