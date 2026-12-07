@@ -89,6 +89,7 @@ export const POST = idempotent(async (request: Request, context: { params: Promi
       category: 'organizer_message',
       title,
       message,
+      about: [user.id],
       link: `/akce/${event.id}`,
       email: composeEmail(title, {
         preheader: message.slice(0, 90),

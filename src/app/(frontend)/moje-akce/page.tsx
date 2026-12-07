@@ -7,7 +7,7 @@ import {
   getMyOrganizedEvents,
   getEventCategories,
   getMyFeedbackForRegistrations,
-  getActiveRegistrationCountsByEvent,
+  getTakenPlacesByEvent,
   AttendanceStatus,
 } from "@/integrations/payload/queries";
 import { useAuth } from "@/contexts/AuthContext";
@@ -177,7 +177,7 @@ function MyEventsContent() {
 
       // The card's "X volných míst" — without the counts it showed the whole capacity as free.
       const all = Array.from(byId.values());
-      const counts = await getActiveRegistrationCountsByEvent(all.map((i) => i.event.id)).catch(
+      const counts = await getTakenPlacesByEvent(all.map((i) => i.event)).catch(
         () => new Map<string, number>(),
       );
       setItems(all.map((i) => ({ ...i, event: { ...i.event, registrations_count: counts.get(i.event.id) ?? 0 } })));

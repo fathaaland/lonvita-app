@@ -1,5 +1,3 @@
-"use client";
-
 import { Calendar } from "lucide-react";
 
 export function EmptyState({

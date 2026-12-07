@@ -247,6 +247,7 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         title: 'Pozvánka ke spolupořádání akce',
         link: ownerId ? '/organizace' : obec!.requestsLink,
         message: `${who} zve ${invited} ke spolupořádání akce „${doc.eventTitle}“.`,
+        about: [requesterId],
         email: composeEmail(`Pozvánka ke spolupořádání: ${doc.eventTitle}`, {
           preheader: until ? `Odpovězte prosím do ${until}.` : 'Čeká na vaši odpověď.',
           footer: { kind: 'settings', obec: mail.obec },
@@ -284,6 +285,8 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
     message: approved
       ? `${who} přijala pozvánku ke spolupořádání akce „${doc.eventTitle}“ a je u ní teď uvedená jako spolupořadatel.`
       : `${who} akci „${doc.eventTitle}“ spolupořádat nebude.`,
+    // An individual's organization carries their own name.
+    about: [ownerId],
   })
   writeAuditLog(req.payload, {
     source: req,

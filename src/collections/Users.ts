@@ -13,6 +13,7 @@ import type {
 import { APIError } from 'payload'
 
 import { writeAuditLog } from './shared/auditLog'
+import { deleteNotificationsAbout } from './shared/notify'
 
 import { logForgotPasswordIssued, logLoginSuccess, logLogout } from '@/lib/logger/auth-logger'
 import { getClientIp } from '@/lib/security/rate-limit'
@@ -183,6 +184,8 @@ const cleanupUserRelations: CollectionBeforeDeleteHook = async ({ id, req }) => 
       req,
     })
   }
+
+  await deleteNotificationsAbout(req, Number(id))
 
   // Sequential, not Promise.all — they share one transaction (`req`), and user-roles' own
   // afterDelete writes back to municipalities while it runs.

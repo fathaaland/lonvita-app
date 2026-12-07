@@ -7,7 +7,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   getEventCategories,
   getUpcomingEvents,
-  getActiveRegistrationCountsByEvent,
+  getTakenPlacesByEvent,
   listMunicipalities,
   getRegionMunicipalityIds,
   MunicipalityRow,
@@ -178,7 +178,7 @@ function IndexContent() {
               .then((ids) => getUpcomingEvents(ids, { fresh: !!user }))
         ).catch(() => []),
       ]);
-      const counts = await getActiveRegistrationCountsByEvent(ev.map((e) => e.id)).catch(() => new Map<string, number>());
+      const counts = await getTakenPlacesByEvent(ev).catch(() => new Map<string, number>());
       const catMap = new Map(cats.map((c) => [c.id, c]));
       const mapped: HomeEvent[] = ev
         .filter((e) => !isPast(e.date_time))

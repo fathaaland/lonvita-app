@@ -122,6 +122,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       title: 'Žádost o zrušení spolupořadatelství',
       link: obec.requestsLink,
       message: `${who} chce přestat pořádat akci „${event.title}“, ${refused ? 'ale spolupořadatel nesouhlasí' : 'a na jeho žádost nikdo neodpověděl'}. Rozhodněte do ${until}.`,
+      about: [uid],
       email: composeEmail(`Rozhodněte o spolupořádání akce ${event.title}`, {
         preheader: 'Pořadatelé se neshodli. Rozhodnutí je na obci.',
         footer: { kind: 'settings', obec: mail.obec },
@@ -152,6 +153,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     message: requesterMunicipality
       ? `${who} požádal(a) obec, kde se akce koná, aby obec ${requesterMunicipality.name} z akce „${event.title}“ odebrala i bez vašeho souhlasu.`
       : `${who} požádal(a) obec, aby ho z akce „${event.title}“ odebrala i bez vašeho souhlasu.`,
+    about: [uid],
     email: composeEmail(`Žádost o akci ${event.title} posoudí obec`, {
       preheader: 'Rozhodnutí je teď na obci.',
       footer: { kind: 'settings', obec: mail.obec },

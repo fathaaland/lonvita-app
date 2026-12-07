@@ -72,6 +72,7 @@ import * as migration_20261206_134409_phase3_registrations_pause from './2026120
 import * as migration_20261206_170814_favorites from './20261206_170814_favorites';
 import * as migration_20261207_160000_profile_photo_alt_without_name from './20261207_160000_profile_photo_alt_without_name';
 import * as migration_20261207_170000_admin_totp from './20261207_170000_admin_totp';
+import * as migration_20261207_213718_notification_about_users from './20261207_213718_notification_about_users';
 
 export const migrations = [
   {
@@ -432,7 +433,7 @@ export const migrations = [
   {
     up: migration_20261206_170814_favorites.up,
     down: migration_20261206_170814_favorites.down,
-    name: '20261206_170814_favorites'
+    name: '20261206_170814_favorites',
   },
   {
     up: migration_20261207_160000_profile_photo_alt_without_name.up,
@@ -443,5 +444,10 @@ export const migrations = [
     up: migration_20261207_170000_admin_totp.up,
     down: migration_20261207_170000_admin_totp.down,
     name: '20261207_170000_admin_totp',
+  },
+  {
+    up: migration_20261207_213718_notification_about_users.up,
+    down: migration_20261207_213718_notification_about_users.down,
+    name: '20261207_213718_notification_about_users'
   },
 ];

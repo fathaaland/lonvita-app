@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Heart, History } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { getActiveRegistrationCountsByEvent, getMyFavoritesWithEvents } from "@/integrations/payload/queries";
+import { getTakenPlacesByEvent, getMyFavoritesWithEvents } from "@/integrations/payload/queries";
 import { queryKeys } from "@/lib/query/keys";
 import { isPast } from "@/lib/date";
 import { RequireAuth } from "@/components/RequireAuth";
@@ -27,7 +27,7 @@ function FavoritesContent() {
     enabled: !!userId,
     queryFn: async (): Promise<Saved[]> => {
       const rows = await getMyFavoritesWithEvents();
-      const counts = await getActiveRegistrationCountsByEvent(rows.map((r) => r.events.id)).catch(
+      const counts = await getTakenPlacesByEvent(rows.map((r) => r.events)).catch(
         () => new Map<string, number>(),
       );
       return rows.map(({ events: e }) => ({

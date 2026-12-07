@@ -783,6 +783,15 @@ export interface Notification {
    */
   link?: string | null;
   dedupKey?: string | null;
+  aboutUsers?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   /**
    * Set when the recipient opens/dismisses the notification.
    */
@@ -1921,6 +1930,7 @@ export interface NotificationsSelect<T extends boolean = true> {
   message?: T;
   link?: T;
   dedupKey?: T;
+  aboutUsers?: T;
   readAt?: T;
   updatedAt?: T;
   createdAt?: T;

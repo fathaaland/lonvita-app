@@ -422,6 +422,7 @@ const notifyOnInvitationChange: CollectionAfterChangeHook = async ({ doc, previo
         title: 'Dobrovolník nabízí pomoc',
         link: `/spravovat/${eventId}`,
         message: `${volunteer} (${rating}) se nabízí jako dobrovolník na akci „${doc.eventTitle}“.${note}`,
+        about: [volunteerId],
         email: composeEmail(`Nabídka pomoci na akci ${doc.eventTitle}`, {
           preheader: `${volunteer} by rád(a) pomohl(a).`,
           footer: { kind: 'settings', obec: mail.obec },
@@ -447,6 +448,7 @@ const notifyOnInvitationChange: CollectionAfterChangeHook = async ({ doc, previo
       title: 'Pozvánka k dobrovolnické pomoci',
       link: `/akce/${eventId}`,
       message: `${inviter} vás zve, abyste pomohli na akci „${doc.eventTitle}“.${note}`,
+      about: [inviterId],
       email: composeEmail(`Pozvánka k pomoci na akci ${doc.eventTitle}`, {
         preheader: `${inviter} by uvítal(a) vaši pomoc.`,
         footer: { kind: 'settings', obec: mail.obec },
@@ -480,6 +482,7 @@ const notifyOnInvitationChange: CollectionAfterChangeHook = async ({ doc, previo
         title: 'Dobrovolník stáhl nabídku',
         link: `/spravovat/${eventId}`,
         message: `${volunteer} už na akci „${doc.eventTitle}“ pomoc nenabízí.`,
+        about: [volunteerId],
       })
       return doc
     }
@@ -518,6 +521,7 @@ const notifyOnInvitationChange: CollectionAfterChangeHook = async ({ doc, previo
         title: 'Nový dobrovolník na akci',
         link: `/spravovat/${eventId}`,
         message: `${volunteer} pomůže na akci „${doc.eventTitle}“.`,
+        about: [volunteerId],
       })
     }
   } else {
@@ -541,6 +545,7 @@ const notifyOnInvitationChange: CollectionAfterChangeHook = async ({ doc, previo
       message: accepted
         ? `${volunteer} pomůže na akci „${doc.eventTitle}“.`
         : `${volunteer} na akci „${doc.eventTitle}“ pomáhat nebude.`,
+      about: [volunteerId],
     })
   }
 

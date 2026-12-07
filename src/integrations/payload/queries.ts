@@ -3,6 +3,7 @@
  * already expect — snake_case field names, same nesting — so pages mostly only need their
  * data-fetching `useEffect` rewritten, not their JSX.
  */
+import { takenPlaces } from '@/lib/capacity'
 import { ORGANIZER_ROLE_KIND, VOLUNTEER_ACCESS_KIND, type OrganizerRequestKind } from '@/lib/organizer-request-kinds'
 import {
   buildQuery,
@@ -547,12 +548,13 @@ export async function getRegistrationCounts(
   return counts
 }
 
-/** Counts of pending+approved registrations, grouped by event_id — for capacity display. */
-export async function getActiveRegistrationCountsByEvent(
-  eventIds: string[],
+/** Places taken on each of the events (lib/capacity takenPlaces), by event id — for capacity display. */
+export async function getTakenPlacesByEvent(
+  events: { id: string; registration_approval_mode?: 'auto' | 'manual' }[],
 ): Promise<Map<string, number>> {
-  const counts = await getRegistrationCounts(eventIds)
-  return new Map(Array.from(counts, ([eventId, row]) => [eventId, row.approved + row.pending]))
+  const counts = await getRegistrationCounts(events.map((e) => e.id))
+  const modes = new Map(events.map((e) => [e.id, e.registration_approval_mode]))
+  return new Map(Array.from(counts, ([eventId, row]) => [eventId, takenPlaces(row, modes.get(eventId))]))
 }
 
 export async function createRegistration(

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 
 import { computeDatavitaWindow, DATAVITA_MIN_PARTICIPANTS, DATAVITA_MIN_EVENTS } from '@/lib/analytics'
+import { UNLIMITED_CAPACITY } from '@/lib/capacity'
 
 import type { EventRow, RegistrationRow } from '@/lib/analytics'
 
@@ -162,5 +163,17 @@ describe('computeDatavitaWindow — formula components', () => {
     const result = computeDatavitaWindow(events, regs, profiles50Plus, WINDOW_START, WINDOW_END, new Set())
 
     expect(result.activeParticipants).toBe(DATAVITA_MIN_PARTICIPANTS)
+  })
+})
+
+describe('computeDatavitaWindow — events without a capacity limit', () => {
+  it('counts approved places once the event has started, as nobody marks attendance there', () => {
+    const [started, ahead] = makeEvents(2).map((e) => ({ ...e, capacity: UNLIMITED_CAPACITY }))
+    ahead.date_time = new Date(Date.now() + HOUR).toISOString()
+    const regs = makeAttendedRegs(2, [started, ahead]).map((r) => ({ ...r, attendance_status: 'not_marked' as const }))
+
+    const result = computeDatavitaWindow([started, ahead], regs, new Set(['u0', 'u1']), WINDOW_START, WINDOW_END, new Set())
+
+    expect(result.activeParticipants).toBe(1)
   })
 })

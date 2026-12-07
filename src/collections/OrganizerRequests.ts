@@ -57,6 +57,7 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
           title: 'Žádost o přístup k dobrovolníkům',
           link: requestsLink,
           message: `Organizátor ${who} žádá o přístup k poolu dobrovolníků${reason ? `: „${reason}“` : ''} — vyřiďte to v sekci Žádosti.`,
+          about: [userId],
           email: {
             subject: 'Žádost o přístup k dobrovolníkům',
             body:
@@ -79,6 +80,7 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         title: 'Nová žádost o roli organizátora',
         link: requestsLink,
         message: `${who} žádá o roli organizátora za „${doc.organizationName}“${alsoPool}: „${reason}“ — vyřiďte to v sekci Žádosti.`,
+        about: [userId],
         email: composeEmail(`Nová žádost o roli organizátora: ${who}`, {
           preheader: `Posuďte prosím žádost v obci ${obecName}.`,
           footer: { kind: 'settings', obec: obecName },
