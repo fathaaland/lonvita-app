@@ -153,48 +153,53 @@ function CatalogEditor() {
             Cena prázdná = individuálně (platí individuální cena obce). Spodní hranice je interní — pod ni jen s
             vyplněnou výjimkou u obce.
           </p>
-          {tiers.map((t, i) => (
-            <div key={i} className="grid grid-cols-[2.5rem_1fr_1fr_1fr_1fr_2.5rem] gap-2 items-end">
-              <span className="text-sm text-muted-foreground pb-2.5">{i + 1}</span>
-              <Amount
-                id={`tier-max-${i}`}
-                label={i === 0 ? 'Do obyvatel' : undefined}
-                value={t.maxPopulation}
-                allowEmpty
-                onChange={(v) => setTier(i, { maxPopulation: v })}
-              />
-              <Amount
-                id={`tier-price-${i}`}
-                label={i === 0 ? 'Ceník' : undefined}
-                value={t.yearlyPriceCzk}
-                allowEmpty
-                placeholder="individuálně"
-                onChange={(v) => setTier(i, { yearlyPriceCzk: v })}
-              />
-              <Amount
-                id={`tier-floor-${i}`}
-                label={i === 0 ? 'Spodní hranice' : undefined}
-                value={t.floorCzk}
-                onChange={(v) => setTier(i, { floorCzk: v ?? 0 })}
-              />
-              <Amount
-                id={`tier-impl-${i}`}
-                label={i === 0 ? 'Implementace' : undefined}
-                value={t.implementationFeeCzk}
-                onChange={(v) => setTier(i, { implementationFeeCzk: v ?? 0 })}
-              />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-10 w-10"
-                disabled={tiers.length <= 1}
-                aria-label="Odebrat pásmo"
-                onClick={() => update({ licenceTiers: tiers.filter((_, j) => j !== i) })}
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
+          {/* Six columns of numbers don't fit a phone — the table scrolls, not the page. */}
+          <div className="-mx-1 overflow-x-auto p-1">
+            <div className="min-w-[34rem] space-y-2">
+              {tiers.map((t, i) => (
+                <div key={i} className="grid grid-cols-[2.5rem_1fr_1fr_1fr_1fr_2.5rem] gap-2 items-end">
+                  <span className="text-sm text-muted-foreground pb-2.5">{i + 1}</span>
+                  <Amount
+                    id={`tier-max-${i}`}
+                    label={i === 0 ? 'Do obyvatel' : undefined}
+                    value={t.maxPopulation}
+                    allowEmpty
+                    onChange={(v) => setTier(i, { maxPopulation: v })}
+                  />
+                  <Amount
+                    id={`tier-price-${i}`}
+                    label={i === 0 ? 'Ceník' : undefined}
+                    value={t.yearlyPriceCzk}
+                    allowEmpty
+                    placeholder="individuálně"
+                    onChange={(v) => setTier(i, { yearlyPriceCzk: v })}
+                  />
+                  <Amount
+                    id={`tier-floor-${i}`}
+                    label={i === 0 ? 'Spodní hranice' : undefined}
+                    value={t.floorCzk}
+                    onChange={(v) => setTier(i, { floorCzk: v ?? 0 })}
+                  />
+                  <Amount
+                    id={`tier-impl-${i}`}
+                    label={i === 0 ? 'Implementace' : undefined}
+                    value={t.implementationFeeCzk}
+                    onChange={(v) => setTier(i, { implementationFeeCzk: v ?? 0 })}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-10 w-10"
+                    disabled={tiers.length <= 1}
+                    aria-label="Odebrat pásmo"
+                    onClick={() => update({ licenceTiers: tiers.filter((_, j) => j !== i) })}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
           <Button
             variant="outline"
             size="sm"
@@ -343,7 +348,7 @@ function Overview() {
               Podklad k ruční fakturaci — SMS a scraping za vybraný měsíc.
             </p>
           </div>
-          <div className="flex items-end gap-2">
+          <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
               <Label htmlFor="month" className="text-xs text-muted-foreground">
                 Měsíc

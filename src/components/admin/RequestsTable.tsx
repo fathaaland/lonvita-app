@@ -233,8 +233,8 @@ export function CoOrganizingRequestCard({
 }) {
   return (
     <Card>
-      <CardContent className="p-3 flex items-center gap-3">
-        <div className="flex-1 min-w-0">
+      <CardContent className="p-3 flex flex-wrap items-center justify-end gap-3">
+        <div className="flex-1 min-w-0 basis-full sm:basis-0">
           {request.event_id ? (
             <a href={`/akce/${request.event_id}`} className="font-semibold text-sm truncate block hover:underline">
               {request.event_title}

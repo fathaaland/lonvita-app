@@ -32,7 +32,7 @@ export function PageHeader({ title, subtitle, back, right, className }: PageHead
           </Button>
         )}
         <div className="flex-1 min-w-0">
-          <h1 className="font-display text-3xl leading-tight truncate">{title}</h1>
+          <h1 className="font-display text-3xl leading-tight line-clamp-2 break-words">{title}</h1>
           {subtitle && <p className="text-sm text-muted-foreground mt-0.5 truncate">{subtitle}</p>}
         </div>
         {right && <div className="shrink-0">{right}</div>}

@@ -698,34 +698,34 @@ function SuperAdminContent() {
       <div className="px-4 py-5 max-w-2xl lg:max-w-4xl xl:max-w-5xl mx-auto space-y-4">
         <Tabs value={tab} onValueChange={setTab}>
           {/* Two rows of four below sm — eight in one row don't fit a phone. */}
-          <TabsList className="w-full h-auto grid grid-cols-4 gap-1 sm:h-14 sm:grid-cols-8">
-            <TabsTrigger value="municipalities" className="flex-col gap-0.5 text-2xs">
+          <TabsList className="w-full h-auto grid grid-cols-4 gap-1 rounded-3xl sm:grid-cols-8 sm:rounded-full">
+            <TabsTrigger value="municipalities" className="flex-col gap-0.5 px-1 text-2xs">
               <Building2 className="h-4 w-4" /> Obce
             </TabsTrigger>
-            <TabsTrigger value="microregions" className="flex-col gap-0.5 text-2xs">
+            <TabsTrigger value="microregions" className="flex-col gap-0.5 px-1 text-2xs">
               <MapIcon className="h-4 w-4" /> Regiony
             </TabsTrigger>
-            <TabsTrigger value="users" className="flex-col gap-0.5 text-2xs">
+            <TabsTrigger value="users" className="flex-col gap-0.5 px-1 text-2xs">
               <UsersIcon className="h-4 w-4" /> Uživatelé
             </TabsTrigger>
-            <TabsTrigger value="events" className="flex-col gap-0.5 text-2xs">
+            <TabsTrigger value="events" className="flex-col gap-0.5 px-1 text-2xs">
               <CalendarPlus className="h-4 w-4" /> Akce
             </TabsTrigger>
-            <TabsTrigger value="roles" className="flex-col gap-0.5 text-2xs">
+            <TabsTrigger value="roles" className="flex-col gap-0.5 px-1 text-2xs">
               <Shield className="h-4 w-4" /> Role
             </TabsTrigger>
-            <TabsTrigger value="organizations" className="flex-col gap-0.5 text-2xs">
+            <TabsTrigger value="organizations" className="flex-col gap-0.5 px-1 text-2xs">
               <Store className="h-4 w-4" /> Organizace
             </TabsTrigger>
-            <TabsTrigger value="import" className="flex-col gap-0.5 text-2xs">
+            <TabsTrigger value="import" className="flex-col gap-0.5 px-1 text-2xs">
               <Download className="h-4 w-4" /> Import
             </TabsTrigger>
-            <TabsTrigger value="requests" className="relative flex-col gap-0.5 text-2xs">
+            <TabsTrigger value="requests" className="relative flex-col gap-0.5 px-1 text-2xs">
               <ClipboardList className="h-4 w-4" /> Žádosti
               {pendingRequestCount > 0 && (
                 <Badge
                   variant="secondary"
-                  className="h-4 min-w-4 px-1 text-3xs absolute -top-1 -right-1"
+                  className="h-4 min-w-4 px-1 text-3xs absolute top-0 right-1"
                 >
                   {pendingRequestCount}
                 </Badge>
@@ -737,28 +737,28 @@ function SuperAdminContent() {
           <TabsContent value="municipalities" className="pt-4 space-y-4">
             <Link
               href="/superadmin/fakturace"
-              className={buttonVariants({
-                variant: 'outline',
-                className: 'w-full h-11 justify-start gap-2',
-              })}
+              className={cn(
+                buttonVariants({ variant: 'outline' }),
+                'w-full h-auto min-h-11 justify-start gap-2 whitespace-normal py-2 text-left',
+              )}
             >
               <Wallet className="h-4 w-4" /> Balíčky a fakturace — ceník, přehled obcí, CSV
             </Link>
             <Link
               href="/superadmin/compliance"
-              className={buttonVariants({
-                variant: 'outline',
-                className: 'w-full h-11 justify-start gap-2',
-              })}
+              className={cn(
+                buttonVariants({ variant: 'outline' }),
+                'w-full h-auto min-h-11 justify-start gap-2 whitespace-normal py-2 text-left',
+              )}
             >
               <Wallet className="h-4 w-4" /> Compliance — audit log, registr předpisů, lhůty uchování
             </Link>
             <Link
               href="/superadmin/zdroje"
-              className={buttonVariants({
-                variant: 'outline',
-                className: 'w-full h-11 justify-start gap-2',
-              })}
+              className={cn(
+                buttonVariants({ variant: 'outline' }),
+                'w-full h-auto min-h-11 justify-start gap-2 whitespace-normal py-2 text-left',
+              )}
             >
               <Download className="h-4 w-4" /> Zdroje akcí — co se nedaří načíst a proč
             </Link>
@@ -943,8 +943,8 @@ function SuperAdminContent() {
                     </Card>
                   ) : (
                     <Card key={m.id}>
-                      <CardContent className="p-4 flex items-center gap-2.5">
-                        <div className="min-w-0 flex-1">
+                      <CardContent className="p-4 flex flex-wrap items-center gap-2.5">
+                        <div className="min-w-0 flex-1 basis-full sm:basis-0">
                           <p className="font-bold truncate">{m.name}</p>
                           {m.description && (
                             <p className="text-sm text-muted-foreground mt-0.5 truncate">
@@ -952,52 +952,54 @@ function SuperAdminContent() {
                             </p>
                           )}
                         </div>
-                        <Link
-                          href={`/superadmin/obce/${m.id}`}
-                          className={buttonVariants({
-                            variant: 'ghost',
-                            size: 'icon',
-                            className: 'h-8 w-8 shrink-0',
-                          })}
-                          aria-label="Služby a ceny"
-                          title="Služby a ceny"
-                        >
-                          <Wallet className="h-4 w-4" />
-                        </Link>
-                        <Link
-                          href={`/superadmin/obce/${m.id}#mapa-akci`}
-                          className={buttonVariants({
-                            variant: 'ghost',
-                            size: 'icon',
-                            className: 'h-8 w-8 shrink-0',
-                          })}
-                          aria-label="Mapa akcí"
-                          title="Mapa akcí"
-                        >
-                          <MapPinned className="h-4 w-4" />
-                        </Link>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 shrink-0"
-                          onClick={() => startEditMuni(m)}
-                          aria-label="Upravit"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <ConfirmDeleteButton
-                          title={`Smazat obec „${m.name}“?`}
-                          description="Smažou se i všechna data obce — proběhlé akce s přihláškami a hodnoceními, role, organizace a žádosti. Obyvatelé si ponechají účty, jen bez obce. Nejde to vrátit zpět; dokud má obec nadcházející akce, smazat nepůjde."
-                          onConfirm={() => handleDeleteMuni(m.id)}
-                          errorMessage="Obec se nepodařilo smazat."
-                        />
-                        <ForceDeleteButton
-                          collection="municipalities"
-                          id={m.id}
-                          name={m.name}
-                          consequence="Smaže se obec se vším, co k ní patří — i s nadcházejícími akcemi a jejich přihláškami."
-                          onDeleted={load}
-                        />
+                        <div className="ml-auto flex items-center gap-1">
+                          <Link
+                            href={`/superadmin/obce/${m.id}`}
+                            className={buttonVariants({
+                              variant: 'ghost',
+                              size: 'icon',
+                              className: 'h-8 w-8 shrink-0',
+                            })}
+                            aria-label="Služby a ceny"
+                            title="Služby a ceny"
+                          >
+                            <Wallet className="h-4 w-4" />
+                          </Link>
+                          <Link
+                            href={`/superadmin/obce/${m.id}#mapa-akci`}
+                            className={buttonVariants({
+                              variant: 'ghost',
+                              size: 'icon',
+                              className: 'h-8 w-8 shrink-0',
+                            })}
+                            aria-label="Mapa akcí"
+                            title="Mapa akcí"
+                          >
+                            <MapPinned className="h-4 w-4" />
+                          </Link>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 shrink-0"
+                            onClick={() => startEditMuni(m)}
+                            aria-label="Upravit"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <ConfirmDeleteButton
+                            title={`Smazat obec „${m.name}“?`}
+                            description="Smažou se i všechna data obce — proběhlé akce s přihláškami a hodnoceními, role, organizace a žádosti. Obyvatelé si ponechají účty, jen bez obce. Nejde to vrátit zpět; dokud má obec nadcházející akce, smazat nepůjde."
+                            onConfirm={() => handleDeleteMuni(m.id)}
+                            errorMessage="Obec se nepodařilo smazat."
+                          />
+                          <ForceDeleteButton
+                            collection="municipalities"
+                            id={m.id}
+                            name={m.name}
+                            consequence="Smaže se obec se vším, co k ní patří — i s nadcházejícími akcemi a jejich přihláškami."
+                            onDeleted={load}
+                          />
+                        </div>
                       </CardContent>
                     </Card>
                   ),
@@ -1155,55 +1157,59 @@ function SuperAdminContent() {
             <div className="space-y-2">
               {users.map((u) => (
                 <Card key={u.id}>
-                  <CardContent className="p-4 flex items-center gap-2.5">
-                    <Avatar className="h-9 w-9 shrink-0">
-                      <AvatarFallback className="bg-primary text-primary-foreground text-sm">
-                        {(u.fullName ?? u.email).slice(0, 2).toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold truncate">{u.fullName ?? 'Bez profilu'}</p>
-                      <p className="text-xs text-muted-foreground truncate">
-                        {u.email}
-                        {u.homeMunicipalityName
-                          ? ` · ${u.homeMunicipalityName}`
-                          : u.fullName
-                            ? ' · bez obce'
-                            : ''}
-                      </p>
+                  <CardContent className="p-4 flex flex-wrap items-center gap-2.5">
+                    <div className="flex min-w-0 flex-1 basis-full items-center gap-2.5 sm:basis-0">
+                      <Avatar className="h-9 w-9 shrink-0">
+                        <AvatarFallback className="bg-primary text-primary-foreground text-sm">
+                          {(u.fullName ?? u.email).slice(0, 2).toUpperCase()}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold truncate">{u.fullName ?? 'Bez profilu'}</p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {u.email}
+                          {u.homeMunicipalityName
+                            ? ` · ${u.homeMunicipalityName}`
+                            : u.fullName
+                              ? ' · bez obce'
+                              : ''}
+                        </p>
+                      </div>
                     </div>
-                    {u.platformRole === 'admin' && (
-                      <Badge variant="secondary" className="shrink-0">
-                        Superadmin
-                      </Badge>
-                    )}
-                    {/* Platform role is deliberately not editable from here — a superadmin can't
-                        hand that role to anyone (Users.role is locked server-side too). The pencil
-                        edits the account's profile data instead. */}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 shrink-0 text-muted-foreground"
-                      onClick={() => startEditUser(u)}
-                      disabled={!u.profileId}
-                      aria-label="Upravit uživatele"
-                      title={u.profileId ? 'Upravit uživatele' : 'Účet zatím nemá profil'}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <ConfirmDeleteButton
-                      title={`Smazat uživatele „${u.fullName ?? u.email}“?`}
-                      description="Smazání účtu nejde vrátit zpět. Jméno, kontakty a role se smažou, z budoucích akcí se odhlásí. Účast na proběhlých akcích a hodnocení zůstanou obci jako anonymní statistika."
-                      onConfirm={() => handleDeleteUser(u.id)}
-                      errorMessage="Uživatele se nepodařilo smazat."
-                    />
-                    <ForceDeleteButton
-                      collection="users"
-                      id={u.id}
-                      name={u.email}
-                      consequence="Účet se smaže úplně, ne anonymizuje — s profilem, rolemi, přihláškami, organizacemi a všemi akcemi, které pořádá."
-                      onDeleted={load}
-                    />
+                    <div className="ml-auto flex items-center gap-1">
+                      {u.platformRole === 'admin' && (
+                        <Badge variant="secondary" className="shrink-0">
+                          Superadmin
+                        </Badge>
+                      )}
+                      {/* Platform role is deliberately not editable from here — a superadmin can't
+                          hand that role to anyone (Users.role is locked server-side too). The pencil
+                          edits the account's profile data instead. */}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 shrink-0 text-muted-foreground"
+                        onClick={() => startEditUser(u)}
+                        disabled={!u.profileId}
+                        aria-label="Upravit uživatele"
+                        title={u.profileId ? 'Upravit uživatele' : 'Účet zatím nemá profil'}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <ConfirmDeleteButton
+                        title={`Smazat uživatele „${u.fullName ?? u.email}“?`}
+                        description="Smazání účtu nejde vrátit zpět. Jméno, kontakty a role se smažou, z budoucích akcí se odhlásí. Účast na proběhlých akcích a hodnocení zůstanou obci jako anonymní statistika."
+                        onConfirm={() => handleDeleteUser(u.id)}
+                        errorMessage="Uživatele se nepodařilo smazat."
+                      />
+                      <ForceDeleteButton
+                        collection="users"
+                        id={u.id}
+                        name={u.email}
+                        consequence="Účet se smaže úplně, ne anonymizuje — s profilem, rolemi, přihláškami, organizacemi a všemi akcemi, které pořádá."
+                        onDeleted={load}
+                      />
+                    </div>
                   </CardContent>
                 </Card>
               ))}
@@ -1422,36 +1428,38 @@ function SuperAdminContent() {
             <div className="space-y-2">
               {events.map((ev) => (
                 <Card key={ev.id}>
-                  <CardContent className="p-4 flex items-center gap-2.5">
-                    <div className="min-w-0 flex-1">
+                  <CardContent className="p-4 flex flex-wrap items-center gap-2.5">
+                    <div className="min-w-0 flex-1 basis-full sm:basis-0">
                       <p className="font-bold truncate">{ev.title}</p>
                       <p className="text-xs text-muted-foreground truncate">
                         {formatEventDateTime(ev.dateTimeIso)} · {ev.municipalityName}
                       </p>
                     </div>
-                    {!ev.hasEnded && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" asChild>
-                        <Link href={`/upravit/${ev.id}`} aria-label="Upravit akci">
-                          <Pencil className="h-4 w-4" />
-                        </Link>
-                      </Button>
-                    )}
-                    <CancelEventButton
-                      eventId={ev.id}
-                      title={ev.title}
-                      dateTime={ev.dateTimeIso}
-                      municipalityId={ev.municipalityId}
-                      capacity={ev.capacity}
-                      variant="icon"
-                      onCancelled={load}
-                    />
-                    <ForceDeleteButton
-                      collection="events"
-                      id={ev.id}
-                      name={ev.title}
-                      consequence="Akce se smaže i s přihláškami, fotkami, pozvánkami a hodnoceními — i když začíná za méně než 3 hodiny."
-                      onDeleted={load}
-                    />
+                    <div className="ml-auto flex items-center gap-1">
+                      {!ev.hasEnded && (
+                        <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" asChild>
+                          <Link href={`/upravit/${ev.id}`} aria-label="Upravit akci">
+                            <Pencil className="h-4 w-4" />
+                          </Link>
+                        </Button>
+                      )}
+                      <CancelEventButton
+                        eventId={ev.id}
+                        title={ev.title}
+                        dateTime={ev.dateTimeIso}
+                        municipalityId={ev.municipalityId}
+                        capacity={ev.capacity}
+                        variant="icon"
+                        onCancelled={load}
+                      />
+                      <ForceDeleteButton
+                        collection="events"
+                        id={ev.id}
+                        name={ev.title}
+                        consequence="Akce se smaže i s přihláškami, fotkami, pozvánkami a hodnoceními — i když začíná za méně než 3 hodiny."
+                        onDeleted={load}
+                      />
+                    </div>
                   </CardContent>
                 </Card>
               ))}

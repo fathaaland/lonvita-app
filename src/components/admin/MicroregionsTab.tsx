@@ -118,7 +118,7 @@ export function MicroregionsTab({ municipalities }: { municipalities: Municipali
     <div className="space-y-4">
       <Card>
         <CardContent className="p-4 space-y-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <MapIcon className="h-5 w-5 text-primary" aria-hidden />
             <p className="font-bold flex-1">Mikroregiony</p>
             <Button
@@ -144,8 +144,8 @@ export function MicroregionsTab({ municipalities }: { municipalities: Municipali
       {regions.map((r) => (
         <Card key={r.id}>
           <CardContent className="p-4 space-y-2">
-            <div className="flex items-center gap-2">
-              <p className="font-bold flex-1">{r.name}</p>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <p className="min-w-0 flex-1 basis-full break-words font-bold sm:basis-0">{r.name}</p>
               <Button
                 variant={mapOpen.has(r.id) ? 'secondary' : 'ghost'}
                 size="icon"

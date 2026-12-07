@@ -18,20 +18,26 @@ interface AppShellProps {
 const NARROW_PREFIXES = ['/auth', '/onboarding', '/reset-password']
 
 export function AppShell({ children, noBottomPadding }: AppShellProps) {
-  const { user } = useAuth()
+  const { user, isSuperAdmin } = useAuth()
   const pathname = usePathname()
   const isNarrow = NARROW_PREFIXES.some((p) => pathname.startsWith(p))
   // Full-bleed width is a property of the route, not of being logged in — anonymous visitors
   // browsing read-only (brief §2) need the same wide grid as signed-in users. TopNav itself
   // stays auth-gated since its links (Moje akce, Vytvořit, Profil...) require an account.
   const isWide = !isNarrow
+  // TopNav renders nothing for a superadmin, so there's no bar to stop under either.
+  const topBarH = !user
+    ? '[--top-bar-h:57px] sm:[--top-bar-h:65px]'
+    : isSuperAdmin
+      ? ''
+      : 'sm:[--top-bar-h:72px]'
 
   return (
     <div
       className={`[container-type:inline-size] min-h-screen bg-background ${
         // The sticky top bar's height (TopNav's floating pill from sm with its gap, GuestTopBar always, border included) — what a
         // page's own sticky PageHeader stops under instead of sliding beneath it.
-        isWide ? (user ? 'sm:[--top-bar-h:72px]' : '[--top-bar-h:57px] sm:[--top-bar-h:65px]') : ''
+        isWide ? topBarH : ''
       }`}
     >
       {/* First thing a keyboard reaches — past the navigation straight to the page (WCAG 2.4.1). */}
