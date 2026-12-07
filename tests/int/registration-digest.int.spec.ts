@@ -118,7 +118,7 @@ describe('Registration digest — one e-mail per window to the team, not one per
     expect(many.body).toContain('1 z nich čeká na vaše potvrzení.')
   })
 
-  it('sign-ups notify in-app at once, and the window sends the organizer one e-mail without those who left', async () => {
+  it('sign-ups notify in-app at once, the first by e-mail at once too, and the window sends the rest in one e-mail without those who left', async () => {
     clearMails()
     const registrations = []
     for (const participant of participants) {
@@ -142,9 +142,12 @@ describe('Registration digest — one e-mail per window to the team, not one per
       overrideAccess: true,
     })
     expect(inApp.totalDocs).toBe(3)
-    // No organizer e-mail yet — only the participants' own confirmations.
+    // The first sign-up is e-mailed at once — an organizer acting on it straight away mustn't wait
+    // for a digest that by then has nothing left to say. The others wait for the window.
     const toOrganizer = () => sentMails().filter((data) => data.to === organizer.email)
-    expect(toOrganizer()).toHaveLength(0)
+    expect(toOrganizer()).toHaveLength(1)
+    expect(toOrganizer()[0].body).toContain('Digest a')
+    expect(toOrganizer()[0].body).not.toContain('Digest b')
 
     // One of them changes their mind before the window closes.
     await payload.update({
@@ -160,10 +163,10 @@ describe('Registration digest — one e-mail per window to the team, not one per
     for (const windowStart of [windowEnd - REGISTRATION_DIGEST_WINDOW_MS, windowEnd]) {
       results.push(await processRegistrationDigestJob({ eventId, windowStart }))
     }
-    const mails = toOrganizer()
+    const mails = toOrganizer().slice(1)
     expect(mails.length).toBeGreaterThanOrEqual(1)
     const bodies = mails.map((data) => data.body).join('\n')
-    expect(bodies).toContain('Digest a')
+    expect(bodies).not.toContain('Digest a')
     expect(bodies).toContain('Digest b')
     expect(bodies).not.toContain('Digest c')
     expect(results.reduce((n, r) => n + r.emails, 0)).toBe(mails.length)
