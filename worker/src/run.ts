@@ -3,7 +3,8 @@ import 'dotenv/config'
 import './runtime/sentry'
 
 import { APP_TIME_ZONE } from '@/lib/date'
-import { logger } from '@/lib/logger'
+import { noteSchedulesRegistered } from '@/lib/health/schedule-runs'
+import { logger, serializeError } from '@/lib/logger'
 import { JOB_NAMES, JOB_VERSION } from '@/lib/queue/contracts'
 import { emailRatePerSecond, smsRatePerSecond } from '@/lib/queue/options'
 import { getHeavyQueue, getQueue } from '@/lib/queue/queues'
@@ -64,6 +65,10 @@ if (selected.includes('main')) {
   // Schedules taken out of WORKER_SCHEDULES stay in Redis until removed — and would keep firing.
   // Event sources are read only when somebody asks ("Zkontrolovat teď"), never on a schedule.
   for (const retired of RETIRED_SCHEDULES) await getQueue().removeJobScheduler(retired)
+  // From now on each schedule is watched (lib/health/schedule-runs); kept from the first boot on.
+  await noteSchedulesRegistered(WORKER_SCHEDULES.map((schedule) => schedule.jobType)).catch((error) =>
+    logger.warn('Schedules not noted for the watch', { event: 'worker.schedules_not_noted', ...serializeError(error) }),
+  )
 }
 
 /** Concurrency is per process (per replica); the limiters are per queue, across every replica. */

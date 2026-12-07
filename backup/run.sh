@@ -24,6 +24,9 @@
 #   BACKUP_S3_ACCESS_KEY_ID / BACKUP_S3_SECRET_ACCESS_KEY / BACKUP_S3_REGION ("auto" on R2)
 #   BACKUP_S3_ENDPOINT      S3 endpoint for non-AWS storage (R2: https://<account>.r2.cloudflarestorage.com)
 #   SENTRY_DSN              optional — the cron monitor "lonvita-database-backup"
+#   BACKUP_HEARTBEAT_URL    optional — a heartbeat (Better Stack: expect daily, grace ~3 h) pinged after
+#                           each good run, `<url>/fail` after a failed one; a night with no ping alerts
+#                           there, whatever the Sentry plan allows
 #   OPS_DISCORD_WEBHOOK_URL optional — where a failure is reported
 #   BACKUP_RESTORE_TEST     sunday (default) | always | never
 set -euo pipefail
@@ -67,6 +70,13 @@ sentry_checkin() {
     || log "Sentry check-in failed"
 }
 
+heartbeat() {
+  [ -n "${BACKUP_HEARTBEAT_URL:-}" ] || return 0
+  local url="${BACKUP_HEARTBEAT_URL%/}"
+  [ "$1" = "fail" ] && url="$url/fail"
+  curl -fsS -m 10 --retry 3 "$url" >/dev/null || log "Heartbeat ping failed"
+}
+
 discord_alert() {
   [ -n "${OPS_DISCORD_WEBHOOK_URL:-}" ] || { log "OPS_DISCORD_WEBHOOK_URL not set — no alert"; return 0; }
   local which="Záloha databáze"
@@ -87,10 +97,12 @@ finish() {
   rm -rf "$WORK"
   if [ "$code" -eq 0 ]; then
     sentry_checkin ok
+    heartbeat ok
     log "Done."
   else
     log "FAILED at step: $STEP (exit $code)"
     sentry_checkin error
+    heartbeat fail
     discord_alert
   fi
   exit "$code"

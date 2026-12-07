@@ -99,6 +99,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      cron-parser:
+        specifier: 5.7.0
+        version: 5.7.0
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3

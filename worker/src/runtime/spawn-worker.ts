@@ -6,6 +6,7 @@ import { workerOptions } from '@/lib/queue/options'
 import { queueConnectionOptions } from '@/lib/valkey/client'
 
 import { APP_TIME_ZONE } from '@/lib/date'
+import { noteScheduleRun } from '@/lib/health/schedule-runs'
 
 import { dispatchJobByType } from './job-dispatcher'
 import { isNewerThanThisWorker, NEWER_JOB_RETRY_MS, NEWER_JOB_STUCK_MS } from './job-version'
@@ -82,14 +83,18 @@ export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), li
       // A run of a schedule checks in with its Sentry cron monitor — a missed or failed run alerts.
       const schedule = job.repeatJobKey ? scheduleOf(job.data.jobType) : undefined
       try {
-        return schedule
-          ? await Sentry.withMonitor(`lonvita-worker-${schedule.jobType}`, run, {
-              schedule: { type: 'crontab', value: schedule.pattern },
-              timezone: APP_TIME_ZONE,
-              checkinMargin: schedule.checkinMarginMinutes ?? 30,
-              maxRuntime: schedule.maxRuntimeMinutes ?? 60,
-            })
-          : await run()
+        if (!schedule) return await run()
+        const result = await Sentry.withMonitor(`lonvita-worker-${schedule.jobType}`, run, {
+          schedule: { type: 'crontab', value: schedule.pattern },
+          timezone: APP_TIME_ZONE,
+          checkinMargin: schedule.checkinMarginMinutes ?? 30,
+          maxRuntime: schedule.maxRuntimeMinutes ?? 60,
+        })
+        // The watch that doesn't depend on Sentry's plan (lib/health/schedule-runs). Never fails the run.
+        await noteScheduleRun(schedule.jobType).catch((error) =>
+          logger.warn('Schedule run not noted', { event: 'worker.schedule_run_not_noted', jobType: schedule.jobType, ...serializeError(error) }),
+        )
+        return result
       } catch (error) {
         if (error instanceof ProviderRateLimitedError) {
           // The whole queue waits, and this job goes back without using up a try.

@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 
 import { HEARTBEAT_STALE_MS, pingRedis, readWorkerHeartbeats } from '@/lib/health/heartbeat'
+import { overdueSchedules, readScheduleRuns } from '@/lib/health/schedule-runs'
 import { logger, serializeError } from '@/lib/logger'
 import { OUTBOX_GIVE_UP_AFTER_MS, OUTBOX_STUCK_AFTER_MS } from '@/lib/outbox'
 import {
@@ -62,6 +63,23 @@ async function coreHealth() {
 }
 
 /**
+ * `?scope=jobs`: whether every scheduled job (lib/queue/schedules) ran through its last due time —
+ * the backup's own heartbeat aside, the watch on the night jobs (lib/health/schedule-runs). 503 with
+ * the names of the overdue ones; for a monitor that messages, polled every few minutes.
+ */
+async function jobsHealth() {
+  let overdue: string[] | null = null
+  await check('schedules', async () => {
+    overdue = overdueSchedules(await readScheduleRuns())
+  })
+  const ok = overdue !== null && (overdue as string[]).length === 0
+  return NextResponse.json(
+    { status: ok ? 'ok' : overdue === null ? 'unknown' : 'overdue', overdue },
+    { status: ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
+  )
+}
+
+/**
  * For an uptime monitor (Sentry Uptime, BetterStack…), polled every minute: 200 when the database,
  * Redis and the worker are all there, the e-mails aren't piling up (EMAIL_BACKLOG_ALERT) and no
  * announcement is stuck in the outbox; 503 otherwise — the worker by its heartbeat, since it has no
@@ -72,7 +90,9 @@ async function coreHealth() {
  * announcement drains (e-mail backlog) or the worker redeploys, which is worth a message, not a call.
  */
 export async function GET(request: Request) {
-  if (new URL(request.url).searchParams.get('scope') === 'core') return coreHealth()
+  const scope = new URL(request.url).searchParams.get('scope')
+  if (scope === 'core') return coreHealth()
+  if (scope === 'jobs') return jobsHealth()
 
   const database = await check('database', async () => {
     const payload = await getPayload({ config })
