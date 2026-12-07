@@ -1,11 +1,14 @@
 import { withPayload } from '@payloadcms/next/withPayload'
 import { withSentryConfig } from '@sentry/nextjs/config'
+import { readFileSync } from 'fs'
 import type { NextConfig } from 'next'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
 const __filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(__filename)
+// package.json is the one place the version lives; release-please raises it (.github/workflows/release.yml).
+const { version } = JSON.parse(readFileSync(path.join(dirname, 'package.json'), 'utf8')) as { version: string }
 
 /**
  * Enforced. Next.js and the Payload admin inject inline scripts and styles, so 'unsafe-inline' stays
@@ -69,6 +72,7 @@ const securityHeaders = [
 ]
 
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_APP_VERSION: version },
   // The proxy (src/proxy.ts) skips /admin and static paths, so the headers every response needs
   // — the Payload admin's included — are set here instead.
   async headers() {

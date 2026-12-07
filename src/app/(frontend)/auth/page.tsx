@@ -431,6 +431,8 @@ function AuthPageContent() {
             Přihlášením souhlasíte s tím, že vystupujete pod svým skutečným jménem.
           </p>
         )}
+
+        <p className="text-center text-xs text-muted-foreground">Verze {process.env.NEXT_PUBLIC_APP_VERSION}</p>
       </div>
     </div>
   )

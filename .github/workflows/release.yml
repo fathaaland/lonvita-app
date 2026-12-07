@@ -1,0 +1,26 @@
+# Keeps the version in package.json up to date from the commit messages (fix: → 1.0.1, feat: → 1.1.0,
+# feat!: → 2.0.0). It opens a "release" pull request; merging that one tags the release.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    env:
+      # A personal token, not GITHUB_TOKEN: a pull request opened with that one starts no CI, and
+      # main requires the checks. Until the secret exists, the job does nothing.
+      HAS_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN != '' }}
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        if: env.HAS_TOKEN == 'true'
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
