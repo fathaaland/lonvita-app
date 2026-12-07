@@ -14,7 +14,7 @@ import { OAUTH_STATE_COOKIE, OAUTH_STATE_COOKIE_PATH, verifyOAuthState } from '@
 import { onboardingPath } from '@/lib/auth/onboarding'
 import { needsSecondFactor, readMfaRow } from '@/lib/auth/admin-mfa'
 import { buildPayloadTokenCookie } from '@/lib/auth/session-cookie'
-import { MFA_CHALLENGE_COOKIE, MFA_CHALLENGE_TTL_MS, accountStamp, signMfaChallenge } from '@/lib/auth/totp'
+import { MFA_CHALLENGE_COOKIE, SECOND_STEP_WINDOW_MS, accountStamp, signMfaChallenge } from '@/lib/auth/totp'
 import { logger, serializeError } from '@/lib/logger'
 import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 
@@ -129,7 +129,7 @@ export async function GET(request: Request) {
         httpOnly: true,
         sameSite: 'lax',
         path: '/api/auth/mfa',
-        maxAge: MFA_CHALLENGE_TTL_MS / 1000,
+        maxAge: SECOND_STEP_WINDOW_MS / 1000,
         secure: process.env.NODE_ENV === 'production',
       })
       clearStateCookie(response)

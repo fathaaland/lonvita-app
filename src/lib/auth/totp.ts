@@ -152,7 +152,7 @@ export function consumeRecoveryCode(hashes: readonly string[], code: string): st
 // --- The step between the password and the session ----------------------------------------
 
 /** How long the second step may take after the first — enough to find the phone. */
-export const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000
+export const SECOND_STEP_WINDOW_MS = 5 * 60 * 1000
 export const MFA_CHALLENGE_COOKIE = 'lonvita-mfa-challenge'
 
 /**
@@ -161,7 +161,7 @@ export const MFA_CHALLENGE_COOKIE = 'lonvita-mfa-challenge'
  * meantime voids it.
  */
 export function signMfaChallenge(userId: number | string, stamp: string, now = Date.now()): string {
-  const body = `${userId}.${now + MFA_CHALLENGE_TTL_MS}.${randomBytes(9).toString('base64url')}`
+  const body = `${userId}.${now + SECOND_STEP_WINDOW_MS}.${randomBytes(9).toString('base64url')}`
   return `${body}.${challengeMac(body, stamp)}`
 }
 
