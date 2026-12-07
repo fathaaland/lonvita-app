@@ -9,10 +9,13 @@ import { enqueueRegistrationDigest } from '@/lib/queue/queues'
 import { queueConnectionOptions } from '@/lib/valkey/client'
 
 /**
- * "Nová přihláška" e-mails to an event's team, batched. The in-app notification still goes out at
- * once; the e-mail waits for the window to close and then lists everyone who signed up in it — so
- * a popular event opening its registration sends its organizer one e-mail every ten minutes, not
- * hundreds (and doesn't eat the Resend rate the cancellations and password resets need).
+ * "Nová přihláška" e-mails to an event's team, batched only during a rush. The in-app notification
+ * always goes out at once, and so does the e-mail about the first sign-up a recipient hears of: an
+ * organizer acts on it straight away (approves, rejects, cancels the event) — a digest held back for
+ * ten minutes would by then have dropped that registration and sent nothing at all. Whatever follows
+ * within the next ten minutes waits for the window to close and goes as one list — so a popular event
+ * opening its registration sends its organizer one e-mail every ten minutes, not hundreds (and
+ * doesn't eat the Resend rate the cancellations and password resets need).
  *
  * The registrations' hook decides who hears of a registration and how it's described (it knows the
  * context — a seed, an accepted invitation — and the registrant's reliability), and leaves that
@@ -53,29 +56,43 @@ const recipientsKey = (eventId: number | string, windowStart: number) =>
 const entriesKey = (eventId: number | string, windowStart: number, recipientId: string) =>
   `${recipientsKey(eventId, windowStart)}:${recipientId}`
 
+/** Set when a recipient is e-mailed at once — until it expires, their next sign-ups go to the digest. */
+const recentlyMailedKey = (eventId: number | string, recipientId: string) =>
+  `lonvita:reg-digest-mailed:${eventId}:${recipientId}`
+
 export const registrationDigestJobId = (eventId: number | string, windowStart: number) =>
   `registration-digest-${eventId}-${windowStart}`
 
 /**
- * Files the entry for each recipient and makes sure the window's job is queued. False when that
- * couldn't be done (Redis down) — the caller then e-mails the old way, one by one.
+ * Splits the recipients of a sign-up: those not e-mailed about this event in the last window are
+ * returned, for the caller to e-mail at once; the rest get the entry filed in the window's digest,
+ * whose job is queued. Null when that couldn't be done (Redis down) — the caller then e-mails
+ * everyone at once, the old way.
  */
 export async function addToRegistrationDigest(
   eventId: number | string,
   recipientIds: string[],
   entry: DigestEntry,
   now = Date.now(),
-): Promise<boolean> {
-  if (recipientIds.length === 0) return true
+): Promise<string[] | null> {
+  if (recipientIds.length === 0) return []
   const windowStart = windowStartOf(now)
   try {
     const client = getClient()
+    const claims = await client
+      .multi(recipientIds.map((id) => ['set', recentlyMailedKey(eventId, id), '1', 'PX', String(REGISTRATION_DIGEST_WINDOW_MS), 'NX']))
+      .exec()
+    if (!claims || claims.some(([error]) => error)) throw new Error('Redis rejected the digest claim')
+    const atOnce = recipientIds.filter((_, i) => claims[i][1] === 'OK')
+    const later = recipientIds.filter((_, i) => claims[i][1] !== 'OK')
+    if (later.length === 0) return atOnce
+
     const multi = client.multi()
-    for (const recipientId of recipientIds) {
+    for (const recipientId of later) {
       const key = entriesKey(eventId, windowStart, recipientId)
       multi.rpush(key, JSON.stringify(entry)).expire(key, KEY_TTL_SECONDS)
     }
-    multi.sadd(recipientsKey(eventId, windowStart), ...recipientIds).expire(recipientsKey(eventId, windowStart), KEY_TTL_SECONDS)
+    multi.sadd(recipientsKey(eventId, windowStart), ...later).expire(recipientsKey(eventId, windowStart), KEY_TTL_SECONDS)
     const results = await multi.exec()
     if (!results || results.some(([error]) => error)) throw new Error('Redis rejected the digest entry')
 
@@ -86,14 +103,14 @@ export async function addToRegistrationDigest(
         delay: Math.max(0, windowStart + REGISTRATION_DIGEST_WINDOW_MS + DIGEST_GRACE_MS - now),
       },
     )
-    return true
+    return atOnce
   } catch (error) {
     logger.warn('Registration digest unavailable — e-mailing at once', {
       event: 'notifications.registration_digest_unavailable',
       eventId,
       ...serializeError(error),
     })
-    return false
+    return null
   }
 }
 

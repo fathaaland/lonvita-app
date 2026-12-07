@@ -182,23 +182,25 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
         const recipients = pending
           ? (await eventCreatorUserIds(req, event)).filter((id) => id !== String(userId))
           : await getEventTeamUserIds(req.payload, event, { exclude: [userId] })
-        // In-app at once; the e-mail in the window's digest (lib/notifications/registration-digest)
-        // — one every ten minutes during a rush, not one per sign-up. Without Redis, at once as before.
+        // In-app at once; the e-mail at once too unless this recipient was e-mailed about the event in
+        // the last ten minutes — then in the window's digest (lib/notifications/registration-digest),
+        // one every ten minutes during a rush, not one per sign-up. Without Redis, at once to everyone.
         await sendNotificationToMany(req.payload, recipients, {
           category: 'my_events',
           title: 'Nová přihláška na akci',
           message: `${who} se přihlásil(a) na vaši akci „${event.title}“.${awaiting}`,
           link: `/spravovat/${eventId}`,
         })
-        const digested = await addToRegistrationDigest(eventId, recipients, {
-          registrationId: doc.id,
-          who,
-          ...(awaiting ? { awaiting } : {}),
-        })
-        if (!digested) {
+        const atOnce =
+          (await addToRegistrationDigest(eventId, recipients, {
+            registrationId: doc.id,
+            who,
+            ...(awaiting ? { awaiting } : {}),
+          })) ?? recipients
+        if (atOnce.length > 0) {
           await sendNotificationToMany(
             req.payload,
-            recipients,
+            atOnce,
             { category: 'my_events', title: 'Nová přihláška na akci', message: '', email: digestEmail(event.title, [{ registrationId: doc.id, who, awaiting }], await digestDetails(req.payload, event, req)) },
             { inApp: false },
           )
