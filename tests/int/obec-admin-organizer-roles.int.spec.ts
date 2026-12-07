@@ -106,6 +106,25 @@ describe("The obec's admin manages the obec's organizers (Administrace obce → 
     expect(notices.totalDocs).toBe(1)
     await payload.delete({ collection: 'notifications', where: { user: { equals: organizerA.id } }, overrideAccess: true })
   })
+
+  it("an organizer can't be made the obec's admin until the role is gone — their organization then hides", async () => {
+    await expect(grant(organizerB, obecB, 'municipality_admin')).rejects.toThrow(/organizátorem/)
+
+    await payload.delete({
+      collection: 'user-roles',
+      where: { and: [{ user: { equals: organizerB.id } }, { role: { equals: 'organizer' } }] },
+      overrideAccess: true,
+    })
+    await grant(organizerB, obecB, 'municipality_admin')
+
+    const organizations = await payload.find({
+      collection: 'organizations',
+      where: { owner: { equals: organizerB.id } },
+      overrideAccess: true,
+    })
+    expect(organizations.docs).toHaveLength(1)
+    expect(organizations.docs[0].deletedAt).toBeTruthy()
+  })
 })
 
 describe('An obec is never left without its admin', () => {

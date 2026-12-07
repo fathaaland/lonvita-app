@@ -21,7 +21,7 @@ import { ensureOrganization, findOrganizationId, municipalityOrganizationIds } f
 import { notYetEnded, obecRole, releasePlacesOfTeam } from './Events'
 import { notDeleted } from './shared/softDelete'
 import { findRunningEvents } from './shared/runningEvents'
-import type { OrganizationType } from '@/lib/organizations'
+import { MUNICIPALITY_ORGANIZATION_TYPE, type OrganizationType } from '@/lib/organizations'
 import { relationId, requiredRelationNumber } from '@/lib/relations'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
 import { allForReq } from '@/lib/db-parallel'
@@ -340,6 +340,24 @@ export const UserRoles: CollectionConfig = {
         // An obec may have several municipality_admin users, but an admin may only administer
         // one obec at a time — unlike "organizer" above, this role isn't meant to span towns.
         if (role === 'municipality_admin') {
+          // The other way round from the check above — the organizer role goes first, so that what
+          // they still run under it is dealt with (keepRunningEventsOrganized).
+          const organizerHere = await req.payload.count({
+            collection: 'user-roles',
+            where: {
+              and: [
+                { user: { equals: userId } },
+                { role: { equals: 'organizer' } },
+                { municipality: { equals: municipality } },
+              ],
+            },
+            overrideAccess: true,
+            req,
+          })
+          if (organizerHere.totalDocs > 0) {
+            throw new APIError('Uživatel je v obci organizátorem. Nejdřív mu tu roli odeberte, potom ho jmenujte adminem obce.', 400)
+          }
+
           const elsewhere = await req.payload.find({
             collection: 'user-roles',
             where: {
@@ -395,6 +413,25 @@ export const UserRoles: CollectionConfig = {
             req,
           })
         }
+        return doc
+      },
+      // Nor may they keep an organization there — one left from an earlier organizer role is hidden
+      // (its past events stay; a later organizer approval brings it back, Organizations).
+      async ({ doc, req }) => {
+        if (doc.role !== 'municipality_admin') return doc
+        await req.payload.db.updateMany({
+          collection: 'organizations',
+          where: {
+            and: [
+              { owner: { equals: requiredRelationNumber(doc.user) } },
+              { municipality: { equals: requiredRelationNumber(doc.municipality) } },
+              { type: { not_equals: MUNICIPALITY_ORGANIZATION_TYPE } },
+              { deletedAt: { exists: false } },
+            ],
+          },
+          data: { deletedAt: new Date().toISOString() },
+          req,
+        })
         return doc
       },
       // A new obec admin takes part in every event the obec runs or co-organizes automatically —
