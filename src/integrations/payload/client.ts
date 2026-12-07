@@ -390,9 +390,6 @@ export async function loginWithPassword(
 
 // --- Second factor of a platform admin (lib/auth/admin-mfa) ---------------------------------
 
-/** Where the password login leaves the challenge for /auth/overeni (the Google one is a cookie). */
-export const MFA_CHALLENGE_STORAGE_KEY = "lonvita-mfa-challenge";
-
 /** POST /api/auth/mfa/verify — the code from the app (or a recovery code) opens the session. */
 export async function verifySecondFactor(
   code: string,

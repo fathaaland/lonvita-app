@@ -5,7 +5,7 @@ import {
   consumeRecoveryCode,
   decryptTotpSecret,
   hashRecoveryCode,
-  passwordFingerprint,
+  accountStamp,
   signMfaChallenge,
   verifyTotp,
 } from '@/lib/auth/totp'
@@ -76,7 +76,7 @@ export const requireAdminSecondFactor: CollectionBeforeLoginHook = async ({ req,
   const row = await readMfaRow(req.payload, user.id)
   if (!needsSecondFactor(row)) return user
   if (req.context?.[PASSWORD_RESET_CONTEXT] === true) return user
-  throw new MfaRequiredError(signMfaChallenge(row.id, passwordFingerprint(row)))
+  throw new MfaRequiredError(signMfaChallenge(row.id, accountStamp(row)))
 }
 
 export type SecondFactorResult = { ok: true; usedRecoveryCode: boolean; recoveryCodesLeft: number } | { ok: false; locked: boolean }

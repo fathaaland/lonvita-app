@@ -19,7 +19,7 @@ import {
   encryptTotpSecret,
   hashRecoveryCode,
   mfaChallengeMatches,
-  passwordFingerprint,
+  accountStamp,
   readMfaChallenge,
   signMfaChallenge,
   totpCode,
@@ -193,7 +193,7 @@ describe('Second factor of a platform admin (lib/auth/admin-mfa)', () => {
   it('the second step: a code opens the session, the same code again does not', async () => {
     const row = (await readMfaRow(payload, admin.id))!
     const secret = decryptTotpSecret(row.totpSecret!)!
-    const challenge = signMfaChallenge(admin.id, passwordFingerprint(row))
+    const challenge = signMfaChallenge(admin.id, accountStamp(row))
     const code = totpCode(secret, currentTotpStep())
 
     const ok = await verify(json({ code, challenge }))
@@ -210,7 +210,7 @@ describe('Second factor of a platform admin (lib/auth/admin-mfa)', () => {
     const row = (await readMfaRow(payload, admin.id))!
     const forged = signMfaChallenge(admin.id, 'not-the-password')
     expect((await verify(json({ code: '000000', challenge: forged }))).status).toBe(401)
-    expect((await verify(json({ code: '000000', challenge: signMfaChallenge(user.id, passwordFingerprint(row)) }))).status).toBe(401)
+    expect((await verify(json({ code: '000000', challenge: signMfaChallenge(user.id, accountStamp(row)) }))).status).toBe(401)
     expect((await verify(json({ code: '000000' }))).status).toBe(401)
   })
 
@@ -218,7 +218,7 @@ describe('Second factor of a platform admin (lib/auth/admin-mfa)', () => {
     const row = (await readMfaRow(payload, admin.id))!
     const secret = decryptTotpSecret(row.totpSecret!)!
     const { recoveryCodes } = await turnOnAgain(secret)
-    const challenge = signMfaChallenge(admin.id, passwordFingerprint((await readMfaRow(payload, admin.id))!))
+    const challenge = signMfaChallenge(admin.id, accountStamp((await readMfaRow(payload, admin.id))!))
 
     const first = await verify(json({ code: recoveryCodes[0], challenge }))
     expect(first.status).toBe(200)

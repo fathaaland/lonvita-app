@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
 
 /**
  * Second factor for platform admins (users.role === 'admin'): a time-based one-time code (RFC 6238 —
@@ -157,14 +157,15 @@ export const MFA_CHALLENGE_COOKIE = 'lonvita-mfa-challenge'
 
 /**
  * A signed note "this account passed its first factor at T", handed over instead of a session.
- * Bound to the password hash it was issued under, so a password change in the meantime voids it.
+ * Bound to the account's stamp (accountStamp: the stored credential), so a password change in the
+ * meantime voids it.
  */
-export function signMfaChallenge(userId: number | string, passwordFingerprint: string, now = Date.now()): string {
+export function signMfaChallenge(userId: number | string, stamp: string, now = Date.now()): string {
   const body = `${userId}.${now + MFA_CHALLENGE_TTL_MS}.${randomBytes(9).toString('base64url')}`
-  return `${body}.${challengeMac(body, passwordFingerprint)}`
+  return `${body}.${challengeMac(body, stamp)}`
 }
 
-/** The account the challenge was issued to, if it's genuine and still in time. */
+/** The account the challenge was issued to, if it's well-formed and still in time (the MAC is checked by mfaChallengeMatches). */
 export function readMfaChallenge(token: string | null | undefined, now = Date.now()): { userId: number; body: string; mac: string } | null {
   if (!token || token.length > 200) return null
   const parts = token.split('.')
@@ -175,15 +176,15 @@ export function readMfaChallenge(token: string | null | undefined, now = Date.no
   return { userId, body: `${id}.${expires}.${nonce}`, mac }
 }
 
-export const mfaChallengeMatches = (challenge: { body: string; mac: string }, passwordFingerprint: string): boolean =>
-  safeEqual(challengeMac(challenge.body, passwordFingerprint), challenge.mac)
+export const mfaChallengeMatches = (challenge: { body: string; mac: string }, stamp: string): boolean =>
+  safeEqual(challengeMac(challenge.body, stamp), challenge.mac)
 
-const challengeMac = (body: string, passwordFingerprint: string): string =>
-  createHmac('sha256', secretKey('mfa-challenge')).update(`${body}|${passwordFingerprint}`).digest('base64url')
+/** HMAC under a key derived from PAYLOAD_SECRET — the stamp goes in as data, never hashed on its own. */
+const challengeMac = (body: string, stamp: string): string =>
+  createHmac('sha256', secretKey('mfa-challenge')).update(`${body}|${stamp}`).digest('base64url')
 
-/** What a challenge is bound to: the stored password hash (or the account id where there is none). */
-export const passwordFingerprint = (user: { id: number | string; hash?: string | null }): string =>
-  createHash('sha256').update(`${user.id}|${user.hash ?? ''}`).digest('hex')
+/** What a challenge is bound to: the account and its stored credential (empty for a Google-only one). */
+export const accountStamp = (user: { id: number | string; hash?: string | null }): string => `${user.id}|${user.hash ?? ''}`
 
 function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a)

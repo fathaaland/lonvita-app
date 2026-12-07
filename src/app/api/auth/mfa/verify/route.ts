@@ -5,7 +5,7 @@ import config from '@payload-config'
 import { writeAuditLog } from '@/collections/shared/auditLog'
 import { checkSecondFactor, needsSecondFactor, readMfaRow } from '@/lib/auth/admin-mfa'
 import { buildPayloadTokenCookie } from '@/lib/auth/session-cookie'
-import { MFA_CHALLENGE_COOKIE, mfaChallengeMatches, passwordFingerprint, readMfaChallenge } from '@/lib/auth/totp'
+import { MFA_CHALLENGE_COOKIE, mfaChallengeMatches, accountStamp, readMfaChallenge } from '@/lib/auth/totp'
 import { logger } from '@/lib/logger'
 import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 
   const payload = await getPayload({ config })
   const row = await readMfaRow(payload, challenge.userId)
-  if (!needsSecondFactor(row) || row.anonymizedAt || !mfaChallengeMatches(challenge, passwordFingerprint(row))) {
+  if (!needsSecondFactor(row) || row.anonymizedAt || !mfaChallengeMatches(challenge, accountStamp(row))) {
     return clearChallenge(NextResponse.json({ error: EXPIRED, expired: true }, { status: 401 }))
   }
   if (!code) return NextResponse.json({ error: 'Zadejte kód z ověřovací aplikace.' }, { status: 400 })
