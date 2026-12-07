@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { getPayload, Payload } from 'payload'
+import { commitTransaction, createLocalReq, getPayload, initTransaction, killTransaction, Payload } from 'payload'
 import config from '@/payload.config'
+import { removeOrganizerFromEvent } from '@/collections/shared/removeOrganizer'
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
 
@@ -325,6 +326,45 @@ describe('Co-organizing between organizations takes the invited one’s consent'
     expect(again.status).toBe('pending')
   })
 
+  // Security report 7. 12.: every change to `coOrganizations` writes the whole list back, so it must
+  // be computed from the list under the event's row lock — not from a copy read before.
+  describe('a change to the spolupořadatelé never writes back a stale list', () => {
+    const leave = async (user: TestUser, snapshot: { id: number }) => {
+      const req = await createLocalReq({ user: { ...user, collection: 'users' } as never }, payload)
+      const shouldCommit = await initTransaction(req)
+      try {
+        await removeOrganizerFromEvent(req, snapshot, user.id, null)
+        if (shouldCommit) await commitTransaction(req)
+      } catch (error) {
+        if (shouldCommit) await killTransaction(req)
+        throw error
+      }
+    }
+
+    it('a leave computed from an old copy keeps an organization approved since', async () => {
+      const event = await createEvent(pub)
+      await decide((await invite(event.id, orgOf(club), pub)).id, 'approved', club)
+      // Read before the bakery joins — the copy a slow request would still hold.
+      const stale = await payload.findByID({ collection: 'events', id: event.id, depth: 0, overrideAccess: true })
+      await decide((await invite(event.id, orgOf(bakery), pub)).id, 'approved', bakery)
+
+      await leave(club, stale)
+
+      expect(await coOrganizationsOf(event.id)).toEqual([orgOf(bakery)])
+    })
+
+    it('a leave and an approval at the same moment both land', async () => {
+      const event = await createEvent(pub)
+      await decide((await invite(event.id, orgOf(club), pub)).id, 'approved', club)
+      const invitation = await invite(event.id, orgOf(bakery), pub)
+      const snapshot = await payload.findByID({ collection: 'events', id: event.id, depth: 0, overrideAccess: true })
+
+      await Promise.all([leave(club, snapshot), decide(invitation.id, 'approved', bakery)])
+
+      expect(await coOrganizationsOf(event.id)).toEqual([orgOf(bakery)])
+    })
+  })
+
   it('deleting an invited organization takes its invitations along', async () => {
     const event = await createEvent(pub)
     const invitation = await invite(event.id, orgOf(bakery), pub)
@@ -336,4 +376,5 @@ describe('Co-organizing between organizations takes the invited one’s consent'
     })
     expect(left.totalDocs).toBe(0)
   })
+
 })

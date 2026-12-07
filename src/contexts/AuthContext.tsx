@@ -127,7 +127,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Platform-level flag (Users.role === 'admin'), distinct from the "isAdmin" /
         // "municipality_admin" community role below — a superadmin creates municipalities
         // and manages all users platform-wide, not just within one municipality.
-        isSuperAdmin: user?.role === "admin",
+        // Only with the second factor on — until then the server treats the account as an ordinary
+        // one too (lib/auth/admin-mfa), and /superadmin sends it to set it up.
+        isSuperAdmin: user?.role === "admin" && Boolean(user.totpEnabledAt),
         isAdmin: roles.includes("municipality_admin"),
         // A municipality admin can always do everything an organizer can, on top of their
         // own municipality-wide powers (brief §4 "Admin obce sám o příznak žádat nemusí").

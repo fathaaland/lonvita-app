@@ -32,6 +32,7 @@ import { EventDeletionConsent } from "@/components/EventDeletionConsent";
 import { ObecLeaveCoOrganizing } from "@/components/ObecLeaveCoOrganizing";
 import { isMunicipalityOrganization } from "@/lib/organizations";
 import { Button } from "@/components/ui/button";
+import { EventMap } from "./EventMap";
 import { ConfirmActionButton } from "@/components/ConfirmActionButton";
 import { Card, CardContent } from "@/components/ui/card";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -553,15 +554,7 @@ function EventDetailContent() {
 
         <div>
           <h2 className="text-lg font-bold mb-2">Místo konání</h2>
-          <div className="rounded-2xl overflow-hidden border border-border">
-            <iframe
-              title="Mapa"
-              src={mapEmbed}
-              className="w-full h-72 sm:h-[28rem] border-0"
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
-          </div>
+          <EventMap src={mapEmbed} place={event.location_text} />
           <Button asChild variant="outline" className="w-full h-12 mt-3 text-base">
             <a href={navUrl} target="_blank" rel="noreferrer">
               <Navigation className="h-5 w-5" />

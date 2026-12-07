@@ -1,7 +1,7 @@
 import { loadEmailEvent } from '@/lib/email/event'
 import { coOrganizerLeftEmail } from '@/lib/email/co-organizing'
 import { NextResponse } from 'next/server'
-import { createLocalReq, getPayload } from 'payload'
+import { APIError, commitTransaction, createLocalReq, getPayload, initTransaction, killTransaction } from 'payload'
 
 import config from '@payload-config'
 import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
@@ -12,7 +12,7 @@ import {
   getMunicipalityAdminUserIds,
   sendNotificationToMany,
 } from '@/collections/shared/notify'
-import { removeObecFromEvent } from '@/collections/shared/removeOrganizer'
+import { lockEventForUpdate, removeObecFromEvent } from '@/collections/shared/removeOrganizer'
 import { writeAuditLog } from '@/collections/shared/auditLog'
 import { hasEventEnded } from '@/lib/eventEnded'
 import { canCancelEvent, EVENT_CANCELLATION_CUTOFF_HOURS } from '@/lib/eventCancellation'
@@ -71,21 +71,27 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const obecOrganizationId = (await municipalityOrganizationIds(req, [municipalityId])).get(
     municipalityId,
   )
-  const updated = await payload.update({
-    collection: 'events',
-    id: event.id,
-    data: {
-      coOrganizations: (event.coOrganizations ?? [])
-        .map(relationId)
-        .filter((o) => o !== obecOrganizationId)
-        .map(Number),
-    },
-    depth: 0,
-    user,
-    overrideAccess: true,
-    // The obec's own decision — announced below, not as "the obec edited your event".
-    context: { coOrganizerConsent: true },
+  const updated = await inTransaction(req, async () => {
+    // The list as it is under the event's lock, not as read above (lockEventForUpdate).
+    const current = await lockEventForUpdate(req, event.id)
+    return payload.update({
+      collection: 'events',
+      id: event.id,
+      data: {
+        coOrganizations: (current.coOrganizations ?? [])
+          .map(relationId)
+          .filter((o) => o !== obecOrganizationId)
+          .map(Number),
+      },
+      depth: 0,
+      user,
+      overrideAccess: true,
+      // The obec's own decision — announced below, not as "the obec edited your event".
+      context: { coOrganizerConsent: true },
+      req,
+    })
   })
+  if (updated instanceof NextResponse) return updated
 
   const municipality = await payload
     .findByID({ collection: 'municipalities', id: municipalityId, depth: 0, overrideAccess: true })
@@ -140,7 +146,8 @@ async function leaveAsNeighbour(
   neighbourId: string,
 ) {
   const { payload, user } = req
-  const updated = await removeObecFromEvent(req, event, neighbourId)
+  const updated = await inTransaction(req, () => removeObecFromEvent(req, event, neighbourId))
+  if (updated instanceof NextResponse) return updated
   const municipality = await payload
     .findByID({ collection: 'municipalities', id: neighbourId, depth: 0, overrideAccess: true })
     .catch(() => null)
@@ -174,4 +181,24 @@ async function leaveAsNeighbour(
     metadata: { neighbour: true },
   })
   return NextResponse.json({ left: true })
+}
+
+/** Runs `change` in a transaction of its own on `req`; a refusal from inside it (the event gone,
+ * the obec already off it) comes back as a 409 response, anything else is thrown. */
+async function inTransaction<T>(
+  req: Awaited<ReturnType<typeof createLocalReq>>,
+  change: () => Promise<T>,
+): Promise<T | NextResponse> {
+  const shouldCommit = await initTransaction(req)
+  try {
+    const result = await change()
+    if (shouldCommit) await commitTransaction(req)
+    return result
+  } catch (error) {
+    if (shouldCommit) await killTransaction(req)
+    if (error instanceof APIError && error.status < 500) {
+      return NextResponse.json({ error: error.message }, { status: 409 })
+    }
+    throw error
+  }
 }

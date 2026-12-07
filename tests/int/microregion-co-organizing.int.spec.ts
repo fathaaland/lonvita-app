@@ -14,6 +14,7 @@ import { GET as candidates } from '@/app/api/events/co-organizer-candidates/rout
 import { GET as regionImpact } from '@/app/api/admin/microregions/impact/route'
 import { municipalityOrganizationIds } from '@/collections/Organizations'
 import { getEventTeamUserIds } from '@/collections/shared/notify'
+import { markSecondFactorOn } from '../mfa'
 
 // A neighbouring obec from the mikroregion co-organizing an event is a spolupořadatel like any
 // organization: it accepts the invitation, nobody cancels the event without its consent (but the
@@ -286,6 +287,7 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
       overrideAccess: true,
     })) as TestUser
     users.push(superadmin)
+    await markSecondFactorOn(payload, superadmin.id)
     regionId = (await payload.create({
       collection: 'microregions',
       data: {

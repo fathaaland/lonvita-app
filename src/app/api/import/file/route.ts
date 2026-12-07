@@ -14,6 +14,9 @@ import { authUser } from '@/lib/auth/request-user'
 /** Longer than the project's default (Vercel → Settings → Functions): Stores an uploaded program (a PDF, a photo) for the worker. */
 export const maxDuration = 60
 
+/** The file's cap plus room for the multipart envelope and the obec's id. */
+const MAX_REQUEST_BYTES = IMPORT_LIMITS.fileMaxBytes + 64 * 1024
+
 /**
  * A program as a file — a PDF of the zpravodaj, a photo of a poster. Stored for the worker (S3, until
  * it's read), which reads it with the AI; whoever sent it is notified once its events wait in their Import.
@@ -26,6 +29,16 @@ export async function POST(request: Request) {
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+  // Refused before the body is read: formData() would buffer and parse all of it first (up to the
+  // 25 MB the proxy lets through) only for the file to be turned down below.
+  // A browser always says how long a form is; a body that doesn't say isn't read at all.
+  const declared = Number(request.headers.get('content-length') ?? NaN)
+  if (!Number.isFinite(declared) || declared > MAX_REQUEST_BYTES) {
+    return NextResponse.json(
+      { error: 'Soubor je větší než 4 MB — zmenšete ho nebo nahrajte jen stránky s programem.' },
+      { status: 413 },
+    )
+  }
   const form = await request.formData().catch(() => null)
   const municipalityId = String(form?.get('municipalityId') ?? '')
   const file = form?.get('file')

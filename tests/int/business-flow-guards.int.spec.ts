@@ -1,12 +1,13 @@
 // @vitest-environment node
 // Node environment: payload.login signs a JWT with jose, which rejects jsdom's Uint8Array.
-import { createLocalReq, getPayload, Payload } from 'payload'
+import { commitTransaction, createLocalReq, getPayload, initTransaction, Payload } from 'payload'
 import config from '@/payload.config'
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
 
 import { POST as decideComplaint } from '@/app/api/review-complaints/[id]/decide/route'
 import { removeOrganizerFromEvent } from '@/collections/shared/removeOrganizer'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 
@@ -38,6 +39,7 @@ describe('Business flow guards — roles, requests, cancelled events, handovers'
       data: { email: `guards-${name}-${STAMP}@test.local`, password: 'test1234', role },
       overrideAccess: true,
     })
+    if (role === 'admin') await markSecondFactorOn(payload, user.id)
     await payload.create({
       collection: 'profiles',
       data: { user: user.id, fullName: `guards ${name}`, municipality: municipality?.id ?? null, notifyEmail: false },
@@ -375,7 +377,11 @@ describe('Business flow guards — roles, requests, cancelled events, handovers'
       })
       expect(relId(offer.invitedBy)).toBe(pub.id)
 
-      await removeOrganizerFromEvent(await createLocalReq({ user: club as never }, payload), event, pub.id, club.id)
+      // In a transaction, as every real caller runs it: the event's row is locked for the change.
+      const req = await createLocalReq({ user: club as never }, payload)
+      await initTransaction(req)
+      await removeOrganizerFromEvent(req, event, pub.id, club.id)
+      await commitTransaction(req)
 
       const handed = await payload.findByID({ collection: 'volunteer-invitations', id: offer.id, depth: 0, overrideAccess: true })
       expect(relId(handed.invitedBy)).toBe(club.id)

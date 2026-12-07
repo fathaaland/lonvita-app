@@ -573,7 +573,7 @@ async function processManual(
         ? await metered.extractWithAi({ kind: 'text', text: data.text, sourceUrl: null }, aiContext)
         : isImportFileType(data.mimeType)
           ? await metered.extractWithAi(
-              { kind: 'file', data: await downloadImportFile(data.fileKey), mimeType: data.mimeType, fileName: data.fileName },
+              { kind: 'file', data: await downloadImportFile(data.fileKey, data.mimeType), mimeType: data.mimeType, fileName: data.fileName },
               aiContext,
             )
           : []

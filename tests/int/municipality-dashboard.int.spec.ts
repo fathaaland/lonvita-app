@@ -10,6 +10,7 @@ import { computeMunicipalityDashboard } from '@/lib/dashboard'
 import { relationId } from '@/lib/relations'
 
 import type { ProfileWithDob } from '@/lib/report'
+import { markSecondFactorOn } from '../mfa'
 
 // The obec's dashboard is worked out on the server now — it must show exactly what the page used
 // to work out itself from the rows the obec's admin could read over REST.
@@ -41,6 +42,7 @@ describe('The obec dashboard (GET /api/municipalities/:id/dashboard)', () => {
       data: { email: `dash-${name}-${STAMP}@test.local`, password: 'test1234', role: platformRole },
       overrideAccess: true,
     })
+    if (platformRole === 'admin') await markSecondFactorOn(payload, user.id)
     userIds.push(user.id)
     await payload.create({
       collection: 'profiles',

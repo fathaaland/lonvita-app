@@ -14,6 +14,7 @@ import {
   announceRequesterRemoved,
   eligibleSuccessorIds,
   handOverToObec,
+  lockEventForUpdate,
   removeObecFromEvent,
   removeOrganizerFromEvent,
 } from '@/collections/shared/removeOrganizer'
@@ -30,6 +31,8 @@ type Decision = (typeof DECISIONS)[number]
 
 /** Somebody decided the request between this one reading it and locking it. */
 class AlreadyDecided extends Error {}
+class EventGone extends Error {}
+class PastCutoff extends Error {}
 
 const alreadyDecided = () => NextResponse.json({ error: 'O žádosti už bylo rozhodnuto.' }, { status: 409 })
 
@@ -436,6 +439,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   try {
     // The lock above was released — a reject may have landed since.
     await lockStillPending(req, deletionRequest.id)
+    // And the event itself, read again under its lock: its date may have moved into the last hours
+    // before the start since it was read above, and those are past deleting.
+    const current = await lockEventForUpdate(req, event.id).catch((error: unknown) => {
+      if (error instanceof APIError && error.status === 409) return null
+      throw error
+    })
+    if (!current) throw new EventGone()
+    if (!canCancelEvent(current.dateTime)) throw new PastCutoff()
     // Registrations, photos, invitations… go with the event (Events cleanupEventRelations).
     await payload.update({
       collection: 'event-deletion-requests',
@@ -460,6 +471,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   } catch (error) {
     if (shouldCommit) await killTransaction(req)
     if (error instanceof AlreadyDecided) return alreadyDecided()
+    if (error instanceof EventGone) return NextResponse.json({ error: 'Akce už neexistuje.' }, { status: 409 })
+    if (error instanceof PastCutoff) {
+      return NextResponse.json(
+        { error: `Akci lze smazat nejpozději ${EVENT_CANCELLATION_CUTOFF_HOURS} hodiny před jejím začátkem.` },
+        { status: 409 },
+      )
+    }
     logger.error('Consented event deletion failed', {
       event: 'events.consented_deletion_failed',
       eventId: event.id,

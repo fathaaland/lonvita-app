@@ -64,30 +64,47 @@ for (const [network, prefix] of [
 ] as const) {
   BLOCKED.addSubnet(network, prefix, 'ipv4')
 }
+// IPv6: only global unicast (2000::/3) reaches the public internet. Everything outside it —
+// loopback, unspecified, the deprecated IPv4-compatible ::a.b.c.d (::/96), site-local fec0::/10,
+// unique-local, link-local, multicast, local-use NAT64 64:ff9b:1::/48 — is refused without a list.
+// Inside it, the ranges that aren't a host on the internet, or that tunnel to an IPv4 address we
+// couldn't check (Teredo, 6to4), are refused too.
 for (const [network, prefix] of [
-  ['::', 128],
-  ['::1', 128],
-  ['fc00::', 7],
-  ['fe80::', 10],
-  ['ff00::', 8],
-  ['2001:db8::', 32],
-  ['100::', 64],
+  ['2001::', 23], // IETF protocol assignments: Teredo 2001::/32, benchmarking, ORCHID…
+  ['2001:db8::', 32], // documentation
+  ['2002::', 16], // 6to4 — carries an IPv4 address, possibly a private one
+  ['3fff::', 20], // documentation (RFC 9637)
 ] as const) {
   BLOCKED.addSubnet(network, prefix, 'ipv6')
 }
 
-/** An IPv4 address carried inside an IPv6 one — mapped (::ffff:a.b.c.d) or NAT64 (64:ff9b::a.b.c.d). */
-function embeddedIpv4(address: string): string | null {
-  const lower = address.toLowerCase()
-  const dotted = lower.match(/^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/)
-  if (dotted) return dotted[1]
-  const hex = lower.match(/^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
-  if (hex) {
-    const high = parseInt(hex[1], 16)
-    const low = parseInt(hex[2], 16)
-    return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`
+/** The 16 bytes of an IPv6 address (`isIP` already said it is one), dotted IPv4 tail included. */
+function ipv6Bytes(address: string): number[] | null {
+  let text = address.toLowerCase().split('%')[0]
+  const dotted = text.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
+  if (dotted) {
+    const [a, b, c, d] = dotted.slice(1).map(Number)
+    if ([a, b, c, d].some((n) => n > 255)) return null
+    text = `${text.slice(0, -dotted[0].length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
   }
-  return null
+  const halves = text.split('::')
+  if (halves.length > 2) return null
+  const head = halves[0] ? halves[0].split(':') : []
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const missing = 8 - head.length - tail.length
+  if (halves.length === 1 ? missing !== 0 : missing < 0) return null
+  const groups = [...head, ...Array<string>(missing).fill('0'), ...tail].map((g) => parseInt(g, 16))
+  if (groups.length !== 8 || groups.some((g) => !(g >= 0 && g <= 0xffff))) return null
+  return groups.flatMap((g) => [g >> 8, g & 255])
+}
+
+/** An IPv4 address carried inside an IPv6 one — mapped (::ffff:a.b.c.d) or NAT64's well-known
+ * prefix (64:ff9b::a.b.c.d) — in any spelling: those are the forms that reach an IPv4 host. */
+function embeddedIpv4(bytes: number[]): string | null {
+  const zeros = (from: number, to: number) => bytes.slice(from, to).every((b) => b === 0)
+  const mapped = zeros(0, 10) && bytes[10] === 0xff && bytes[11] === 0xff
+  const nat64 = bytes[0] === 0 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b && zeros(4, 12)
+  return mapped || nat64 ? bytes.slice(12).join('.') : null
 }
 
 /** Whether connecting to `address` would reach the public internet. Anything unparseable isn't. */
@@ -95,9 +112,12 @@ export function isPublicAddress(address: string): boolean {
   const family = isIP(address)
   if (family === 4) return !BLOCKED.check(address, 'ipv4')
   if (family === 6) {
-    const v4 = embeddedIpv4(address)
+    const bytes = ipv6Bytes(address)
+    if (!bytes) return false
+    const v4 = embeddedIpv4(bytes)
     if (v4) return isPublicAddress(v4)
-    return !BLOCKED.check(address, 'ipv6')
+    const globalUnicast = (bytes[0] & 0xe0) === 0x20
+    return globalUnicast && !BLOCKED.check(address, 'ipv6')
   }
   return false
 }
@@ -315,6 +335,8 @@ const HOP_HEADERS = new Set(['content-encoding', 'content-length', 'transfer-enc
 /** Headers of the browser's own request we don't pass on — ours say who we are. */
 const OWN_HEADERS = new Set(['host', 'user-agent', 'connection', 'content-length', 'accept-encoding'])
 
+const PROXIED_METHODS = new Set(['GET', 'HEAD', 'POST'])
+
 /**
  * One request of the import's browser, made by us instead of by the browser — so it goes out only to
  * the public internet (the same checks as fetchPublic, DNS rebinding included), under our User-Agent
@@ -330,6 +352,11 @@ export async function fetchForBrowser(
   }: { method?: string; headers?: Record<string, string>; body?: Buffer | null; maxBytes?: number } = {},
 ): Promise<ProxiedResponse> {
   const url = normalizeSourceUrl(rawUrl)
+  // A page reads; it never deletes or overwrites anything through us (browser.ts narrows it further
+  // per site).
+  if (!PROXIED_METHODS.has(method.toUpperCase())) {
+    throw new ImportFetchError('Tenhle druh požadavku import neposílá.', 'blocked_address')
+  }
   const forwarded: Record<string, string> = {}
   for (const [name, value] of Object.entries(headers)) {
     if (!OWN_HEADERS.has(name.toLowerCase()) && !name.startsWith(':')) forwarded[name] = value
@@ -366,6 +393,12 @@ export async function fetchForBrowser(
 
 type RobotsRule = { allow: boolean; pattern: string }
 
+/** Past these a robots.txt is not evaluated rule by rule but read as "keep out" (see parseRobots).
+ * Nothing real comes close; the caps keep the matcher's worst case (rules × path × pattern) small. */
+const MAX_ROBOTS_RULES = 500
+const MAX_ROBOTS_PATTERN = 256
+const MAX_ROBOTS_PATH = 2048
+
 /** The rules that apply to us: the group naming our token, else the "*" group. */
 export function parseRobots(text: string, token = IMPORT_ROBOTS_TOKEN): RobotsRule[] {
   const groups: { agents: string[]; rules: RobotsRule[] }[] = []
@@ -394,23 +427,52 @@ export function parseRobots(text: string, token = IMPORT_ROBOTS_TOKEN): RobotsRu
   // A group names us by our product token — "LonvitaBot", "lonvitabot/1.0" — not by any part of it.
   const ours = groups.filter((g) => g.agents.some((a) => a.split('/')[0].trim() === token))
   const chosen = ours.length > 0 ? ours : groups.filter((g) => g.agents.includes('*'))
-  return chosen.flatMap((g) => g.rules)
+  const rules = chosen.flatMap((g) => g.rules)
+  // Too much to evaluate safely: the site gets the cautious reading, not a partial one.
+  if (rules.length > MAX_ROBOTS_RULES || rules.some((r) => r.pattern.length > MAX_ROBOTS_PATTERN)) {
+    return [{ allow: false, pattern: '/' }]
+  }
+  return rules
 }
 
-const patternToRegex = (pattern: string): RegExp => {
+/**
+ * RFC 9309 matching: `*` is any run of characters, a trailing `$` anchors the end, otherwise the
+ * pattern is a prefix. A two-pointer walk that only ever backtracks to the last `*` — O(path ×
+ * pattern) at worst. It replaces a `*` → `.*` regex, which backtracked exponentially on a rule
+ * like `/a*a*a*a*b`, and the site whose robots.txt it is decides the rule: one hostile web on an
+ * obec's source list froze the worker's only thread.
+ */
+export function matchesRobotsPattern(pattern: string, path: string): boolean {
   const anchored = pattern.endsWith('$')
-  const body = (anchored ? pattern.slice(0, -1) : pattern)
-    .split('*')
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-    .join('.*')
-  return new RegExp(`^${body}${anchored ? '$' : ''}`)
+  const p = anchored ? pattern.slice(0, -1) : `${pattern}*`
+  let i = 0
+  let j = 0
+  let star = -1
+  let mark = 0
+  while (i < path.length) {
+    if (j < p.length && p[j] === '*') {
+      star = j++
+      mark = i
+    } else if (j < p.length && p[j] === path[i]) {
+      i++
+      j++
+    } else if (star !== -1) {
+      j = star + 1
+      i = ++mark
+    } else {
+      return false
+    }
+  }
+  while (j < p.length && p[j] === '*') j++
+  return j === p.length
 }
 
 /** Whether `pathWithQuery` may be fetched: the longest matching rule wins, Allow on a tie. */
 export function isAllowedByRobots(rules: RobotsRule[], pathWithQuery: string): boolean {
+  const path = pathWithQuery.slice(0, MAX_ROBOTS_PATH)
   let best: RobotsRule | null = null
   for (const rule of rules) {
-    if (!patternToRegex(rule.pattern).test(pathWithQuery)) continue
+    if (!matchesRobotsPattern(rule.pattern, path)) continue
     if (
       !best ||
       rule.pattern.length > best.pattern.length ||

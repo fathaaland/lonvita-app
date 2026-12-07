@@ -12,7 +12,7 @@ export const LEGAL_ENTITY = {
   privacyEmail: 'info@lonvita.cz',
 } as const
 
-export const LEGAL_DOCUMENT_VERSION = '1.2'
+export const LEGAL_DOCUMENT_VERSION = '1.3'
 
 export const legalIsDraft = Object.values(LEGAL_ENTITY).some((value) => value.startsWith('[DOPLNIT'))
 
@@ -51,7 +51,7 @@ export const PROCESSORS: { name: string; purpose: string; where: string; transfe
   {
     name: 'Google Ireland Limited',
     purpose:
-      'přihlášení účtem Google (jen když ho zvolíte); mapa místa konání v detailu akce (vložená mapa Google) — váš prohlížeč jí posílá svou IP adresu',
+      'přihlášení účtem Google (jen když ho zvolíte); mapa místa konání v detailu akce (vložená mapa Google), jen když ji tlačítkem Zobrazit mapu načtete — váš prohlížeč jí pak posílá svou IP adresu a Google může uložit své cookies',
     where: 'EU / USA',
   },
   { name: 'MapTiler AG', purpose: 'podkladové mapy — váš prohlížeč mu posílá svou IP adresu', where: 'EU / Švýcarsko' },

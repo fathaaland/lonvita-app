@@ -19,6 +19,7 @@ import { clearSmsReservations } from '@/lib/billing/sms-reservations'
 import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { recordUsageEvent } from '@/lib/usage/record-usage'
 import { relationNumber } from '@/lib/relations'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 const STAMP = Date.now()
@@ -52,6 +53,7 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
       data: { email: `orgsec-${name}-${STAMP}@test.local`, password: 'test1234', role },
       overrideAccess: true,
     })) as TestUser
+    if (role === 'admin') await markSecondFactorOn(payload, u.id)
     userIds.push(u.id)
     return u
   }

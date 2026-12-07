@@ -6,7 +6,7 @@ let client: Redis | undefined
 
 /** Its own connection with a command timeout — the queue's waits for Redis indefinitely, which is
  * right for jobs and wrong for a health check. */
-const getClient = (): Redis => {
+export const getClient = (): Redis => {
   if (!client) {
     client = new Redis({ ...queueConnectionOptions, lazyConnect: false, maxRetriesPerRequest: 1, commandTimeout: 2_000 })
     client.on('error', () => undefined)

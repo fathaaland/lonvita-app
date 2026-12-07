@@ -21,6 +21,7 @@ import { RETENTION } from '@/lib/retention/policy'
 import { DEFAULT_REQUIREMENTS } from '@/migrations/20261102_200114_compliance_register'
 
 import { processComplianceCheckJob } from '../../worker/src/processors/compliance-check.processor'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 const STAMP = Date.now()
@@ -69,6 +70,7 @@ describe('Compliance — e-Sbírka watch, the register, retention and the audit 
       data: { email: `compliance-root-${STAMP}@test.local`, password: 'test1234', role: 'admin' },
       overrideAccess: true,
     })
+    await markSecondFactorOn(payload, admin.id)
     resident = await payload.create({
       collection: 'users',
       data: { email: `compliance-user-${STAMP}@test.local`, password: 'test1234', role: 'user' },

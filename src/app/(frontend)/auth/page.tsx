@@ -29,6 +29,7 @@ import { z } from 'zod'
 import { Mail, Lock, User as UserIcon } from 'lucide-react'
 import { LonvitaLogo } from '@/components/LonvitaLogo'
 import { Turnstile, type TurnstileHandle } from '@/components/Turnstile'
+import { SecondFactorForm } from '@/components/auth/SecondFactorForm'
 
 /** The Google callback can only report failures as a query param, so it sends a code and the
  * wording lives here. Never the provider's own message — it echoes request details. */
@@ -80,6 +81,8 @@ function AuthPageContent() {
   const [ageConfirmed, setAgeConfirmed] = useState(false)
   const [marketingConsent, setMarketingConsent] = useState(false)
   const [loading, setLoading] = useState(false)
+  /** Set when the password was right for a platform admin with 2FA (lib/auth/admin-mfa). */
+  const [mfaChallenge, setMfaChallenge] = useState<string | null>(null)
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const turnstile = useRef<TurnstileHandle>(null)
   const captchaMessage = (error: unknown) =>
@@ -164,7 +167,16 @@ function AuthPageContent() {
       }
       setLoading(true)
       try {
-        const loggedInUser = await loginWithPassword(parsed.data.email, parsed.data.password, turnstileToken)
+        const login = await loginWithPassword(parsed.data.email, parsed.data.password, turnstileToken)
+        if ('mfaChallenge' in login) {
+          // A platform admin: the session comes from the second step. The challenge stays in this
+          // page's memory only — nothing of it is stored in the browser.
+          setMfaChallenge(login.mfaChallenge)
+          turnstile.current?.reset()
+          setLoading(false)
+          return
+        }
+        const loggedInUser = login.user
         const userId = String(loggedInUser.id)
         // The profile decides this as much as the roles do: someone who hasn't been through
         // onboarding belongs on /onboarding, and sending them to "/" first meant the app
@@ -211,6 +223,18 @@ function AuthPageContent() {
     } finally {
       turnstile.current?.reset()
     }
+  }
+
+  if (mfaChallenge) {
+    return (
+      <div className="w-full px-4 py-10 lg:px-0">
+        <SecondFactorForm
+          challenge={mfaChallenge}
+          next={redirectTo || '/superadmin'}
+          onExpired={() => setMfaChallenge(null)}
+        />
+      </div>
+    )
   }
 
   const isSignUp = mode === 'signup'

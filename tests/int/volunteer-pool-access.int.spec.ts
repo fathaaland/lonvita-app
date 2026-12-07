@@ -8,6 +8,7 @@ import { describe, it, beforeAll, afterAll, expect } from 'vitest'
 import { GET as listPool } from '@/app/api/admin/volunteers/route'
 import { GET as volunteerCard } from '@/app/api/volunteers/[userId]/route'
 import { POST as setAccessRoute } from '@/app/api/user-roles/[id]/volunteer-access/route'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 
@@ -200,6 +201,7 @@ describe('Volunteer pool access is the obec’s to grant', () => {
       overrideAccess: true,
     })
     userIds.push(superAdmin.id)
+    await markSecondFactorOn(payload, superAdmin.id)
     const otherObec = await payload.create({
       collection: 'municipalities',
       data: { name: `Poolaccess Other ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },

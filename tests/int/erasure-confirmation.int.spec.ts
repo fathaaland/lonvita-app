@@ -15,6 +15,7 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
 import { DELETE as withdrawRoute, POST as confirmRoute } from '@/app/api/superadmin/billing/[id]/erasure/route'
 import { TERMINATED_DAYS, erasureConfirmed } from '@/lib/billing/status'
 import { advanceBillingStatuses } from '@/lib/billing/status-step'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 const STAMP = Date.now()
@@ -41,6 +42,7 @@ describe('Erasure confirmation — only the superadmin, only by hand', () => {
       data: { email: `erasure-${name}-${STAMP}@test.local`, password: 'test1234', role },
       overrideAccess: true,
     })) as TestUser
+    if (role === 'admin') await markSecondFactorOn(payload, u.id)
     userIds.push(u.id)
     return u
   }

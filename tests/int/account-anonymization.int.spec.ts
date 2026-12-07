@@ -10,6 +10,7 @@ import { POST as anonymizeAsSuperadmin } from '@/app/api/superadmin/users/[id]/a
 import { loadMunicipalityExportData } from '@/lib/exports/load'
 import { summarizeOrganizationFeedback } from '@/lib/organization-feedback'
 import { computeReportMetrics } from '@/lib/report'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 
@@ -49,6 +50,7 @@ describe('Deleting an account keeps its data, anonymized, for the obec and organ
       data: { email: `anon-${name}-${STAMP}@test.local`, password: 'test1234', role: platformRole },
       overrideAccess: true,
     })
+    if (platformRole === 'admin') await markSecondFactorOn(payload, user.id)
     userIds.push(user.id)
     await payload.create({
       collection: 'profiles',

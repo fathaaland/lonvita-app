@@ -13,6 +13,7 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
 }))
 
 import { DELETE, GET, PATCH } from '@/app/(payload)/api/[...slug]/route'
+import { markSecondFactorOn } from '../mfa'
 
 let payload: Payload
 const STAMP = Date.now()
@@ -41,6 +42,7 @@ describe('Guards hold over REST, not only through the Local API', () => {
       data: { email: `restguard-${name}-${STAMP}@test.local`, password: 'test1234', role },
       overrideAccess: true,
     })) as TestUser
+    if (role === 'admin') await markSecondFactorOn(payload, u.id)
     userIds.push(u.id)
     return u
   }
