@@ -109,6 +109,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       title: 'Spolupořadatel akci opustil',
       link,
       message: `${who} ukončil(a) spolupořádání akce „${event.title}“. Akce pokračuje bez něj/ní.`,
+      about: [uid],
       email: coOrganizerLeftEmail(who, mail, event.id),
     },
   )

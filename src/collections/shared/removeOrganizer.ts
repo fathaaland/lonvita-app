@@ -253,6 +253,7 @@ export async function announceRequesterRemoved(
       title: 'Akci teď vedete vy',
       link,
       message: `${who} akci „${event.title}“ opustil(a) a vy jste teď její hlavní pořadatel — i s dobrovolnictvím a hodnocením dobrovolníků.`,
+      about: [requesterId],
     })
   }
   const team = await getEventTeamUserIds(payload, event, { exclude: [deciderId, requesterId, successorId] })
@@ -261,6 +262,7 @@ export async function announceRequesterRemoved(
     title: 'Změna pořadatelů akce',
     link,
     message: `${who} akci „${event.title}“ už nepořádá${byObec ? ' — rozhodla tak obec' : ''}.${successorId ? ' Hlavním pořadatelem je teď její dosavadní spolupořadatel.' : ''}`,
+    about: [requesterId],
     ...(obecTakesOver
       ? {
           email: takenOverEmail(

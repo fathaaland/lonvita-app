@@ -6,6 +6,7 @@ import { APIError, commitTransaction, createLocalReq, initTransaction, killTrans
 import { notYetEnded } from '../Events'
 import { writeAuditLog } from './auditLog'
 import { isMediaReferenced } from './mediaReferences'
+import { deleteNotificationsAbout } from './notify'
 import { notDeleted } from './softDelete'
 import type { AccountDeletionBlockingEvent, AccountDeletionSoleAdminObec } from '@/lib/accountDeletion'
 import { ageOn } from '@/lib/analytics'
@@ -105,7 +106,8 @@ export type AnonymizedFiles = { mediaIds: number[]; exportIds: number[] }
  * - their places on events that haven't started are given up (the team told, without a name), and
  *   pending volunteer invitations or offers withdrawn;
  * - past registrations, attendance and event ratings stay, minus excuses, notes and comments;
- * - what only described them goes: Google sign-in, consents, notifications, exports, the ratings
+ * - what only described them goes: Google sign-in, consents, notifications (their own, and other
+ *   people's that name or quote them), exports, the ratings
  *   they got as a volunteer, their requests to organize and the complaints the obec hasn't
  *   decided yet;
  * - an organizer's organization is hidden (an "individual" one loses its name), and every role
@@ -233,6 +235,7 @@ export async function anonymizeUser(req: PayloadRequest, userId: number): Promis
   ] as const) {
     await payload.delete({ collection, where: { [field]: { equals: userId } }, overrideAccess: true, req })
   }
+  await deleteNotificationsAbout(req, userId)
   const mediaIds: number[] = []
   const exports = await payload.find({ collection: 'exports', where: { owner: { equals: userId } }, select: {}, ...find })
 

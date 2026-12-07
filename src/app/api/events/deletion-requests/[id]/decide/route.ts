@@ -383,6 +383,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         payload,
         { ...converted, approvers: others.map(Number) },
         `Pořadatel ${creator} souhlasí se žádostí ${asker} a`,
+        [uid, requesterId],
       )
       return NextResponse.json({ status: 'pending' })
     }

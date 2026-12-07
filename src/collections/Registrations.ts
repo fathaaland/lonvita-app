@@ -189,6 +189,7 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
           category: 'my_events',
           title: 'Nová přihláška na akci',
           message: `${who} se přihlásil(a) na vaši akci „${event.title}“.${awaiting}`,
+          about: [userId],
           link: `/spravovat/${eventId}`,
         })
         const atOnce =
@@ -280,6 +281,7 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
           category: 'my_events',
           title: excuse ? 'Omluvenka z akce' : volunteer ? 'Dobrovolník nepřijde' : 'Přihláška zrušena',
           message,
+          about: [userId],
           link: `/spravovat/${eventId}`,
           email: await (async () => {
             const mail = await loadEmailEvent(req.payload, event, req)

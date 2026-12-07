@@ -142,6 +142,7 @@ const notifyOnInvitation: CollectionAfterChangeHook = async ({ doc, previousDoc,
         title: 'Pozvánka do poolu dobrovolníků',
         link: '/profil',
         message: `Obec ${obec} vás zve do poolu dobrovolníků — pořadatelé by vás pak mohli oslovit, když budou potřebovat pomoc.${note} Přijmout nebo odmítnout ji můžete v profilu.`,
+        about: doc.message ? [relationNumber(doc.invitedBy)] : [],
         email: composeEmail(`Obec ${obec} vás zve mezi dobrovolníky`, {
           preheader: 'Pomáhat budete jen tehdy, když budete chtít.',
           footer: { kind: 'settings', obec },
@@ -170,6 +171,7 @@ const notifyOnInvitation: CollectionAfterChangeHook = async ({ doc, previousDoc,
             doc.status === 'accepted'
               ? `${who} přijal(a) pozvánku a je teď v poolu dobrovolníků.`
               : `${who} pozvánku do poolu dobrovolníků odmítl(a).`,
+          about: [relationNumber(doc.user)],
         })
       }
     }

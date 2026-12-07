@@ -72,6 +72,14 @@ export const Notifications: CollectionConfig = {
       admin: { hidden: true },
     },
     {
+      // User ids whose name, e-mail or own words the text carries (shared/notify `about`) — the row
+      // goes when any of them deletes their account.
+      name: 'aboutUsers',
+      type: 'json',
+      access: { read: () => false, create: () => false, update: () => false },
+      admin: { hidden: true },
+    },
+    {
       name: 'readAt',
       type: 'date',
       index: true,

@@ -1028,6 +1028,7 @@ async function notifyOrganizersOfObecAction(
       category: 'my_events',
       title: 'Společná akce byla upravena',
       message: `${who} upravil(a) akci „${event.title}“, kterou spolu pořádáte${change}.`,
+      about: [user.id],
       link: `/akce/${event.id}`,
     })
     // Whoever a neighbouring obec took off the event hears exactly that.

@@ -237,6 +237,7 @@ const handleLeavingPool: CollectionAfterChangeHook = async ({ doc, previousDoc, 
         invitation.kind === 'application'
           ? `${who} odešel/odešla z poolu dobrovolníků — nabídka pomoci na akci „${invitation.eventTitle}“ už neplatí.`
           : `${who} odešel/odešla z poolu dobrovolníků — pozvánka na akci „${invitation.eventTitle}“ už neplatí.`,
+      about: [userId],
     })
   }
 
@@ -296,6 +297,7 @@ const handleLeavingPool: CollectionAfterChangeHook = async ({ doc, previousDoc, 
       message: staysAsParticipant
         ? `${who} odešel/odešla z poolu dobrovolníků. Na akci „${event.title}“ už nepomáhá — zůstává přihlášený jako účastník.`
         : `${who} odešel/odešla z poolu dobrovolníků. Na akci „${event.title}“ už nepomáhá, a protože je akce plná, z akce se odhlásil.`,
+      about: [userId],
     })
   }
   return doc

@@ -128,6 +128,11 @@ describe('Deleting an account keeps its data, anonymized, for the obec and organ
     return event
   }
 
+  const organizerNotices = async () =>
+    (
+      await payload.find({ collection: 'notifications', where: { user: { equals: pub.id } }, pagination: false, overrideAccess: true })
+    ).docs.map((n) => n.message)
+
   const authHeaders = async (user: TestUser) => ({ Authorization: `JWT ${await tokenOf(user)}` })
 
   const deleteOwn = async (user: TestUser, body: unknown = { confirm: 'SMAZAT' }) =>
@@ -252,6 +257,26 @@ describe('Deleting an account keeps its data, anonymized, for the obec and organ
       data: { user: jana.id, title: 'Test', message: 'Test' },
       overrideAccess: true,
     })
+    // She excuses herself from another event in her own words — the organizer's copy names her.
+    const excusedEvent = await futureEventBy(pub, 'Excused event')
+    const excused = await payload.create({
+      collection: 'registrations',
+      data: { event: excusedEvent.id, user: jana.id, status: 'approved' },
+      overrideAccess: true,
+      context: { skipNotifications: true },
+    })
+    await payload.update({
+      collection: 'registrations',
+      id: excused.id,
+      data: { status: 'cancelled', excuseMessage: 'Manžel Josef je v nemocnici.' },
+      user: jana,
+      overrideAccess: false,
+    })
+    // The notification is written after the commit — give it a moment to land.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect((await organizerNotices()).some((m) => m.includes('Josef') && m.includes('Jana Nováková'))).toBe(true)
+    // Off again, so it doesn't count among the events the organizer still runs further down.
+    await payload.db.updateOne({ collection: 'events', id: excusedEvent.id, data: { status: 'cancelled' } })
     janaToken = await tokenOf(jana)
   })
 
@@ -366,6 +391,11 @@ describe('Deleting an account keeps its data, anonymized, for the obec and organ
       const told = notifications.docs.find((n) => n.message.includes(`Future event ${STAMP}`))
       expect(told?.message).toContain('smazal')
       expect(told?.message).not.toContain('Jana')
+    })
+
+    it("nobody else's notifications name or quote them any more", async () => {
+      const left = (await organizerNotices()).filter((m) => /Josef|Jana Nováková|anon-jana/.test(m))
+      expect(left).toEqual([])
     })
 
     it('what only described them goes: sign-in identities, consents, notifications, ratings as a volunteer', async () => {

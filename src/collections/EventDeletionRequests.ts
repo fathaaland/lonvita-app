@@ -171,6 +171,8 @@ export async function askForDeletionConsent(
   payload: Payload,
   doc: EventDeletionRequest,
   lead: string,
+  /** The users `lead` names. */
+  about: (number | string | null)[],
   req?: PayloadRequest,
 ): Promise<void> {
   const until = formatPragueDateTime(doc.expiresAt)
@@ -187,6 +189,7 @@ export async function askForDeletionConsent(
         title: 'Žádost o smazání akce',
         link: `/akce/${eventId}`,
         message: `${lead} chce smazat akci „${doc.eventTitle}“, ${whose}. Bez ${consent} se nesmaže — odpovězte do ${until}.`,
+        about,
         email: composeEmail(`Žádost o smazání akce ${doc.eventTitle}`, {
           preheader: `Odpovězte do ${until}.`,
           footer: { kind: 'settings', obec: mail.obec },
@@ -262,7 +265,7 @@ const notifyApprovers: CollectionAfterChangeHook = async ({ doc, operation, req 
         .catch(() => null)
     : null
   const name = profile.docs[0]?.fullName || 'Spolupořadatel'
-  await askForDeletionConsent(req.payload, doc, requesterObec ? `${name} za obec ${requesterObec.name}` : name, req)
+  await askForDeletionConsent(req.payload, doc, requesterObec ? `${name} za obec ${requesterObec.name}` : name, [relationId(doc.requestedBy)], req)
   return doc
 }
 

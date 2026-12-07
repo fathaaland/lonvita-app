@@ -191,6 +191,9 @@ type NotificationContent = {
    * someone who switched both off would otherwise learn about it only by turning up.
    */
   critical?: boolean
+  /** Whose name, e-mail or own words the text carries, when that's somebody other than the
+   * recipient — the in-app copy goes with that person's account (deleteNotificationsAbout). */
+  about?: (number | string | null | undefined)[]
 }
 
 type SendNotificationInput = NotificationContent & { userId: number | string }
@@ -230,6 +233,8 @@ const writeInAppNotifications = async (
   jobIdPrefix?: string,
 ): Promise<number> => {
   let written = 0
+  const about = (content.about ?? []).filter((id) => id != null).map(Number)
+  const aboutUsers = about.length > 0 ? JSON.stringify(about) : null
   for (const batch of chunked(ids)) {
     const recipients = batch.map((id) => ({
       user_id: Number(id),
@@ -237,8 +242,8 @@ const writeInAppNotifications = async (
     }))
     try {
       const { rows } = await payload.db.drizzle.execute(sql`
-        INSERT INTO "notifications" ("user_id", "title", "message", "link", "dedup_key")
-        SELECT x.user_id, ${content.title}, ${content.message}, ${content.link ?? null}, x.dedup_key
+        INSERT INTO "notifications" ("user_id", "title", "message", "link", "dedup_key", "about_users")
+        SELECT x.user_id, ${content.title}, ${content.message}, ${content.link ?? null}, x.dedup_key, ${aboutUsers}::jsonb
         FROM jsonb_to_recordset(${JSON.stringify(recipients)}::jsonb) AS x(user_id integer, dedup_key varchar)
         JOIN "users" u ON u.id = x.user_id
         ON CONFLICT DO NOTHING
@@ -250,6 +255,19 @@ const writeInAppNotifications = async (
     }
   }
   return written
+}
+
+/** Other people's copies of what named a user or quoted them (`about`) — they go with the account.
+ * In `req`'s transaction when there is one. */
+export async function deleteNotificationsAbout(req: PayloadRequest, userId: number): Promise<void> {
+  const db = req.payload.db as unknown as {
+    drizzle: { execute: (q: unknown) => Promise<unknown> }
+    sessions?: Record<string, { db?: { execute: (q: unknown) => Promise<unknown> } }>
+  }
+  const session = req.transactionID ? db.sessions?.[String(await req.transactionID)]?.db : undefined
+  await (session ?? db.drizzle).execute(
+    sql`DELETE FROM "notifications" WHERE "about_users" @> ${JSON.stringify([userId])}::jsonb`,
+  )
 }
 
 /**
