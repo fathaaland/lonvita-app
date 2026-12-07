@@ -47,7 +47,7 @@ import { formatEventDate, formatEventDateTime, formatEventTime } from "@/lib/dat
 import { isRegistrationOpen, REGISTRATION_CUTOFF_HOURS, registrationDeadline } from "@/lib/registrationCutoff";
 import { getCategoryIcon } from "@/lib/icons";
 import { formatCzk } from "@/lib/money";
-import { SMS_LARGE_EVENT_CAPACITY, isUnlimitedCapacity } from "@/lib/capacity";
+import { SMS_LARGE_EVENT_CAPACITY, isUnlimitedCapacity, takenPlaces } from "@/lib/capacity";
 import { isEventShareable } from "@/lib/eventShare";
 import { useMunicipalityRegion } from "@/hooks/useMunicipalityRegion";
 import { cancelChannels, smsWithheldForCapacity, useMunicipalityFeatures } from "@/hooks/useMunicipalityFeatures";
@@ -163,9 +163,12 @@ function EventDetailContent() {
     const tick = async () => {
       if (!document.hidden) {
         try {
-          const approved = (await getRegistrationCounts([id])).get(id)?.approved;
-          if (typeof approved === "number") {
-            setCounts((prev) => (prev.approved === approved ? prev : { ...prev, approved }));
+          const row = (await getRegistrationCounts([id])).get(id);
+          if (row) {
+            const { approved, pending } = row;
+            setCounts((prev) =>
+              prev.approved === approved && prev.pending === pending ? prev : { ...prev, approved, pending },
+            );
             if (last !== undefined && approved !== last && canManageRef.current) {
               refreshRegistrations(id).catch(() => {});
             }
@@ -207,10 +210,7 @@ function EventDetailContent() {
 
   const myReg = regs.find((r) => r.user_id === String(user?.id));
   const approvedCount = counts.approved;
-  // Without approval a waiting sign-up (someone the organizer confirms because of past no-shows)
-  // holds its place too — the server counts both (Registrations), so the button has to as well.
-  const takenPlaces = approvedCount + (event?.registration_approval_mode === "auto" ? counts.pending : 0);
-  const isFull = takenPlaces >= (event?.capacity ?? 0);
+  const isFull = takenPlaces(counts, event?.registration_approval_mode) >= (event?.capacity ?? 0);
   const isPaidEvent = !!event?.is_paid;
   const isEventOrganizer =
     !!user && !!event && (event.organizer_id === String(user.id) || event.co_organizer_ids.includes(String(user.id)));

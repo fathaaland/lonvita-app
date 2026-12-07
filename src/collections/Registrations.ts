@@ -25,6 +25,7 @@ import { composeEmail } from '@/lib/email/layout'
 import { eventBox, inBrackets, loadEmailEvent } from '@/lib/email/event'
 import { municipalityOrganizationIds } from './Organizations'
 import { deletedAtField } from './shared/softDelete'
+import { writeAuditLog } from './shared/auditLog'
 import { requiredRelationNumber } from '@/lib/relations'
 import { afterCommit, deferredUntilCommit } from '@/lib/after-commit'
 import { lockRow, lockRowOrRefuse } from '@/lib/db-lock'
@@ -377,6 +378,28 @@ const notifyOnRegistrationChange: CollectionAfterChangeHook = async ({
 
 /** Approved, then no longer coming (taken off the event, or cancelled themselves) — the 24h
  * reminder scheduled at approval goes too, or they'd still be told to come. */
+/** Confirmed attendance changed after the fact (the obec's admin correcting it, canMarkAttendance) —
+ * it moves someone's reliability and the obec's figures, so who did it is written down. */
+const auditAttendanceCorrection: CollectionAfterChangeHook = async ({ doc, previousDoc, operation, req }) => {
+  const before = previousDoc?.attendanceStatus
+  if (operation !== 'update' || !req.user || !before || before === 'not_marked' || before === doc.attendanceStatus) {
+    return doc
+  }
+  const event = await req.payload
+    .findByID({ collection: 'events', id: requiredRelationNumber(doc.event), depth: 0, overrideAccess: true, req })
+    .catch(() => null)
+  writeAuditLog(req.payload, {
+    source: req,
+    action: 'registrations.correct-attendance',
+    actor: req.user.id,
+    targetCollection: 'registrations',
+    targetId: doc.id,
+    municipality: event?.municipality == null ? null : requiredRelationNumber(event.municipality),
+    metadata: { event: requiredRelationNumber(doc.event), from: before, to: doc.attendanceStatus },
+  })
+  return doc
+}
+
 const dropReminderWhenNoLongerComing: CollectionAfterChangeHook = async ({ doc, previousDoc, operation, req }) => {
   if (operation !== 'update' || previousDoc?.status !== 'approved' || doc.status === 'approved') return doc
   try {
@@ -1166,6 +1189,7 @@ export const Registrations: CollectionConfig = {
       deferredUntilCommit(notifyOnRegistrationChange),
       broadcastCapacityChange,
       deferredUntilCommit(dropReminderWhenNoLongerComing),
+      auditAttendanceCorrection,
       deferredUntilCommit(scheduleFeedbackOnAttendance),
       deferredUntilCommit(scheduleFeedbackOnUnlimitedApproval),
       deferredUntilCommit(notifyOnNoShow),

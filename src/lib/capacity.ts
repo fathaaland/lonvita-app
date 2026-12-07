@@ -10,6 +10,16 @@ export const UNLIMITED_CAPACITY = 999999999
 export const isUnlimitedCapacity = (capacity: number): boolean => capacity >= UNLIMITED_CAPACITY
 
 /**
+ * Places the participants' sign-ups hold. A waiting one holds its place only where nothing is
+ * approved by hand ("auto": someone the organizer confirms because of past no-shows) — the same as
+ * the server's own check (Registrations).
+ */
+export const takenPlaces = (
+  counts: { approved: number; pending: number },
+  approvalMode: "auto" | "manual" | null | undefined,
+): number => counts.approved + (approvalMode === "auto" ? counts.pending : 0)
+
+/**
  * Whether a registration may rate its event (EventFeedback), and so is asked to (the feedback-request
  * job). Normally the pořadatel's attendance unlocks it — "Přišel/a". An event with unlimited capacity
  * keeps no attendance, so there it's whoever was still signed up (approved) once it was over.

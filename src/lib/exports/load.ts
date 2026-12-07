@@ -144,6 +144,7 @@ export type OrganizationExportData = {
   events: EventRow[]
   /** Events it only co-organizes — counted separately on the page. */
   coOrganizedIds: Set<string>
+  organizers: { user_id: string; full_name: string }[]
   registrations: RegistrationRow[]
   categories: CategoryRow[]
   feedback: OrganizationFeedbackSummary
@@ -173,6 +174,15 @@ export async function loadOrganizationExportData(payload: Payload, organizationI
   ])
 
   const events = eventsResult.docs.map(toEventRow)
+  // The CSV's "Pořadatel" column — wherever they live.
+  const organizers = await payload.find({
+    collection: 'profiles',
+    where: { user: { in: [...new Set(events.map((e) => e.organizer_id))] } },
+    select: { user: true, fullName: true },
+    depth: 0,
+    pagination: false,
+    overrideAccess: true,
+  })
   const coOrganizedIds = new Set(
     eventsResult.docs.filter((e) => relationId(e.organization) !== organizationId).map((e) => String(e.id)),
   )
@@ -181,6 +191,7 @@ export async function loadOrganizationExportData(payload: Payload, organizationI
     organizationName: organization.name,
     events,
     coOrganizedIds,
+    organizers: organizers.docs.map((p) => ({ user_id: relationId(p.user) ?? '', full_name: p.fullName })),
     registrations: await loadRegistrations(payload, events.map((e) => e.id)),
     categories,
     feedback,

@@ -69,7 +69,7 @@ export async function buildExport(payload: Payload, request: ExportRequest, owne
       const data = await loadOrganizationExportData(payload, request.params.organizationId)
       const base = `organizace-${fileSlug(data.organizationName)}`
       if (request.format === 'csv') {
-        return { body: csvBuffer(buildEventsCsv(data.events, data.registrations, data.categories, [])), fileName: `${base}.csv`, contentType }
+        return { body: csvBuffer(buildEventsCsv(data.events, data.registrations, data.categories, data.organizers)), fileName: `${base}.csv`, contentType }
       }
       const body = renderOrganizationReportPdf({
         organizationName: data.organizationName,

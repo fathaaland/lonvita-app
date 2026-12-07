@@ -136,15 +136,24 @@ export function approvedParticipants(regs: RegistrationRow[]): RegistrationRow[]
   return regs.filter((r) => r.status === "approved" && r.role !== "volunteer");
 }
 
-/** Participants who took part: attendance marked "attended" — or, at an event without a capacity
- * limit (nobody marks attendance there, moje-akce counts it the same way), an approved place.
- * Volunteers help run the event and aren't counted, the same as approvedParticipants. */
+/** Whether the person was there: attendance marked "attended" — or, at an event without a capacity
+ * limit (nobody marks attendance there, moje-akce counts it the same way), an approved place at one
+ * that has already started. */
+function wasThere(r: RegistrationRow, event: EventRow | undefined, now = Date.now()): boolean {
+  if (r.attendance_status === "attended") return true;
+  return (
+    r.status === "approved" &&
+    r.attendance_status !== "no_show" &&
+    event !== undefined &&
+    isUnlimitedCapacity(event.capacity) &&
+    new Date(event.date_time).getTime() <= now
+  );
+}
+
+/** Participants who took part (wasThere). Volunteers help run the event and aren't counted, the same
+ * as approvedParticipants. */
 export function tookPart(regs: RegistrationRow[], eventsById: Map<string, EventRow>): RegistrationRow[] {
-  return approvedParticipants(regs).filter((r) => {
-    if (r.attendance_status === "attended") return true;
-    const event = eventsById.get(r.event_id);
-    return event !== undefined && isUnlimitedCapacity(event.capacity);
-  });
+  return approvedParticipants(regs).filter((r) => wasThere(r, eventsById.get(r.event_id)));
 }
 
 /** Whether naplněnost means anything for this event — an unlimited one (UNLIMITED_CAPACITY) is
@@ -334,13 +343,18 @@ export const DATAVITA_MIN_EVENTS = 5;
 
 
 function activeParticipantIds(events: EventRow[], regs: RegistrationRow[], ws: number, we: number): Set<string> {
-  const eventIds = new Set(events.filter((e) => {
-    const t = new Date(e.date_time).getTime();
-    return t >= ws && t < we;
-  }).map((e) => e.id));
+  const windowEvents = new Map(
+    events
+      .filter((e) => {
+        const t = new Date(e.date_time).getTime();
+        return t >= ws && t < we;
+      })
+      .map((e) => [e.id, e]),
+  );
+  // Volunteers included — they're what D2's volunteering share is made of.
   return new Set(
     regs
-      .filter((r) => r.attendance_status === "attended" && eventIds.has(r.event_id))
+      .filter((r) => windowEvents.has(r.event_id) && wasThere(r, windowEvents.get(r.event_id)))
       .map((r) => r.user_id),
   );
 }
@@ -411,11 +425,12 @@ export function computeDatavitaWindow(
   // Volunteering: taking part in a "Dobrovolnictví" event, or helping run any event as its volunteer.
   const volunteerEventIds = new Set(wEvents.filter((e) => e.is_volunteering).map((e) => e.id));
   const windowEventIds = new Set(wEvents.map((e) => e.id));
+  const eventsById = new Map(wEvents.map((e) => [e.id, e]));
   const volunteerParticipants = new Set(
     regs
       .filter(
         (r) =>
-          r.attendance_status === "attended" &&
+          wasThere(r, eventsById.get(r.event_id)) &&
           (volunteerEventIds.has(r.event_id) || (r.role === "volunteer" && windowEventIds.has(r.event_id))),
       )
       .map((r) => r.user_id),
@@ -696,7 +711,7 @@ export function buildEventsCsv(
   events: EventRow[],
   regs: RegistrationRow[],
   categories: CategoryRow[],
-  profiles: ProfileRow[],
+  profiles: Pick<ProfileRow, "user_id" | "full_name">[],
 ): string {
   const cats = new Map(categories.map((c) => [c.id, c.name]));
   const profs = new Map(profiles.map((p) => [p.user_id, p.full_name]));
