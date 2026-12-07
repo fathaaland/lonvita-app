@@ -440,7 +440,7 @@ function Register() {
           <p className="font-bold">Registr právních požadavků</p>
           {waiting > 0 && <Badge variant="destructive">{waiting} k řešení</Badge>}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={check} disabled={checking}>
             <RefreshCw className="h-4 w-4" /> Zkontrolovat e-Sbírku teď
           </Button>

@@ -268,44 +268,46 @@ export function OrganizationsTab({ organizations, municipalities, users, onChang
         {visible.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">Žádné organizace.</p>}
         {visible.map((o) => (
           <Card key={o.id}>
-            <CardContent className="p-4 flex items-center gap-2.5">
-              <div className="min-w-0 flex-1">
+            <CardContent className="p-4 flex flex-wrap items-center gap-2.5">
+              <div className="min-w-0 flex-1 basis-full sm:basis-0">
                 <p className="font-bold truncate">{o.name}</p>
                 <p className="text-xs text-muted-foreground truncate">
                   {ownerLabel(o.ownerId)} · {muniNameById.get(o.municipalityId) ?? "Neznámá obec"}
                 </p>
               </div>
-              <Badge variant="secondary" className="shrink-0">
-                {organizationTypeLabel(o.type)}
-              </Badge>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 shrink-0 text-muted-foreground"
-                onClick={() => startEdit(o)}
-                aria-label="Upravit organizaci"
-                title="Upravit organizaci"
-              >
-                <Pencil className="h-4 w-4" />
-              </Button>
-              {!isMunicipalityOrganization(o) && (
-                <ConfirmDeleteButton
-                  title={`Smazat organizaci „${o.name}“?`}
-                  description="Vlastník tím v obci přestane být pořadatelem (přijde o roli „Organizátor“) a organizace zmizí ze spolupořadatelů všech akcí. Akce, které sama pořádá, je potřeba nejdřív zrušit. Nejde to vrátit zpět."
-                  onConfirm={() => handleDelete(o.id)}
-                  errorMessage="Organizaci se nepodařilo smazat."
-                />
-              )}
-              {/* The obec's own organization goes only with the obec — delete the obec for that. */}
-              {!isMunicipalityOrganization(o) && (
-                <ForceDeleteButton
-                  collection="organizations"
-                  id={o.id}
-                  name={o.name}
-                  consequence="Organizace se smaže i se všemi akcemi, které pořádá, a vlastník přijde o roli „Organizátor“."
-                  onDeleted={onChanged}
-                />
-              )}
+              <div className="ml-auto flex items-center gap-1">
+                <Badge variant="secondary" className="shrink-0">
+                  {organizationTypeLabel(o.type)}
+                </Badge>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 shrink-0 text-muted-foreground"
+                  onClick={() => startEdit(o)}
+                  aria-label="Upravit organizaci"
+                  title="Upravit organizaci"
+                >
+                  <Pencil className="h-4 w-4" />
+                </Button>
+                {!isMunicipalityOrganization(o) && (
+                  <ConfirmDeleteButton
+                    title={`Smazat organizaci „${o.name}“?`}
+                    description="Vlastník tím v obci přestane být pořadatelem (přijde o roli „Organizátor“) a organizace zmizí ze spolupořadatelů všech akcí. Akce, které sama pořádá, je potřeba nejdřív zrušit. Nejde to vrátit zpět."
+                    onConfirm={() => handleDelete(o.id)}
+                    errorMessage="Organizaci se nepodařilo smazat."
+                  />
+                )}
+                {/* The obec's own organization goes only with the obec — delete the obec for that. */}
+                {!isMunicipalityOrganization(o) && (
+                  <ForceDeleteButton
+                    collection="organizations"
+                    id={o.id}
+                    name={o.name}
+                    consequence="Organizace se smaže i se všemi akcemi, které pořádá, a vlastník přijde o roli „Organizátor“."
+                    onDeleted={onChanged}
+                  />
+                )}
+              </div>
             </CardContent>
           </Card>
         ))}
