@@ -1,5 +1,6 @@
 import type { Access, FieldAccess, PayloadRequest, Where } from 'payload'
 import { relationKey } from '@/lib/relations'
+import { allForReq } from '@/lib/db-parallel'
 
 export const isLoggedIn: Access = ({ req }) => Boolean(req.user)
 
@@ -265,11 +266,11 @@ export const forgetPublicFaces = <T extends { doc?: unknown; req?: PayloadReques
 
 const profileReadWhere = async (req: PayloadRequest, userId: number): Promise<Where> => {
   const { payload } = req
-  const [faces, registrants, eventIds, administeredIds] = await Promise.all([
-    publicFacesOf(payload),
-    registrantsManagedBy(req, userId),
-    eventsManagedBy(req, userId),
-    administeredIdsOf(req, userId),
+  const [faces, registrants, eventIds, administeredIds] = await allForReq(req, [
+    () => publicFacesOf(payload),
+    () => registrantsManagedBy(req, userId),
+    () => eventsManagedBy(req, userId),
+    () => administeredIdsOf(req, userId),
   ])
 
   const visible = new Set<string>([...faces, ...registrants])

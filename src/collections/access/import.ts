@@ -4,6 +4,7 @@ import { relationId } from '@/lib/relations'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
 
 import { getAdministeredMunicipalityIds, getOrganizerMunicipalityIds } from './shared'
+import { allForReq } from '@/lib/db-parallel'
 
 /**
  * Everything about importing events (EventSources, EventImportCandidates, ImportRuns) belongs to an
@@ -90,9 +91,9 @@ export const canAccessImportRecords: Access = async ({ req }) => {
   const { user, payload } = req
   if (!user) return false
   if (user.role === 'admin') return true
-  const [administered, organizations] = await Promise.all([
-    getAdministeredMunicipalityIds(payload, user.id, req),
-    getImportingOrganizationIds(payload, user.id, req),
+  const [administered, organizations] = await allForReq(req, [
+    () => getAdministeredMunicipalityIds(payload, user.id, req),
+    () => getImportingOrganizationIds(payload, user.id, req),
   ])
   const or: Where[] = []
   if (administered.length > 0) {

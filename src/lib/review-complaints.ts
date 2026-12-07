@@ -4,6 +4,7 @@ import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
 import type { Event } from '@/payload-types'
 import { relationId } from '@/lib/relations'
+import { allForReq } from '@/lib/db-parallel'
 
 /** The two kinds of review someone can report to the obec: a participant's feedback on an event
  * (about its organizers) and an organizer's rating of a volunteer. */
@@ -107,9 +108,9 @@ export async function complaintsDecidedByPlatform(
   if (complaints.length === 0) return new Set()
   const municipalityIds = [...new Set(complaints.map((c) => relationId(c.municipality)).filter((id): id is string => id !== null))]
   const eventIds = [...new Set(complaints.map((c) => relationId(c.event)).filter((id): id is string => id !== null))]
-  const [obecOrganizations, events, admins] = await Promise.all([
-    obecOrganizationIds(payload, municipalityIds, req),
-    eventIds.length
+  const [obecOrganizations, events, admins] = await allForReq(req, [
+    () => obecOrganizationIds(payload, municipalityIds, req),
+    () => eventIds.length
       ? payload.find({
           collection: 'events',
           where: { id: { in: eventIds } },
@@ -120,7 +121,7 @@ export async function complaintsDecidedByPlatform(
           req,
         })
       : Promise.resolve({ docs: [] as Pick<Event, 'id' | 'organization'>[] }),
-    payload.find({
+    () => payload.find({
       collection: 'user-roles',
       where: { and: [{ municipality: { in: municipalityIds } }, { role: { equals: 'municipality_admin' } }] },
       select: { user: true, municipality: true },

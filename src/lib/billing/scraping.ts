@@ -2,6 +2,7 @@ import type { Payload, PayloadRequest } from 'payload'
 
 import { getBillingCatalog, isPackageKey, type BillingCatalog, type PackageKey } from './catalog'
 import { servicesHeld } from './status'
+import { allForReq } from '@/lib/db-parallel'
 
 /**
  * The obec's scraping add-on (Balíčky služeb: "Doplněk scraping") — whether it has it, how many
@@ -21,8 +22,8 @@ export async function scrapingLimitsOf(
   municipalityId: number,
   { catalog, req }: { catalog?: BillingCatalog; req?: PayloadRequest } = {},
 ): Promise<ScrapingLimits> {
-  const [m, c] = await Promise.all([
-    payload.findByID({
+  const [m, c] = await allForReq(req, [
+    () => payload.findByID({
       collection: 'municipalities',
       id: municipalityId,
       depth: 0,
@@ -36,7 +37,7 @@ export async function scrapingLimitsOf(
         scrapingMaxInputTokensOverride: true,
       },
     }),
-    catalog ?? getBillingCatalog(payload, req),
+    () => catalog ?? getBillingCatalog(payload, req),
   ])
   const pkg = isPackageKey(m.scrapingPackage) ? m.scrapingPackage : 's'
   return {

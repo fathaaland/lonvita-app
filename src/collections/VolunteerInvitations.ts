@@ -22,6 +22,7 @@ import { relationId } from '@/lib/relations'
 import { inSameRegion } from '@/lib/microregions'
 import { hasPoolAccessIn } from '@/lib/volunteers/pool'
 import { guardReadOnlyObec, municipalityOfEvent } from './shared/readOnlyObec'
+import { allForReq } from '@/lib/db-parallel'
 
 /** How long a note between the organizer and the volunteer may be. */
 const MESSAGE_MAX_LENGTH = 500
@@ -105,8 +106,8 @@ async function assertFreeToJoin(
   asVolunteer: boolean,
 ): Promise<void> {
   const { payload } = req
-  const [registrations, pending] = await Promise.all([
-    payload.find({
+  const [registrations, pending] = await allForReq(req, [
+    () => payload.find({
       collection: 'registrations',
       where: {
         and: [
@@ -120,7 +121,7 @@ async function assertFreeToJoin(
       overrideAccess: true,
       req,
     }),
-    payload.find({
+    () => payload.find({
       collection: 'volunteer-invitations',
       where: {
         and: [{ event: { equals: event.id } }, { volunteer: { equals: volunteerId } }, { status: { equals: 'pending' } }],

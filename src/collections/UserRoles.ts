@@ -24,6 +24,7 @@ import { findRunningEvents } from './shared/runningEvents'
 import type { OrganizationType } from '@/lib/organizations'
 import { relationId, requiredRelationNumber } from '@/lib/relations'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
+import { allForReq } from '@/lib/db-parallel'
 
 const waitingCount = (n: number) => `${n} ${n === 1 ? 'žádost' : n >= 2 && n <= 4 ? 'žádosti' : 'žádostí'}`
 
@@ -404,8 +405,8 @@ export const UserRoles: CollectionConfig = {
         if (previousDoc?.role === 'municipality_admin' && requiredRelationNumber(previousDoc.municipality) === municipalityId) return doc
 
         const userId = requiredRelationNumber(doc.user)
-        const [registrations, invitations] = await Promise.all([
-          req.payload.find({
+        const [registrations, invitations] = await allForReq(req, [
+          () => req.payload.find({
             collection: 'registrations',
             where: { and: [{ user: { equals: userId } }, { status: { in: ['pending', 'approved'] } }] },
             select: { event: true },
@@ -414,7 +415,7 @@ export const UserRoles: CollectionConfig = {
             overrideAccess: true,
             req,
           }),
-          req.payload.find({
+          () => req.payload.find({
             collection: 'volunteer-invitations',
             where: { and: [{ volunteer: { equals: userId } }, { status: { equals: 'pending' } }] },
             select: { event: true },
