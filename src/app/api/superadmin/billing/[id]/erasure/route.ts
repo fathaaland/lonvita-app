@@ -6,6 +6,7 @@ import { writeAuditLog } from '@/collections/shared/auditLog'
 import { billingStatusOf } from '@/lib/billing/status'
 import { logger, serializeError } from '@/lib/logger'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The platform's hand-given go-ahead to erase an obec for good (lib/billing/status-step): the daily job
@@ -18,7 +19,7 @@ import { consumeRateLimit } from '@/lib/security/rate-limit'
  */
 async function authorize(request: Request, id: string) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user || user.role !== 'admin') return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
   const municipalityId = Number(id)
   if (!Number.isInteger(municipalityId) || municipalityId <= 0) {

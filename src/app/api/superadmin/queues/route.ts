@@ -11,6 +11,7 @@ import {
   SMS_QUEUE_NAME,
 } from '@/lib/queue/contracts'
 import { getEmailQueue, getHeavyQueue, getQueue, getSmsQueue } from '@/lib/queue/queues'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The jobs that used up their attempts stay in each queue's failed set for a while (removeOnFail) —
@@ -30,7 +31,7 @@ const QUEUES = {
 
 async function superadmin(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   return user?.role === 'admin' ? { payload, user } : null
 }
 

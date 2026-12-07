@@ -10,6 +10,7 @@ import { canAccessMunicipality } from '@/lib/exports/access'
 import { complaintsDecidedByPlatform } from '@/lib/review-complaints'
 import { logger, serializeError } from '@/lib/logger'
 import { relationId } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 const DECISION_NOTE_MAX_LENGTH = 500
 
@@ -27,7 +28,7 @@ const DECISION_NOTE_MAX_LENGTH = 500
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as { uphold?: unknown; note?: unknown } | null

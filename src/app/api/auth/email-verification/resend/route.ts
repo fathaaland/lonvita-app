@@ -6,6 +6,7 @@ import { needsEmailVerification, sendEmailVerificationCode } from '@/lib/auth/em
 import { logger, serializeError } from '@/lib/logger'
 import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 import { consumeRateLimit, getClientIp, type RateLimitResult } from '@/lib/security/rate-limit'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * "Poslat nový kód" on onboarding's code step. Only to the signed-in account's own address, so it
@@ -20,7 +21,7 @@ const LIMITS = [
 
 export async function POST(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

@@ -16,6 +16,7 @@ import {
 import { writeAuditLog } from '@/collections/shared/auditLog'
 import { formatPragueDateTime } from '@/lib/date'
 import { relationId } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The requester turns to the obec after a spolupořadatel refused both deleting the event and
@@ -29,7 +30,7 @@ import { relationId } from '@/lib/relations'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const deletionRequest = await payload

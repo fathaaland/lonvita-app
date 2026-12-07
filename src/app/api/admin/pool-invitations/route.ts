@@ -6,6 +6,7 @@ import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
 import { notDeleted } from '@/collections/shared/softDelete'
 import { ANONYMOUS_NAME } from '@/collections/shared/anonymizeUser'
 import { relationKey } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 const CANDIDATE_LIMIT = 20
 /** Invitations listed for the obec — waiting ones, and answers from the last month. */
@@ -21,7 +22,7 @@ const RECENT_ANSWERS_DAYS = 30
  */
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const params = new URL(request.url).searchParams

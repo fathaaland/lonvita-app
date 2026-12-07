@@ -5,6 +5,7 @@ import config from '@payload-config'
 import { UNLIMITED_CAPACITY } from '@/lib/capacity'
 import { approveCandidate, type ApprovalInput } from '@/lib/import/approve'
 import { decisionErrorResponse } from '@/lib/import/routes'
+import { authUser } from '@/lib/auth/request-user'
 
 const finite = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -63,7 +64,7 @@ function parseEdits(body: Record<string, unknown>): ApprovalInput | string {
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null

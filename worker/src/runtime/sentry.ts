@@ -18,7 +18,12 @@ export const sentryEnabled = Boolean(dsn)
 
 Sentry.init({
   dsn,
-  environment: process.env.SENTRY_ENVIRONMENT ?? process.env.RAILWAY_ENVIRONMENT_NAME ?? process.env.NODE_ENV,
+  // The image sets NODE_ENV=production, so a worker run anywhere but Railway (a local container
+  // started without docker-compose's SENTRY_ENVIRONMENT) is "local", never "production".
+  environment:
+    process.env.SENTRY_ENVIRONMENT ??
+    process.env.RAILWAY_ENVIRONMENT_NAME ??
+    (process.env.NODE_ENV === 'production' ? 'local' : process.env.NODE_ENV),
   release: process.env.RAILWAY_GIT_COMMIT_SHA || undefined,
   serverName: 'lonvita-worker',
   initialScope: { tags: { service: 'worker' } },

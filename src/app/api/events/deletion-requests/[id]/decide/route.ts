@@ -23,6 +23,7 @@ import { eventCancellationDeadline } from '@/lib/eventCancellation'
 import { canCancelEvent, EVENT_CANCELLATION_CUTOFF_HOURS } from '@/lib/eventCancellation'
 import { logger, serializeError } from '@/lib/logger'
 import { relationId } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 const DECISIONS = ['approve', 'reject', 'remove-requester'] as const
 type Decision = (typeof DECISIONS)[number]
@@ -61,7 +62,7 @@ async function lockStillPending(req: PayloadRequest, id: number | string): Promi
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as { decision?: unknown } | null

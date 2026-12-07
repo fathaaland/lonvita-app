@@ -359,10 +359,15 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
 
   it("only the obec's own admins read who used how much of its package — no organizer, no other obec", async () => {
     const ask = async (who: TestUser, obec: { id: number }) => {
-      const spy = vi.spyOn(payload, 'auth').mockResolvedValueOnce({ user: { ...who, collection: 'users' } as never, permissions: {} as never } as never)
-      const response = await packageUsage(new Request('http://localhost/api/x'), { params: Promise.resolve({ id: String(obec.id) }) })
-      spy.mockRestore()
-      return response.status
+      // The routes read the signed-in user through the auth strategies (lib/auth/request-user).
+      const strategies = payload.authStrategies
+      payload.authStrategies = [{ name: 'test', authenticate: async () => ({ user: { ...who, collection: 'users' } as never }) }]
+      try {
+        const response = await packageUsage(new Request('http://localhost/api/x'), { params: Promise.resolve({ id: String(obec.id) }) })
+        return response.status
+      } finally {
+        payload.authStrategies = strategies
+      }
     }
     expect(await ask(adminA, obecA)).toBe(200)
     expect(await ask(platform, obecA)).toBe(200)

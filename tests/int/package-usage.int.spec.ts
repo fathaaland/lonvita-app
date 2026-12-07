@@ -196,15 +196,22 @@ describe("Package usage — who of the obec used how much of its packages", () =
 
   it("only the obec's admins and the platform's see it", async () => {
     const ask = async (who: { id: number; email: string } | null) => {
-      const auth = vi.spyOn(payload, 'auth').mockResolvedValueOnce({
-        user: who ? ({ ...who, role: 'user', collection: 'users' } as never) : null,
-        permissions: {} as never,
-      } as never)
-      const response = await GET(new Request('http://test.local/api/municipalities/x/package-usage'), {
-        params: Promise.resolve({ id: String(obec.id) }),
-      })
-      auth.mockRestore()
-      return response.status
+      // The routes read the signed-in user through the auth strategies (lib/auth/request-user).
+      const strategies = payload.authStrategies
+      payload.authStrategies = [
+        {
+          name: 'test',
+          authenticate: async () => ({ user: who ? ({ ...who, role: 'user', collection: 'users' } as never) : null }),
+        },
+      ]
+      try {
+        const response = await GET(new Request('http://test.local/api/municipalities/x/package-usage'), {
+          params: Promise.resolve({ id: String(obec.id) }),
+        })
+        return response.status
+      } finally {
+        payload.authStrategies = strategies
+      }
     }
     expect(await ask(admin)).toBe(200)
     expect(await ask(otherAdmin)).toBe(403)

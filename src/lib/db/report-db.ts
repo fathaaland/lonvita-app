@@ -2,6 +2,7 @@ import { drizzle } from '@payloadcms/db-postgres/drizzle/node-postgres'
 import { Pool } from 'pg'
 
 import { withVerifiedTls } from './connection-string'
+import { handleIdlePoolErrors } from './pool-errors'
 
 import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
@@ -25,17 +26,19 @@ let replica: ReportDb | null | undefined
 export function reportDb(payload: Payload): ReportDb {
   if (replica === undefined) {
     const url = replicaUrl()
-    replica = url
-      ? drizzle(
-          new Pool({
-            connectionString: withVerifiedTls(url),
-            // A few overview requests at a time — small, like the main pool on serverless.
-            max: Number(process.env.DATABASE_READ_POOL_MAX) || 3,
-            connectionTimeoutMillis: 10_000,
-            idleTimeoutMillis: process.env.VERCEL ? 10_000 : 30_000,
-          }),
-        )
-      : null
+    if (url) {
+      const pool = new Pool({
+        connectionString: withVerifiedTls(url),
+        // A few overview requests at a time — small, like the main pool on serverless.
+        max: Number(process.env.DATABASE_READ_POOL_MAX) || 3,
+        connectionTimeoutMillis: 10_000,
+        idleTimeoutMillis: process.env.VERCEL ? 10_000 : 30_000,
+      })
+      handleIdlePoolErrors(pool, 'replica')
+      replica = drizzle(pool)
+    } else {
+      replica = null
+    }
   }
   return replica ?? (payload.db as unknown as PostgresAdapter).drizzle
 }

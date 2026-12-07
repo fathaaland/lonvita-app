@@ -4,6 +4,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { canAccessOrganization } from '@/lib/exports/access'
 import { summarizeOrganizationFeedback } from '@/lib/organization-feedback'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * What the participants said about the events an organization runs or co-organizes — only in
@@ -17,7 +18,7 @@ import { summarizeOrganizationFeedback } from '@/lib/organization-feedback'
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const access = await canAccessOrganization(payload, user, id)

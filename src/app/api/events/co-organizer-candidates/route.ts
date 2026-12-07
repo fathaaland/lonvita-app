@@ -6,6 +6,7 @@ import { mayEditEvent } from '@/collections/Events'
 import { notDeleted } from '@/collections/shared/softDelete'
 import { regionMunicipalityIds } from '@/lib/microregions'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
+import { authUser } from '@/lib/auth/request-user'
 
 const ORGANIZING_ROLES = ['municipality_admin', 'organizer'] as const
 
@@ -24,7 +25,7 @@ const ORGANIZING_ROLES = ['municipality_admin', 'organizer'] as const
  */
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user: actor } = await payload.auth({ headers: request.headers })
+  const { user: actor } = await authUser(payload, request.headers)
   if (!actor) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

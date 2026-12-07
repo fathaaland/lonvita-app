@@ -4,6 +4,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { brokenPairs, jointEventsAcross } from '@/collections/Microregions'
 import { relationId } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * What saving (or deleting) a mikroregion would touch — the upcoming events co-organized across obce
@@ -15,7 +16,7 @@ import { relationId } from '@/lib/relations'
  */
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (user?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const params = new URL(request.url).searchParams

@@ -8,6 +8,7 @@ import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 import { INVALID_PHONE_MESSAGE, PHONE_TAKEN_MESSAGE, toE164 } from '@/lib/phone'
 import { isPhoneTaken } from '@/collections/Profiles'
 import { isValidEmail, isValidPassword } from '@/lib/validation'
+import { authUser } from '@/lib/auth/request-user'
 
 const GENDERS = ['zena', 'muz', 'jine', 'neuvedeno'] as const
 
@@ -30,7 +31,7 @@ type CreateUserBody = {
 export async function POST(request: Request) {
   const payload = await getPayload({ config })
 
-  const { user: actor } = await payload.auth({ headers: request.headers })
+  const { user: actor } = await authUser(payload, request.headers)
   if (!actor || actor.role !== 'admin') {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }

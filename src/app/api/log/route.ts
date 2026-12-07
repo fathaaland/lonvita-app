@@ -6,6 +6,7 @@ import config from '@payload-config'
 import { logger } from '@/lib/logger'
 import { acceptCorrelationId, correlationIdFromHeaders } from '@/lib/logger/correlation'
 import { consumeRateLimit, getClientIp } from '@/lib/security/rate-limit'
+import { authUser } from '@/lib/auth/request-user'
 
 /** Everything here arrives from a browser that can send whatever it likes, so the body is
  * capped before parsing and every field is length-bounded after it. */
@@ -47,7 +48,7 @@ const resolveReporter = async (request: Request) => {
 
   try {
     const payload = await getPayload({ config })
-    const { user } = await payload.auth({ headers: request.headers })
+    const { user } = await authUser(payload, request.headers)
     return user ? { userId: user.id, userEmail: user.email, userRole: user.role } : null
   } catch {
     return null

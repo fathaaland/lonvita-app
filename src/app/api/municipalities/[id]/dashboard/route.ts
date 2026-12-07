@@ -5,6 +5,7 @@ import config from '@payload-config'
 import { computeMunicipalityDashboard } from '@/lib/dashboard'
 import { canAccessMunicipality } from '@/lib/exports/access'
 import { loadFeedback, loadMunicipalityExportData } from '@/lib/exports/load'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The obec's dashboard (admin-obce): its overview for every period, the community report and the
@@ -17,7 +18,7 @@ import { loadFeedback, loadMunicipalityExportData } from '@/lib/exports/load'
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (!/^\d+$/.test(id) || !(await canAccessMunicipality(payload, user, id))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

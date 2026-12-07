@@ -4,6 +4,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { decisionErrorResponse } from '@/lib/import/routes'
 import { applySourceChanges, dismissSyncNotices } from '@/lib/import/sync'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * What the owner decides about a taken-over event its source changed (lib/import/sync): take the
@@ -14,7 +15,7 @@ import { applySourceChanges, dismissSyncNotices } from '@/lib/import/sync'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as { action?: unknown } | null

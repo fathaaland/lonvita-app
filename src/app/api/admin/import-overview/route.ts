@@ -6,6 +6,7 @@ import { pragueMonthStart } from '@/lib/import/usage'
 import { getCostByMunicipality } from '@/lib/usage/dashboard-aggregation'
 import { logger, serializeError } from '@/lib/logger'
 import { relationNumber } from '@/lib/relations'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * Importing events across the platform, for its admins (the superadmin panel's Import tab): the AI
@@ -16,7 +17,7 @@ import { relationNumber } from '@/lib/relations'
  */
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user || user.role !== 'admin') {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }

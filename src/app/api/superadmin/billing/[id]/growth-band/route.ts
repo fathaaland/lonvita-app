@@ -4,6 +4,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { decideGrowthBand } from '@/lib/billing/licence-tier'
 import { logger, serializeError } from '@/lib/logger'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * A superadmin approves or rejects a proposed raise of the obec's growth band — only then is the
@@ -14,7 +15,7 @@ import { logger, serializeError } from '@/lib/logger'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user || user.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const municipalityId = Number(id)
   if (!Number.isInteger(municipalityId) || municipalityId <= 0) {

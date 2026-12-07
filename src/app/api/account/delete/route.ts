@@ -8,6 +8,7 @@ import {
   findMunicipalitiesSolelyAdministeredBy,
 } from '@/collections/shared/anonymizeUser'
 import { ACCOUNT_DELETION_CONFIRMATION } from '@/lib/accountDeletion'
+import { authUser } from '@/lib/auth/request-user'
 
 /** Longer than the project's default (Vercel → Settings → Functions): Anonymizes an account across every table it touches. */
 export const maxDuration = 60
@@ -21,7 +22,7 @@ export const maxDuration = 60
  */
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const [blockingEvents, soleAdminOf] = await Promise.all([
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = (await request.json().catch(() => null)) as { confirm?: unknown } | null

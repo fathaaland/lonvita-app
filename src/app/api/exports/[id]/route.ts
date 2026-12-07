@@ -5,6 +5,7 @@ import config from '@payload-config'
 import { findViewableExport } from '@/lib/exports/access'
 
 import type { ExportStatusResponse } from '@/lib/exports/contracts'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * Where a requested export is at — polled by `useExport` until it settles.
@@ -14,7 +15,7 @@ import type { ExportStatusResponse } from '@/lib/exports/contracts'
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const record = await findViewableExport(payload, user, id)

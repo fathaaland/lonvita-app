@@ -6,6 +6,7 @@ import { findViewableExport } from '@/lib/exports/access'
 import { presignExportDownload } from '@/lib/exports/storage'
 import { writeAuditLog } from '@/collections/shared/auditLog'
 import { logger } from '@/lib/logger'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * Hands out a finished export: checks the owner, then redirects to a presigned S3 URL that lives
@@ -27,7 +28,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       ? NextResponse.redirect(new URL(`/export-nedostupny?duvod=${reason}`, request.url), 302)
       : NextResponse.json({ error }, { status })
 
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) {
     if (isPageVisit) {
       const back = encodeURIComponent(`/api/exports/${id}/download`)

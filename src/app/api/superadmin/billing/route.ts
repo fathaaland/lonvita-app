@@ -5,6 +5,7 @@ import config from '@payload-config'
 import { billingCsv, billingRowsFor, isMonthKey } from '@/lib/billing/report'
 import { pragueMonthKey } from '@/lib/billing/period'
 import { logger, serializeError } from '@/lib/logger'
+import { authUser } from '@/lib/auth/request-user'
 
 /** Longer than the project's default (Vercel → Settings → Functions): Billing aggregates for every obec. */
 export const maxDuration = 60
@@ -17,7 +18,7 @@ export const maxDuration = 60
  */
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user || user.role !== 'admin')
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 

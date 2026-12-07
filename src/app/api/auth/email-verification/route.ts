@@ -6,6 +6,7 @@ import { checkEmailCode, markEmailVerified, needsEmailVerification } from '@/lib
 import { logger, serializeError } from '@/lib/logger'
 import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The e-mail code step of onboarding (lib/auth/email-verification), for the signed-in account.
@@ -27,7 +28,7 @@ const MESSAGES = {
 
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

@@ -4,6 +4,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { rejectCandidate } from '@/lib/import/approve'
 import { decisionErrorResponse } from '@/lib/import/routes'
+import { authUser } from '@/lib/auth/request-user'
 
 /**
  * The obec's admin sets an imported event aside — it won't come back on the next pass over its source.
@@ -13,7 +14,7 @@ import { decisionErrorResponse } from '@/lib/import/routes'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   try {

@@ -6,6 +6,7 @@ import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
 import { notDeleted } from '@/collections/shared/softDelete'
 import { sendNotification } from '@/collections/shared/notify'
 import { helpingOnEvents, organizesSomewhere, toVolunteerCards, volunteerReachOf } from '@/lib/volunteers/pool'
+import { authUser } from '@/lib/auth/request-user'
 
 type Body = {
   userId?: number
@@ -21,7 +22,7 @@ type Body = {
  */
 export async function GET(request: Request) {
   const payload = await getPayload({ config })
-  const { user: actor } = await payload.auth({ headers: request.headers })
+  const { user: actor } = await authUser(payload, request.headers)
   if (!actor) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   const payload = await getPayload({ config })
-  const { user: actor } = await payload.auth({ headers: request.headers })
+  const { user: actor } = await authUser(payload, request.headers)
   if (!actor) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

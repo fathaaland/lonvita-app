@@ -3,6 +3,7 @@ import { getPayload } from 'payload'
 
 import config from '@payload-config'
 import { logger, serializeError } from '@/lib/logger'
+import { authUser } from '@/lib/auth/request-user'
 
 const REVIEW_STATUSES = ['ok', 'problem'] as const
 const NOTE_MAX_LENGTH = 500
@@ -17,7 +18,7 @@ const NOTE_MAX_LENGTH = 500
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: request.headers })
+  const { user } = await authUser(payload, request.headers)
   if (!user || user.role !== 'admin')
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const runId = Number(id)
