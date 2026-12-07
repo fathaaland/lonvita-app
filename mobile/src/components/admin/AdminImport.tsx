@@ -849,6 +849,7 @@ function CandidateRow({
   setNotice: (notice: Notice) => void
 }) {
   const [busy, setBusy] = useState(false)
+  const router = useRouter()
   const ready = isReadyToApprove(candidate.warnings)
   const origin =
     candidate.origin === 'text'
@@ -929,6 +930,13 @@ function CandidateRow({
             onPress={() => void decide(true)}
           />
         ) : null}
+        <Button
+          label={ready ? 'Upravit a převzetí' : 'Doplnit a převzít'}
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          onPress={() => void router.push(`/import-candidate/${candidate.id}`)}
+        />
         <Button
           label="Zamítnout"
           variant="ghost"

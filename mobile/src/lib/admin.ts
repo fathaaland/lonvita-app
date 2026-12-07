@@ -928,6 +928,8 @@ export type ImportCandidateRow = {
   starts_at: string
   time_known: boolean
   ends_at: string | null
+  lat: number | null
+  lng: number | null
   location_text: string | null
   detail_url: string | null
   category_ids: string[]
@@ -937,6 +939,9 @@ export type ImportCandidateRow = {
   origin: 'source' | 'text' | 'file'
   origin_label: string | null
   duplicate_of: string | null
+  municipality_id: string
+  /** Found for an organizer: taken over as their organization, not as the obec. */
+  organization_id: string | null
 }
 
 type RawImportCandidate = {
@@ -946,6 +951,8 @@ type RawImportCandidate = {
   startsAt: string
   timeKnown?: boolean | null
   endsAt?: string | null
+  lat?: number | null
+  lng?: number | null
   locationText?: string | null
   detailUrl?: string | null
   categories?: (number | { id: number })[] | null
@@ -955,6 +962,8 @@ type RawImportCandidate = {
   origin: ImportCandidateRow['origin']
   originLabel?: string | null
   duplicateOf?: RawRelation
+  municipality?: RawRelation
+  organization?: RawRelation
 }
 
 const mapImportCandidate = (candidate: RawImportCandidate): ImportCandidateRow => ({
@@ -964,6 +973,8 @@ const mapImportCandidate = (candidate: RawImportCandidate): ImportCandidateRow =
   starts_at: candidate.startsAt,
   time_known: candidate.timeKnown !== false,
   ends_at: candidate.endsAt ?? null,
+  lat: candidate.lat ?? null,
+  lng: candidate.lng ?? null,
   location_text: candidate.locationText ?? null,
   detail_url: candidate.detailUrl ?? null,
   category_ids: (candidate.categories ?? [])
@@ -975,6 +986,8 @@ const mapImportCandidate = (candidate: RawImportCandidate): ImportCandidateRow =
   origin: candidate.origin,
   origin_label: candidate.originLabel ?? null,
   duplicate_of: relationId(candidate.duplicateOf),
+  municipality_id: relationId(candidate.municipality) ?? '',
+  organization_id: relationId(candidate.organization),
 })
 
 /** The obec's candidates still waiting for a decision whose start is ahead, soonest first. */
@@ -999,6 +1012,68 @@ export async function loadPendingImportCandidates(
 export async function approveImportCandidate(id: string): Promise<string> {
   const result = await api.post<{ eventId: number }>(`/import/candidates/${id}/approve`, {})
   return String(result.eventId)
+}
+
+/** The form's values when the admin edits the event before taking it over. */
+export type ImportApprovalEdits = {
+  title: string
+  description: string
+  dateTime: string
+  endDateTime: string | null
+  locationText: string
+  lat: number
+  lng: number
+  categoryIds: number[]
+  capacity: number
+  registrationApprovalMode: 'auto' | 'manual'
+  accessibilityTags: string[]
+  imageId: string | null
+  imagePositionX: number
+  imagePositionY: number
+  isVolunteering: boolean
+  isPaid: boolean
+  priceCents: number | null
+}
+
+/** Take over one imported event, optionally edited first. Returns the new event's id. */
+export async function approveImportCandidateWithEdits(
+  id: string,
+  edits: ImportApprovalEdits,
+): Promise<string> {
+  const result = await api.post<{ eventId: number }>(
+    `/import/candidates/${id}/approve`,
+    {
+      title: edits.title,
+      description: edits.description,
+      dateTime: edits.dateTime,
+      endDateTime: edits.endDateTime,
+      locationText: edits.locationText,
+      lat: edits.lat,
+      lng: edits.lng,
+      categoryIds: edits.categoryIds,
+      capacity: edits.capacity,
+      registrationApprovalMode: edits.registrationApprovalMode,
+      accessibilityTags: edits.accessibilityTags,
+      imageId: edits.imageId ? Number(edits.imageId) : null,
+      imagePositionX: edits.imagePositionX,
+      imagePositionY: edits.imagePositionY,
+      isVolunteering: edits.isVolunteering,
+      isPaid: edits.isPaid,
+      priceCents: edits.priceCents,
+    },
+  )
+  return String(result.eventId)
+}
+
+/** Load one import candidate, including its lat/lng and municipality — for editing before takeover. */
+export async function getImportCandidate(id: string): Promise<ImportCandidateRow | null> {
+  try {
+    return await api.get<ImportCandidateRow>(`/event-import-candidates/${id}?depth=0`)
+  } catch (cause) {
+    const status = (cause as { status?: number }).status
+    if (status === 404) return null
+    throw cause
+  }
 }
 
 export async function approveImportCandidates(

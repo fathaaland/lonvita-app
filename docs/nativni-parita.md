@@ -165,7 +165,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Dobrovolníci obce | ✅ | ✅ pool, hledání, odebírání, pozvánky i pozvání na akci | ✅ |
 | Nastavení obce a služeb | ✅ | ✅ pravidla zakládání, balíčky jen pro čtení | ✅ |
 | Balíčky, SMS, import AI | ✅ | 🟡 přehled čerpání; objednávky dělá provozovatel | 🟡 |
-| Import akcí | ✅ | 🟡 zdroje, ruční text i soubor, převzetí, hromadné převzetí a změny z webu; úprava před převzetím chybí | 🟡 |
+| Import akcí | ✅ | 🟡 zdroje, ruční text i soubor, převzetí, hromadné převzetí, editace před převzetím a změny z webu | 🟡 |
 | Export dat obce | ✅ | ✅ ZIP ke stažení a sdílení | ✅ |
 | Mikroregiony | ✅ | ✅ upozornění na sdílení a přehled obcí | ✅ |
 | Fakturace / licence | ✅ | ✅ stav licence, balíčky a čerpání jen pro čtení | ✅ |
