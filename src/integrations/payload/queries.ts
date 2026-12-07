@@ -1571,9 +1571,12 @@ export async function updateProfile(
   return mapProfile(doc)
 }
 
-/** Uploads a new profile photo and puts it on the profile. */
-export async function setProfileAvatar(profileId: string, file: File, alt: string): Promise<void> {
-  const uploaded = await uploadFile<{ id: number }>('media', file, { alt })
+const PROFILE_PHOTO_ALT = 'Profilová fotka'
+
+/** Uploads a new profile photo and puts it on the profile. Its alt is neutral, never the person's
+ * name: media rows are readable by id, which would make the uploads a directory of names. */
+export async function setProfileAvatar(profileId: string, file: File): Promise<void> {
+  const uploaded = await uploadFile<{ id: number }>('media', file, { alt: PROFILE_PHOTO_ALT })
   await patch(`/profiles/${profileId}`, { avatar: uploaded.id })
 }
 

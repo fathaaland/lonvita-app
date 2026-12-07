@@ -122,7 +122,8 @@ export default function PrivacyPolicyPage() {
         <p>
           Používáme jen technické cookies nezbytné pro přihlášení a bezpečnost (relace, identifikátor požadavku pro
           dohledání chyb). Nastavení vzhledu (velikost písma, kontrast, tmavý režim) zůstává jen ve vašem prohlížeči. Neměříme návštěvnost reklamními nástroji ani vás
-          nesledujeme napříč weby.
+          nesledujeme napříč weby. Mapa Google v detailu akce se načte až po kliknutí na Zobrazit mapu; teprve
+          tehdy může Google uložit své cookies.
         </p>
       </section>
     </LegalDocument>

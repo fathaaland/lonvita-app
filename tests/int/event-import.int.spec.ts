@@ -31,6 +31,7 @@ import {
   isAllowedByRobots,
   isPublicAddress,
   fetchForBrowser,
+  matchesRobotsPattern,
   normalizeSourceUrl,
   parseRobots,
   sniffFileType,
@@ -70,6 +71,34 @@ import { ImportAiError, ImportAiUnavailableError, MISCONFIGURED_MESSAGE } from '
 const STAMP = Date.now()
 const today = pragueToday()
 const inDays = (n: number) => addDays(today, n)
+
+// Security audit run-3 (N6): a site's robots.txt decides the patterns; a `*` → `.*` regex
+// backtracked exponentially on one like `/a*a*a*b` and froze the worker.
+describe('Import — robots.txt matching runs in bounded time', () => {
+  it('keeps the RFC 9309 semantics', () => {
+    expect(matchesRobotsPattern('/admin', '/admin/x')).toBe(true)
+    expect(matchesRobotsPattern('/admin', '/adm')).toBe(false)
+    expect(matchesRobotsPattern('/*.pdf$', '/a/b.pdf')).toBe(true)
+    expect(matchesRobotsPattern('/*.pdf$', '/a/b.pdf?x=1')).toBe(false)
+    expect(matchesRobotsPattern('/a*b*c', '/a__b__c__')).toBe(true)
+    expect(matchesRobotsPattern('/a*b*c', '/a__c__b')).toBe(false)
+    expect(matchesRobotsPattern('/x$y', '/x$y/z')).toBe(true)
+    expect(matchesRobotsPattern('*', '/')).toBe(true)
+  })
+
+  it('a hostile pattern against a long path no longer freezes the worker', () => {
+    const rules = parseRobots(`User-agent: *\nDisallow: /${'a*'.repeat(30)}b`)
+    const started = performance.now()
+    expect(isAllowedByRobots(rules, `/${'a'.repeat(5000)}`)).toBe(true)
+    expect(performance.now() - started).toBeLessThan(200)
+  })
+
+  it('a robots.txt too large to evaluate keeps us out', () => {
+    const many = Array.from({ length: 501 }, (_, i) => `Disallow: /p${i}`).join('\n')
+    expect(isAllowedByRobots(parseRobots(`User-agent: *\n${many}`), '/kalendar')).toBe(false)
+    expect(isAllowedByRobots(parseRobots(`User-agent: *\nDisallow: /${'x'.repeat(300)}`), '/kalendar')).toBe(false)
+  })
+})
 
 describe('Import — fetching only from the public internet', () => {
   it('the import browser never sends a request that changes something', async () => {
