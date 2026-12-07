@@ -550,3 +550,241 @@ export async function updateMicroregion(
 export async function deleteMicroregion(regionId: string): Promise<void> {
   await api.del(`/microregions/${regionId}`)
 }
+
+// --- Fakturace (billing) ------------------------------------------------------------------
+
+export type BillingStatus = 'active' | 'read_only' | 'suspended' | 'terminated'
+
+export type SuperAdminBillingRow = {
+  municipality_id: number
+  name: string
+  billing_status: BillingStatus
+  population: number | null
+  active_users: number
+  included_users: number | null
+  snapshot_users: number | null
+  tier: number | null
+  tier_manual: boolean
+  licence_yearly_czk: number | null
+  in_trial: boolean
+  sms_package: string | null
+  sms_quota: number | null
+  sms_parts_month: number
+  sms_overage_parts_month: number
+  scraping_package: string | null
+  scraping_frequency: string | null
+  enabled_sources: number
+  max_sources: number | null
+  ai_cost_usd_month: number
+  yearly_total_czk: number | null
+}
+
+export type SuperAdminBillingOverview = {
+  month: string
+  rows: SuperAdminBillingRow[]
+}
+
+export async function loadSuperAdminBilling(month?: string): Promise<SuperAdminBillingOverview> {
+  const params = new URLSearchParams()
+  if (month) params.set('month', month)
+  return api.get<SuperAdminBillingOverview>(`/superadmin/billing?${params.toString()}`)
+}
+
+/** One obec in detail: settings, snapshots, sources, runs, audit. */
+export type SuperAdminBillingService = {
+  billing_status: BillingStatus
+  billing_status_changed_at: string | null
+  billing_next_step_at: string | null
+  licence: {
+    period_start: string
+    period_end: string
+    period_custom: boolean
+    paid_until: string | null
+    lapsed: boolean
+    population: number | null
+    population_year: number | null
+    active_users: number
+    included_users: number | null
+    base_tier: number | null
+    tier: number | null
+    tier_manual: boolean
+    tier_fixed_for_year: boolean
+    growth_steps: number
+    next_tier: number | null
+    tier_range: string | null
+    next_tier_range: string | null
+    in_trial: boolean
+    trial_ends_at: string | null
+    yearly_price_czk: number | null
+    list_price_czk: number | null
+    floor_czk: number | null
+    below_floor: boolean
+    custom_price: boolean
+    implementation_fee_czk: number | null
+    contract_year: number | null
+    missing: string[]
+  }
+  sms: {
+    enabled: boolean
+    package: string
+    quota: number
+    hard_limit: number
+    used_parts: number
+    overage_parts: number
+    yearly_price_czk: number | null
+    overage_price_czk: number | null
+  }
+}
+
+export type SuperAdminBillingSnapshot = {
+  month: string
+  active_users: number
+  taken_at: string
+  by_hand: boolean
+}
+
+export type SuperAdminBillingSource = {
+  id: number
+  url: string
+  label: string
+  enabled: boolean
+  last_run_at: string | null
+  last_error: string | null
+  created_at: string
+  created_by: string | null
+}
+
+export type SuperAdminBillingRun = {
+  id: number
+  started_at: string
+  source: string | null
+  trigger: string
+  status: string
+  found: number
+  created: number
+  input_tokens: number
+  output_tokens: number
+  error: string | null
+  error_code: string | null
+  review_status: 'ok' | 'problem' | null
+  review_note: string | null
+}
+
+export type SuperAdminBillingAuditEntry = {
+  id: number
+  at: string
+  actor: string | null
+  changes: Record<string, { from: unknown; to: unknown }>
+}
+
+export type SuperAdminBillingDetail = {
+  settings: SuperAdminBillingService
+  erasure_confirmed: boolean
+  services: SuperAdminBillingService
+  snapshots: SuperAdminBillingSnapshot[]
+  sources: SuperAdminBillingSource[]
+  runs: SuperAdminBillingRun[]
+  audit: SuperAdminBillingAuditEntry[]
+}
+
+export async function loadSuperAdminBillingDetail(
+  municipalityId: string,
+): Promise<SuperAdminBillingDetail> {
+  return api.get<SuperAdminBillingDetail>(`/superadmin/billing/${municipalityId}`)
+}
+
+/** The superadmin counts this obec's active users now and keeps the snapshot. */
+export async function takeSuperAdminSnapshot(
+  municipalityId: string,
+): Promise<{ month: string; active_users: number }> {
+  return api.post<{ month: string; active_users: number }>(
+    `/superadmin/billing/${municipalityId}/snapshot`,
+    {},
+  )
+}
+
+/** Confirms erasure of a terminated obec (type its exact name). Withdraw with DELETE. */
+export async function confirmSuperAdminErasure(
+  municipalityId: string,
+  confirmName: string,
+): Promise<{ confirmed: boolean }> {
+  return api.post<{ confirmed: boolean }>(
+    `/superadmin/billing/${municipalityId}/erasure`,
+    { confirmName },
+  )
+}
+
+export async function withdrawSuperAdminErasure(municipalityId: string): Promise<void> {
+  await api.del(`/superadmin/billing/${municipalityId}/erasure`)
+}
+
+// --- Compliance ---------------------------------------------------------------------------
+
+export async function runSuperAdminComplianceCheck(): Promise<{ queued: boolean }> {
+  return api.post<{ queued: boolean }>('/superadmin/compliance/check', {})
+}
+
+// --- Audit log ----------------------------------------------------------------------------
+
+export type SuperAdminAuditFilters = {
+  action?: string
+  actor?: string
+  municipality?: string
+  target?: string
+  outcome?: 'success' | 'failure'
+  from?: string
+  to?: string
+}
+
+export type SuperAdminAuditRow = {
+  id: number
+  at: string
+  action: string
+  outcome: string
+  actor: string | null
+  actor_id: number | null
+  municipality: string | null
+  target_collection: string
+  target_id: string
+  ip_address: string | null
+  user_agent: string | null
+  correlation_id: string | null
+  metadata: unknown
+}
+
+export type SuperAdminAuditResult = {
+  rows: SuperAdminAuditRow[]
+  total_docs: number
+}
+
+export async function loadSuperAdminAuditLog(
+  filters: SuperAdminAuditFilters,
+  page = 1,
+): Promise<SuperAdminAuditResult> {
+  const params = new URLSearchParams({ page: String(page), limit: '50' })
+  if (filters.action) params.set('action', filters.action)
+  if (filters.actor) params.set('actor', filters.actor)
+  if (filters.municipality) params.set('municipality', filters.municipality)
+  if (filters.target) params.set('target', filters.target)
+  if (filters.outcome) params.set('outcome', filters.outcome)
+  if (filters.from) params.set('from', filters.from)
+  if (filters.to) params.set('to', filters.to)
+  return api.get<SuperAdminAuditResult>(`/superadmin/audit-log?${params.toString()}`)
+}
+
+// --- Ops alert test -----------------------------------------------------------------------
+
+export type SuperAdminOpsAlertConfigured = {
+  discord: boolean
+  email: boolean
+}
+
+export async function sendSuperAdminOpsAlertTest(): Promise<{
+  sent: boolean
+  configured: SuperAdminOpsAlertConfigured
+}> {
+  return api.post<{
+    sent: boolean
+    configured: SuperAdminOpsAlertConfigured
+  }>('/superadmin/ops-alert-test', {})
+}

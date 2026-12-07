@@ -16,7 +16,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | 1 | Plná parita účastníka | 🟡 |
 | 2 | Organizátor | 🟡 |
 | 3 | Správce obce | ✅ (čeká na device test) |
-| 4 | Superadmin, billing, audit, compliance, import | 🟡 |
+| 4 | Superadmin, billing, audit, compliance, import | 🟡 (obce, uživatelé, role, žádosti, organizace, mikroregiony, import, fakturace, compliance, audit, ops alert) |
 
 ---
 
@@ -181,9 +181,10 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Anonymizace účtu | ✅ | ✅ | ✅ |
 | Žádosti napříč obcemi | ✅ | ✅ role, spolupořádání, stížnosti i obce bez správce | ✅ |
 | Organizace | ✅ | ✅ seznam, filtr, vytvoření, úprava i smazání | ✅ |
-| Compliance | ✅ | ⬜ | ⬜ |
-| Fakturace, snapshoty, erasure | ✅ | ⬜ | ⬜ |
-| Audit log | ✅ | ⬜ | ⬜ |
+| Compliance | ✅ | ✅ jednorázová kontrola předpisů | ✅ |
+| Fakturace | ✅ | ✅ přehled obcí, detail licence, snímek uživatelů, smazání | ✅ |
+| Auditní log | ✅ | ✅ filtry, stránkování, export do CSV | ✅ |
+| Ops alert test | ✅ | ✅ testovací alert na Discorde/e-mailu | ✅ |
 | Import runs | ✅ | 🟡 přehled zdrojů, nákladů AI a vypínače; log běhů chybí | 🟡 |
 | Mikroregiony, dopad | ✅ | 🟡 seznam, vytváření a úprava s upozorněním na společné akce; mapa akcí chybí | 🟡 |
 | Usage dashboard | ✅ | ⬜ | ⬜ |

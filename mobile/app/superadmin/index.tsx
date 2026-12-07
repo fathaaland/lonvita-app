@@ -14,6 +14,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { AppHeader } from '@/components/AppHeader'
 import { EmptyState } from '@/components/EmptyState'
 import { SignInPrompt } from '@/components/SignInPrompt'
+import { SuperadminBilling } from '@/components/superadmin/SuperadminBilling'
+import { SuperadminAudit, SuperadminCompliance, SuperadminOpsAlert } from '@/components/superadmin/SuperadminAudit'
 import { SuperadminImport } from '@/components/superadmin/SuperadminImport'
 import { SuperadminMicroregions } from '@/components/superadmin/SuperadminMicroregions'
 import { SuperadminMunicipalities } from '@/components/superadmin/SuperadminMunicipalities'
@@ -36,16 +38,22 @@ type Tab =
   | 'users'
   | 'organizations'
   | 'microregions'
+  | 'billing'
   | 'import'
   | 'requests'
+  | 'compliance'
+  | 'ops-alert'
 
 const TABS: { value: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'municipalities', label: 'Obce', icon: 'business-outline' },
   { value: 'users', label: 'Uživatelé', icon: 'people-outline' },
   { value: 'organizations', label: 'Organizace', icon: 'storefront-outline' },
   { value: 'microregions', label: 'Mikroregiony', icon: 'git-network-outline' },
+  { value: 'billing', label: 'Fakturace', icon: 'card-outline' },
   { value: 'import', label: 'Import akcí', icon: 'download-outline' },
   { value: 'requests', label: 'Žádosti', icon: 'clipboard-outline' },
+  { value: 'compliance', label: 'Compliance', icon: 'shield-checkmark-outline' },
+  { value: 'ops-alert', label: 'Ops alert test', icon: 'alert-circle-outline' },
 ]
 
 /** The platform superadmin (Users.role === 'admin') — obce and people across the whole platform.
@@ -190,11 +198,17 @@ export default function SuperadminScreen() {
           <SuperadminMicroregions municipalities={municipalities} />
         ) : tab === 'import' ? (
           <SuperadminImport />
+        ) : tab === 'billing' ? (
+          <SuperadminBilling />
         ) : tab === 'requests' ? (
           <SuperadminRequests
             municipalities={municipalities}
             onPendingCountChange={setPendingRequests}
           />
+        ) : tab === 'compliance' ? (
+          <SuperadminCompliance />
+        ) : tab === 'ops-alert' ? (
+          <SuperadminOpsAlert />
         ) : (
           <SuperadminUsers
             users={users}
