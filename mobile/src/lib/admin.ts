@@ -185,7 +185,7 @@ export async function loadMunicipalityDashboard(
 }
 
 /** Names for a set of accounts, read from their profiles — the request rows only carry user ids. */
-async function namesByUserIds(userIds: string[]): Promise<Map<string, string>> {
+export async function namesByUserIds(userIds: string[]): Promise<Map<string, string>> {
   const ids = Array.from(new Set(userIds.filter(Boolean)))
   if (ids.length === 0) return new Map()
   const params = new URLSearchParams({ depth: '0', limit: String(Math.max(ids.length, 100)) })
@@ -411,6 +411,8 @@ export type ReviewComplaintRow = {
   complainant_name: string
   reason: string
   created_at: string
+  /** Which obec the complaint belongs to — the platform queue (and the obec's own) say so. */
+  municipality_id?: string | null
 }
 
 export async function loadReviewComplaints(
@@ -734,6 +736,7 @@ export const IMPORT_LIMITS = {
   textMaxChars: 50_000,
   fileMaxBytes: 4 * 1024 * 1024,
   runStaleMinutes: 15,
+  failuresBeforePause: 7,
 } as const
 
 export const IMPORT_WARNINGS: Record<string, string> = {
@@ -873,6 +876,49 @@ export async function deleteImportSource(sourceId: string): Promise<void> {
 
 export async function runImportSource(sourceId: string): Promise<void> {
   await api.post(`/import/sources/${sourceId}/run`)
+}
+
+export type ImportOverviewMunicipality = {
+  id: string
+  name: string
+  /** What its AI calls cost us this month (USD) — internal, never billed. */
+  spent_usd: number
+  pending_candidates: number
+  sources: ImportSourceRow[]
+}
+
+export type ImportOverview = {
+  ai_enabled: boolean
+  municipalities: ImportOverviewMunicipality[]
+}
+
+/** The platform's import tab: the AI switch and per obec its sources, cost and pending events. */
+export async function loadImportOverview(): Promise<ImportOverview> {
+  const result = await api.get<{
+    aiEnabled: boolean
+    municipalities: {
+      id: number
+      name: string
+      spentUsd: number
+      pendingCandidates: number
+      sources: RawImportSource[]
+    }[]
+  }>('/admin/import-overview')
+  return {
+    ai_enabled: result.aiEnabled,
+    municipalities: result.municipalities.map((municipality) => ({
+      id: String(municipality.id),
+      name: municipality.name,
+      spent_usd: municipality.spentUsd,
+      pending_candidates: municipality.pendingCandidates,
+      sources: municipality.sources.map(mapImportSource),
+    })),
+  }
+}
+
+/** Every AI read on the platform on or off (ImportSettings). */
+export async function setImportAiEnabled(aiEnabled: boolean): Promise<void> {
+  await api.post('/globals/import-settings', { aiEnabled })
 }
 
 export type ImportCandidateRow = {

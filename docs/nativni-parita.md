@@ -16,7 +16,7 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | 1 | Plná parita účastníka | 🟡 |
 | 2 | Organizátor | 🟡 |
 | 3 | Správce obce | ✅ (čeká na device test) |
-| 4 | Superadmin, billing, audit, compliance, import | ⬜ |
+| 4 | Superadmin, billing, audit, compliance, import | 🟡 |
 
 ---
 
@@ -179,12 +179,13 @@ Legenda: ✅ hotovo · 🟡 částečně · ⬜ chybí · 🔒 vyžaduje účet/
 | Detail obce, uživatelé, role | ✅ | ✅ obec i profily a role v obcích | ✅ |
 | Vytvoření uživatele | ✅ | ✅ | ✅ |
 | Anonymizace účtu | ✅ | ✅ | ✅ |
-| Organizace | ✅ | ⬜ | ⬜ |
+| Žádosti napříč obcemi | ✅ | ✅ role, spolupořádání, stížnosti i obce bez správce | ✅ |
+| Organizace | ✅ | ✅ seznam, filtr, vytvoření, úprava i smazání | ✅ |
 | Compliance | ✅ | ⬜ | ⬜ |
 | Fakturace, snapshoty, erasure | ✅ | ⬜ | ⬜ |
 | Audit log | ✅ | ⬜ | ⬜ |
-| Import runs | ✅ | ⬜ | ⬜ |
-| Mikroregiony, dopad | ✅ | ⬜ | ⬜ |
+| Import runs | ✅ | 🟡 přehled zdrojů, nákladů AI a vypínače; log běhů chybí | 🟡 |
+| Mikroregiony, dopad | ✅ | 🟡 seznam, vytváření a úprava s upozorněním na společné akce; mapa akcí chybí | 🟡 |
 | Usage dashboard | ✅ | ⬜ | ⬜ |
 | Pool pozvánek | ✅ | ⬜ | ⬜ |
 | Ops alert test | ✅ | ⬜ | ⬜ |
@@ -206,7 +207,8 @@ Většina API už existuje. Mobil občas potřebuje jiný tvar než webové serv
    přihlášených.
 2. Fáze 3 — obec: hotový dashboard, žádosti, organizátoři, dobrovolníci, nastavení s balíčky,
    import, export, mikroregion i stav licence.
-3. Fáze 4 — superadmin, audit, compliance a billing.
+3. Fáze 4 — superadmin: hotové obce, uživatelé, role, organizace, mikroregiony, import a žádosti;
+   zbývá fakturace, audit, compliance a usage.
 4. Před vydáním doplnit fyzické testy na iPhonu a Androidu a projít review.
 
 Každou fázi je potřeba otestovat na fyzickém iPhonu a Androidu a projít App Store/Play review.

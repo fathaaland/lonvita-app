@@ -14,22 +14,38 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { AppHeader } from '@/components/AppHeader'
 import { EmptyState } from '@/components/EmptyState'
 import { SignInPrompt } from '@/components/SignInPrompt'
+import { SuperadminImport } from '@/components/superadmin/SuperadminImport'
+import { SuperadminMicroregions } from '@/components/superadmin/SuperadminMicroregions'
 import { SuperadminMunicipalities } from '@/components/superadmin/SuperadminMunicipalities'
+import { SuperadminOrganizations } from '@/components/superadmin/SuperadminOrganizations'
+import { SuperadminRequests } from '@/components/superadmin/SuperadminRequests'
 import { SuperadminUsers } from '@/components/superadmin/SuperadminUsers'
 import {
   loadSuperAdminMunicipalities,
+  loadSuperAdminOrganizations,
   loadSuperAdminUsers,
   type SuperAdminMunicipality,
+  type SuperAdminOrganization,
   type SuperAdminUser,
 } from '@/lib/superadmin'
 import { useAuth } from '@/providers/auth'
 import { colors, fontSize, radius, spacing } from '@/theme'
 
-type Tab = 'municipalities' | 'users'
+type Tab =
+  | 'municipalities'
+  | 'users'
+  | 'organizations'
+  | 'microregions'
+  | 'import'
+  | 'requests'
 
 const TABS: { value: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'municipalities', label: 'Obce', icon: 'business-outline' },
   { value: 'users', label: 'Uživatelé', icon: 'people-outline' },
+  { value: 'organizations', label: 'Organizace', icon: 'storefront-outline' },
+  { value: 'microregions', label: 'Mikroregiony', icon: 'git-network-outline' },
+  { value: 'import', label: 'Import akcí', icon: 'download-outline' },
+  { value: 'requests', label: 'Žádosti', icon: 'clipboard-outline' },
 ]
 
 /** The platform superadmin (Users.role === 'admin') — obce and people across the whole platform.
@@ -42,18 +58,22 @@ export default function SuperadminScreen() {
   const [tab, setTab] = useState<Tab>('municipalities')
   const [municipalities, setMunicipalities] = useState<SuperAdminMunicipality[]>([])
   const [users, setUsers] = useState<SuperAdminUser[]>([])
+  const [organizations, setOrganizations] = useState<SuperAdminOrganization[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pendingRequests, setPendingRequests] = useState(0)
 
   const load = useCallback(async () => {
     try {
-      const [loadedMunicipalities, loadedUsers] = await Promise.all([
+      const [loadedMunicipalities, loadedUsers, loadedOrganizations] = await Promise.all([
         loadSuperAdminMunicipalities(),
         loadSuperAdminUsers(),
+        loadSuperAdminOrganizations(),
       ])
       setMunicipalities(loadedMunicipalities)
       setUsers(loadedUsers)
+      setOrganizations(loadedOrganizations)
       setError(null)
     } catch (cause) {
       setError(
@@ -126,6 +146,7 @@ export default function SuperadminScreen() {
         >
           {TABS.map((item) => {
             const active = item.value === tab
+            const badge = item.value === 'requests' ? pendingRequests : 0
             return (
               <Text
                 key={item.value}
@@ -135,6 +156,7 @@ export default function SuperadminScreen() {
                 style={[styles.tab, active && styles.tabActive]}
               >
                 {item.label}
+                {badge > 0 ? ` (${badge})` : ''}
               </Text>
             )
           })}
@@ -157,6 +179,22 @@ export default function SuperadminScreen() {
           </View>
         ) : tab === 'municipalities' ? (
           <SuperadminMunicipalities municipalities={municipalities} onChanged={() => void load()} />
+        ) : tab === 'organizations' ? (
+          <SuperadminOrganizations
+            organizations={organizations}
+            municipalities={municipalities}
+            users={users}
+            onChanged={() => void load()}
+          />
+        ) : tab === 'microregions' ? (
+          <SuperadminMicroregions municipalities={municipalities} />
+        ) : tab === 'import' ? (
+          <SuperadminImport />
+        ) : tab === 'requests' ? (
+          <SuperadminRequests
+            municipalities={municipalities}
+            onPendingCountChange={setPendingRequests}
+          />
         ) : (
           <SuperadminUsers
             users={users}

@@ -370,7 +370,7 @@ function Section({
   )
 }
 
-function ComplaintCard({
+export function ComplaintCard({
   complaint,
   busy,
   onDecided,
