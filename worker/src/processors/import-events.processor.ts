@@ -17,6 +17,7 @@ import {
 } from '@/lib/import/pipeline'
 import { deleteImportFile, downloadImportFile } from '@/lib/import/storage'
 import { addDays, pragueToday } from '@/lib/import/time'
+import { ADAPTER_MAX_FAILURES } from '@/lib/import/adapter'
 import { aiRefusalFor, emptyTotals, isAiHeldBack, meterAi, sourceSpendThisMonthUsd, type UsageTotals } from '@/lib/import/usage'
 import { sourcesWithinPackage } from '@/lib/billing/scraping'
 import { checkScrapingCost } from '@/lib/billing/scraping-cost'
@@ -363,12 +364,16 @@ async function processSource(
   const known = await knownEventsFor(payload, { municipalityId, organizationId, until, now })
   const aiContext = { ...importContext.aiContext, until, known }
 
+  // The source's learned adapter (lib/import/adapter) — tried before the AI; a new one asked for after
+  // an AI read while the source hasn't failed with adapters too often.
+  const adapterFailures = source.adapterFailures ?? 0
+  const adapterOptions = { adapter: source.adapter, learnAdapter: !source.adapter && adapterFailures < ADAPTER_MAX_FAILURES }
   try {
     const read = await readUrl(
       source.url,
       // A full pass reads the page whether it changed or not.
       isFullPass(trigger)
-        ? { aiContext }
+        ? { aiContext, ...adapterOptions }
         : {
             previousHash: source.lastContentHash,
             aiContext,
@@ -376,9 +381,21 @@ async function processSource(
               format: source.format,
               validators: { etag: source.etag ?? null, lastModified: source.lastModified ?? null },
             },
+            ...adapterOptions,
           },
       metered,
     )
+    // What became of the adapter: used — its failures forgotten; learned — the new one kept; failed or
+    // not learned — dropped, one failure more (lib/import/adapter self-healing).
+    const adapterUpdate = read.adapter?.learned
+      ? { adapter: read.adapter.learned, adapterVerifiedAt: runAt, adapterFailures: 0 }
+      : read.adapter?.used
+        ? adapterFailures > 0
+          ? { adapterFailures: 0 }
+          : {}
+        : read.adapter?.failed || read.adapter?.learned === null
+          ? { ...(read.adapter.failed ? { adapter: null } : {}), adapterFailures: adapterFailures + 1 }
+          : {}
     const stored = read.unchanged
       ? { created: 0, updated: 0, createdIds: [], synced: 0, needsReview: 0 }
       : await storeCandidates(
@@ -414,6 +431,7 @@ async function processSource(
         lastContentHash: read.contentHash,
         etag: read.validators?.etag ?? null,
         lastModified: read.validators?.lastModified ?? null,
+        ...adapterUpdate,
         ...(read.unchanged ? {} : { lastFoundCount: read.events.length }),
       },
       overrideAccess: true,

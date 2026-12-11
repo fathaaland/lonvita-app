@@ -31,9 +31,36 @@ export type ExtractedEvent = {
   cancelled: boolean
   /** The source's own stable id (iCal UID + occurrence). */
   externalId: string | null
+  /** What the event form (Events) also asks for and a source may state: the event's picture (its
+   * address — the worker saves it as media, lib/import/images), the accessibility of its place
+   * (IMPORT_ACCESSIBILITY_TAGS), its capacity. Taken from structured data and the event's own page. */
+  imageUrl?: string | null
+  accessibilityTags?: string[] | null
+  capacity?: number | null
   /** Already read before (a candidate of the obec's): the AI only confirmed it's still listed, and
    * its date, time, place or cancellation as they stand — its page and poster aren't read again. */
   alreadyRead?: boolean
+}
+
+/** The accessibility of a place, as the event form has it (Events.accessibilityTags). */
+export const IMPORT_ACCESSIBILITY_TAGS = ['wheelchair_access', 'induction_loop', 'seating', 'accessible_wc'] as const
+
+export type ImportAccessibilityTag = (typeof IMPORT_ACCESSIBILITY_TAGS)[number]
+
+/** Only the known tags, each once. */
+export const accessibilityTagsOf = (value: unknown): ImportAccessibilityTag[] =>
+  Array.isArray(value)
+    ? [
+        ...new Set(
+          value.filter((t): t is ImportAccessibilityTag => IMPORT_ACCESSIBILITY_TAGS.includes(t as ImportAccessibilityTag)),
+        ),
+      ]
+    : []
+
+/** A capacity a source states — a whole number of places, within reason; null otherwise. */
+export const capacityOf = (value: unknown): number | null => {
+  const n = typeof value === 'string' ? Number(value.replace(/\s/g, '')) : Number(value)
+  return Number.isInteger(n) && n >= 1 && n <= 100_000 ? n : null
 }
 
 /** Why a candidate isn't ready to approve as it is — or something the admin should look at. */
@@ -52,8 +79,7 @@ export type ImportWarning = keyof typeof IMPORT_WARNINGS
 
 /** Every warning holds a candidate back from approval without opening it — each one is something
  * the admin has to fill in or look at first. */
-export const isReadyToApprove = (warnings: readonly string[] | null | undefined): boolean =>
-  (warnings ?? []).length === 0
+export const isReadyToApprove = (warnings: readonly string[] | null | undefined): boolean => (warnings ?? []).length === 0
 
 /**
  * What a pass over its source found about an event already taken over (EventImportCandidates
@@ -61,8 +87,7 @@ export const isReadyToApprove = (warnings: readonly string[] | null | undefined)
  * nobody made in Lonvita are applied; an event is never cancelled by the import.
  */
 export const SYNC_NOTICES = {
-  changed:
-    'Na webu se akce změnila, ale v Lonvitě jste ji mezitím upravili — rozhodněte, co platí.',
+  changed: 'Na webu se akce změnila, ale v Lonvitě jste ji mezitím upravili — rozhodněte, co platí.',
   not_applied: 'Na webu se akce změnila a změnu se nepodařilo převzít — zkontrolujte ji.',
   cancelled_at_source: 'Web akci uvádí jako zrušenou. Zrušit ji v Lonvitě musíte sami.',
   missing_at_source: 'Akce z webu zmizela — zkontrolujte, jestli se koná.',
@@ -93,8 +118,7 @@ export type ImportOrigin = 'source' | 'text' | 'file'
  */
 export type SourceTrigger = 'daily' | 'weekly' | 'manual' | 'new_source'
 
-export const isFullPass = (trigger: SourceTrigger): boolean =>
-  trigger === 'weekly' || trigger === 'manual'
+export const isFullPass = (trigger: SourceTrigger): boolean => trigger === 'weekly' || trigger === 'manual'
 
 /** What the worker is asked to read: a saved source, a pasted program or an uploaded file. */
 export type ImportInput =
@@ -187,17 +211,11 @@ export const IMPORT_LIMITS = {
   sourceWindowDays: 28,
 } as const
 
-export const IMPORT_FILE_TYPES = [
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-] as const
+export const IMPORT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] as const
 
 export type ImportFileType = (typeof IMPORT_FILE_TYPES)[number]
 
-export const isImportFileType = (value: unknown): value is ImportFileType =>
-  IMPORT_FILE_TYPES.includes(value as ImportFileType)
+export const isImportFileType = (value: unknown): value is ImportFileType => IMPORT_FILE_TYPES.includes(value as ImportFileType)
 
 /** The User-Agent the worker fetches with — names us and where to find out who we are. */
 // ASCII only — an HTTP header can't carry anything else (fetch refuses the request outright).

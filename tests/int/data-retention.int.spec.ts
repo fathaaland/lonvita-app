@@ -73,7 +73,12 @@ describe('Data retention', () => {
       data: { user: user.id, fullName: `Retention ${name}`, municipality: muni.id, notifyEmail: false },
       overrideAccess: true,
     })
-    if (role) await payload.create({ collection: 'user-roles', data: { user: user.id, municipality: muni.id, role }, overrideAccess: true })
+    if (role)
+      await payload.create({
+        collection: 'user-roles',
+        data: { user: user.id, municipality: muni.id, role },
+        overrideAccess: true,
+      })
     return user as TestUser
   }
 
@@ -164,10 +169,20 @@ describe('Data retention', () => {
     payload = await getPayload({ config: await config })
     muni = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Retention Muni ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Retention Muni ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
-    cat = await payload.create({ collection: 'event-categories', data: { name: `Test Category Retention ${STAMP}` }, overrideAccess: true })
+    cat = await payload.create({
+      collection: 'event-categories',
+      data: { name: `Test Category Retention ${STAMP}` },
+      overrideAccess: true,
+    })
     organizer = await makeUser('organizer', 'organizer')
     admin = await makeUser('admin', null, 'admin')
     people = await Promise.all(['p1', 'p2', 'p3', 'p4', 'p5'].map((name) => makeUser(name)))
@@ -182,8 +197,19 @@ describe('Data retention', () => {
       overrideAccess: true,
     })
     organization = own.docs[0]
-      ? (await payload.db.updateOne({ collection: 'organizations', id: own.docs[0].id, data: { name: `Retention spolek ${STAMP}`, type: 'association' } })) as { id: number }
-      : { id: await make('organizations', { name: `Retention spolek ${STAMP}`, type: 'association', municipality: muni.id, owner: organizer.id }) }
+      ? ((await payload.db.updateOne({
+          collection: 'organizations',
+          id: own.docs[0].id,
+          data: { name: `Retention spolek ${STAMP}`, type: 'association' },
+        })) as { id: number })
+      : {
+          id: await make('organizations', {
+            name: `Retention spolek ${STAMP}`,
+            type: 'association',
+            municipality: muni.id,
+            owner: organizer.id,
+          }),
+        }
 
     f.orphanOld = await makeMedia('orphan-old', daysAgo(3))
     f.orphanNew = await makeMedia('orphan-new', new Date().toISOString())
@@ -205,6 +231,23 @@ describe('Data retention', () => {
       image: f.coverOfRecentCancelled,
     })
     f.future = await makeEvent('future', daysAhead(30))
+    // An imported event's picture (lib/import/images): kept while its candidate waits, not once rejected.
+    f.importPending = await makeMedia('import-pending', daysAgo(3))
+    f.importRejected = await makeMedia('import-rejected', daysAgo(3))
+    for (const [status, image] of [
+      ['pending', f.importPending],
+      ['rejected', f.importRejected],
+    ] as const) {
+      await make('event-import-candidates', {
+        municipality: muni.id,
+        origin: 'text',
+        externalKey: `retention-${STAMP}-${status}`,
+        status,
+        title: `Retention import ${status}`,
+        startsAt: daysAhead(20),
+        image,
+      })
+    }
 
     // The old event: who came and who didn't stay; a cancellation and an undecided sign-up go.
     f.oldAttended = await makeRegistration(f.oldHeld, p1, 'approved', { attendanceStatus: 'attended' })
@@ -215,7 +258,10 @@ describe('Data retention', () => {
     await make('event-feedback', { registration: f.oldAttended, satisfactionRating: 5, feltWelcomeRating: 4 })
     // Inside the reliability window — all of it stays (the omluva still counts).
     f.recentAttended = await makeRegistration(f.recentHeld, p1, 'approved', { attendanceStatus: 'attended' })
-    f.recentCancelledReg = await makeRegistration(f.recentHeld, p3, 'cancelled', { selfCancelled: true, cancelledAt: monthsAgo(3) })
+    f.recentCancelledReg = await makeRegistration(f.recentHeld, p3, 'cancelled', {
+      selfCancelled: true,
+      cancelledAt: monthsAgo(3),
+    })
     f.recentPending = await makeRegistration(f.recentHeld, p4, 'pending')
     await make('event-feedback', { registration: f.recentAttended, satisfactionRating: 3, feltWelcomeRating: 5 })
     f.onOldCancelled = await makeRegistration(f.oldCancelled, p1, 'approved')
@@ -252,16 +298,52 @@ describe('Data retention', () => {
     // Refused, but the requester may still turn to the obec until the event starts.
     f.deletionFuture = await deletionRequest(f.future)
 
-    f.organizerOld = await make('organizer-requests', { user: p1.id, municipality: muni.id, status: 'rejected', reviewedAt: monthsAgo(13) })
-    f.organizerRecent = await make('organizer-requests', { user: p2.id, municipality: muni.id, status: 'rejected', reviewedAt: monthsAgo(2) })
+    f.organizerOld = await make('organizer-requests', {
+      user: p1.id,
+      municipality: muni.id,
+      status: 'rejected',
+      reviewedAt: monthsAgo(13),
+    })
+    f.organizerRecent = await make('organizer-requests', {
+      user: p2.id,
+      municipality: muni.id,
+      status: 'rejected',
+      reviewedAt: monthsAgo(2),
+    })
 
-    f.poolOld = await make('pool-invitations', { user: p1.id, municipality: muni.id, invitedBy: organizer.id, status: 'declined', decidedAt: daysAgo(100) })
-    f.poolRecent = await make('pool-invitations', { user: p2.id, municipality: muni.id, invitedBy: organizer.id, status: 'declined', decidedAt: daysAgo(10) })
-    f.poolPending = await make('pool-invitations', { user: p3.id, municipality: muni.id, invitedBy: organizer.id, status: 'pending' })
-    await db().execute(sql`UPDATE pool_invitations SET created_at = ${daysAgo(200)}::timestamptz, updated_at = ${daysAgo(200)}::timestamptz WHERE id = ${f.poolPending}`)
+    f.poolOld = await make('pool-invitations', {
+      user: p1.id,
+      municipality: muni.id,
+      invitedBy: organizer.id,
+      status: 'declined',
+      decidedAt: daysAgo(100),
+    })
+    f.poolRecent = await make('pool-invitations', {
+      user: p2.id,
+      municipality: muni.id,
+      invitedBy: organizer.id,
+      status: 'declined',
+      decidedAt: daysAgo(10),
+    })
+    f.poolPending = await make('pool-invitations', {
+      user: p3.id,
+      municipality: muni.id,
+      invitedBy: organizer.id,
+      status: 'pending',
+    })
+    await db().execute(
+      sql`UPDATE pool_invitations SET created_at = ${daysAgo(200)}::timestamptz, updated_at = ${daysAgo(200)}::timestamptz WHERE id = ${f.poolPending}`,
+    )
 
     const volunteer = (event: number, user: TestUser, status: string) =>
-      make('volunteer-invitations', { event, eventTitle: 'Retention', volunteer: user.id, invitedBy: organizer.id, kind: 'invitation', status })
+      make('volunteer-invitations', {
+        event,
+        eventTitle: 'Retention',
+        volunteer: user.id,
+        invitedBy: organizer.id,
+        kind: 'invitation',
+        status,
+      })
     f.volunteerOld = await volunteer(f.oldHeld, p1, 'declined')
     f.volunteerRecent = await volunteer(f.recentHeld, p1, 'declined')
     f.volunteerAccepted = await volunteer(f.oldHeld, p2, 'accepted')
@@ -315,19 +397,39 @@ describe('Data retention', () => {
   })
 
   afterAll(async () => {
-    await db().execute(DROP_AUDIT_LOG_GUARD_SQL).catch(() => {})
+    await db()
+      .execute(DROP_AUDIT_LOG_GUARD_SQL)
+      .catch(() => {})
     const quiet = <T>(p: Promise<T>) => p.catch(() => {})
     await quiet(payload.delete({ collection: 'volunteer-invitations', where: { event: { in: eventIds } }, overrideAccess: true }))
-    await quiet(payload.delete({ collection: 'co-organizing-requests', where: { event: { in: eventIds } }, overrideAccess: true }))
-    await quiet(payload.delete({ collection: 'event-deletion-requests', where: { requestedBy: { equals: organizer.id } }, overrideAccess: true }))
+    await quiet(
+      payload.delete({ collection: 'co-organizing-requests', where: { event: { in: eventIds } }, overrideAccess: true }),
+    )
+    await quiet(
+      payload.delete({
+        collection: 'event-deletion-requests',
+        where: { requestedBy: { equals: organizer.id } },
+        overrideAccess: true,
+      }),
+    )
     await quiet(payload.delete({ collection: 'organizer-requests', where: { user: { in: userIds } }, overrideAccess: true }))
     await quiet(payload.delete({ collection: 'pool-invitations', where: { user: { in: userIds } }, overrideAccess: true }))
-    await quiet(payload.delete({ collection: 'event-feedback', where: { registration: { in: registrationIds } }, overrideAccess: true }))
+    await quiet(
+      payload.delete({ collection: 'event-feedback', where: { registration: { in: registrationIds } }, overrideAccess: true }),
+    )
     await quiet(payload.delete({ collection: 'registrations', where: { event: { in: eventIds } }, overrideAccess: true }))
     await quiet(payload.delete({ collection: 'events', where: { id: { in: eventIds } }, overrideAccess: true }))
-    await quiet(db().execute(sql`UPDATE profiles SET avatar_id = NULL WHERE user_id IN (SELECT id FROM users WHERE email LIKE ${`retention-%-${STAMP}@test.local`})`))
-    await quiet(payload.delete({ collection: 'media', where: { filename: { contains: `retention-${STAMP}-` } }, overrideAccess: true }))
-    await quiet(payload.delete({ collection: 'organizations', where: { municipality: { equals: muni.id } }, overrideAccess: true }))
+    await quiet(
+      db().execute(
+        sql`UPDATE profiles SET avatar_id = NULL WHERE user_id IN (SELECT id FROM users WHERE email LIKE ${`retention-%-${STAMP}@test.local`})`,
+      ),
+    )
+    await quiet(
+      payload.delete({ collection: 'media', where: { filename: { contains: `retention-${STAMP}-` } }, overrideAccess: true }),
+    )
+    await quiet(
+      payload.delete({ collection: 'organizations', where: { municipality: { equals: muni.id } }, overrideAccess: true }),
+    )
     await quiet(payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }))
     await quiet(
       db().execute(sql`
@@ -404,6 +506,7 @@ describe('Data retention', () => {
         ['usage-events', 'usageOld'],
         ['sms-messages', 'smsOld'],
       ]
+      gone.push(['media', 'importRejected'])
       for (const [collection, key] of gone) expect(await exists(collection, f[key]), `${key} should be gone`).toBe(false)
     })
 
@@ -422,6 +525,7 @@ describe('Data retention', () => {
         ['media', 'orphanNew'],
         ['media', 'avatar'],
         ['media', 'coverOfRecentCancelled'],
+        ['media', 'importPending'],
         ['co-organizing-requests', 'coRecent'],
         ['co-organizing-requests', 'coFuture'],
         ['event-deletion-requests', 'deletionFuture'],

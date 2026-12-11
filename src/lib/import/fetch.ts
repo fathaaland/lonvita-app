@@ -5,12 +5,7 @@ import { Agent, fetch as undiciFetch } from 'undici'
 
 import { logger, serializeError } from '@/lib/logger'
 
-import {
-  IMPORT_LIMITS,
-  IMPORT_ROBOTS_TOKEN,
-  IMPORT_USER_AGENT,
-  type ImportFileType,
-} from './contracts'
+import { IMPORT_LIMITS, IMPORT_ROBOTS_TOKEN, IMPORT_USER_AGENT, type ImportFileType } from './contracts'
 
 /**
  * Fetching a page somebody typed into the app, from our own servers — a request the app makes on a
@@ -139,36 +134,23 @@ export function normalizeSourceUrl(raw: string): URL {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new ImportFetchError('Adresa musí začínat http:// nebo https://.', 'invalid_url')
   }
-  if (url.username || url.password)
-    throw new ImportFetchError('Adresa nesmí obsahovat přihlašovací údaje.', 'invalid_url')
+  if (url.username || url.password) throw new ImportFetchError('Adresa nesmí obsahovat přihlašovací údaje.', 'invalid_url')
   if (url.port && url.port !== '80' && url.port !== '443') {
     throw new ImportFetchError('Adresa musí používat standardní port.', 'invalid_url')
   }
   const host = url.hostname.replace(/^\[|\]$/g, '')
-  if (isIP(host) && !isPublicAddress(host))
-    throw new ImportFetchError('Tahle adresa není veřejná.', 'blocked_address')
-  if (
-    !isIP(host) &&
-    (!host.includes('.') || /\.(local|localhost|internal|lan|home|corp)$/i.test(host))
-  ) {
+  if (isIP(host) && !isPublicAddress(host)) throw new ImportFetchError('Tahle adresa není veřejná.', 'blocked_address')
+  if (!isIP(host) && (!host.includes('.') || /\.(local|localhost|internal|lan|home|corp)$/i.test(host))) {
     throw new ImportFetchError('Tahle adresa není veřejná.', 'blocked_address')
   }
   url.hash = ''
   return url
 }
 
-type LookupCallback = (
-  error: NodeJS.ErrnoException | null,
-  address: string | LookupAddress[],
-  family?: number,
-) => void
+type LookupCallback = (error: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void
 
 /** undici's DNS lookup, refusing a name that resolves to anything but public addresses. */
-function publicOnlyLookup(
-  hostname: string,
-  options: { all?: boolean } & object,
-  callback: LookupCallback,
-): void {
+function publicOnlyLookup(hostname: string, options: { all?: boolean } & object, callback: LookupCallback): void {
   dnsLookup(hostname, { ...options, all: true }, (error, addresses) => {
     if (error) return callback(error, [])
     const list = addresses as LookupAddress[]
@@ -218,10 +200,7 @@ const isBlockedCause = (error: unknown): boolean => {
   return false
 }
 
-async function readCapped(
-  response: Awaited<ReturnType<typeof undiciFetch>>,
-  maxBytes: number,
-): Promise<Buffer> {
+async function readCapped(response: Awaited<ReturnType<typeof undiciFetch>>, maxBytes: number): Promise<Buffer> {
   const declared = Number(response.headers.get('content-length'))
   if (declared > maxBytes) throw new ImportFetchError('Stránka je příliš velká.', 'too_large')
   if (!response.body) return Buffer.alloc(0)
@@ -244,11 +223,14 @@ export async function fetchPublic(
     accept = '*/*',
     validators,
     beforeRedirect,
+    timeoutMs = REQUEST_TIMEOUT_MS,
   }: {
     maxBytes?: number
     accept?: string
     validators?: HttpValidators | null
     beforeRedirect?: (url: string) => Promise<void>
+    /** Shorter for a request someone waits on in the browser (lib/import/discover). */
+    timeoutMs?: number
   } = {},
 ): Promise<FetchedResource> {
   let url = normalizeSourceUrl(rawUrl)
@@ -265,19 +247,18 @@ export async function fetchPublic(
           ...(validators?.etag ? { 'If-None-Match': validators.etag } : {}),
           ...(validators?.lastModified ? { 'If-Modified-Since': validators.lastModified } : {}),
         },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (error) {
-      if (isBlockedCause(error))
-        throw new ImportFetchError('Tahle adresa není veřejná.', 'blocked_address')
-      if ((error as Error).name === 'TimeoutError')
-        throw new ImportFetchError('Stránka neodpověděla včas.', 'timeout')
+      if (isBlockedCause(error)) throw new ImportFetchError('Tahle adresa není veřejná.', 'blocked_address')
+      if ((error as Error).name === 'TimeoutError') throw new ImportFetchError('Stránka neodpověděla včas.', 'timeout')
       // What the owner sees is generic; what actually broke goes to the log.
       logger.warn('Import fetch failed', {
         event: 'import.fetch_failed',
         host: url.host,
         ...serializeError(error),
-        cause: (error as { cause?: { code?: string; message?: string } }).cause?.code ??
+        cause:
+          (error as { cause?: { code?: string; message?: string } }).cause?.code ??
           (error as { cause?: { message?: string } }).cause?.message,
       })
       throw new ImportFetchError('Stránku se nepodařilo načíst.', 'network')
@@ -308,11 +289,7 @@ export async function fetchPublic(
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
-      throw new ImportFetchError(
-        `Stránka vrátila chybu ${response.status}.`,
-        'http_error',
-        response.status,
-      )
+      throw new ImportFetchError(`Stránka vrátila chybu ${response.status}.`, 'http_error', response.status)
     }
     const body = await readCapped(response, maxBytes)
     return {
@@ -473,11 +450,7 @@ export function isAllowedByRobots(rules: RobotsRule[], pathWithQuery: string): b
   let best: RobotsRule | null = null
   for (const rule of rules) {
     if (!matchesRobotsPattern(rule.pattern, path)) continue
-    if (
-      !best ||
-      rule.pattern.length > best.pattern.length ||
-      (rule.pattern.length === best.pattern.length && rule.allow)
-    ) {
+    if (!best || rule.pattern.length > best.pattern.length || (rule.pattern.length === best.pattern.length && rule.allow)) {
       best = rule
     }
   }
@@ -493,10 +466,7 @@ const DISALLOW_ALL: RobotsRule[] = [{ allow: false, pattern: '/' }]
 
 /** Throws when the site's robots.txt keeps us out of `url` (see DISALLOW_ALL for one that can't be
  * read). */
-export async function assertRobotsAllow(
-  url: string,
-  cache: RobotsCache = new Map(),
-): Promise<void> {
+export async function assertRobotsAllow(url: string, cache: RobotsCache = new Map()): Promise<void> {
   const target = new URL(url)
   let rules = cache.get(target.origin)
   if (!rules) {
@@ -506,24 +476,17 @@ export async function assertRobotsAllow(
     })
       .then((r) => parseRobots(r.body.toString('utf8')))
       .catch((error) =>
-        error instanceof ImportFetchError &&
-        ((error.code === 'http_error' && error.status! < 500) || error.code === 'too_large')
+        error instanceof ImportFetchError && ((error.code === 'http_error' && error.status! < 500) || error.code === 'too_large')
           ? []
           : DISALLOW_ALL,
       )
     cache.set(target.origin, rules)
   }
   if (rules === DISALLOW_ALL) {
-    throw new ImportFetchError(
-      'Web teď neodpovídá ani na dotaz na robots.txt — zkusíme to příště.',
-      'robots_unavailable',
-    )
+    throw new ImportFetchError('Web teď neodpovídá ani na dotaz na robots.txt — zkusíme to příště.', 'robots_unavailable')
   }
   if (!isAllowedByRobots(rules, `${target.pathname}${target.search}`)) {
-    throw new ImportFetchError(
-      'Web stahování téhle stránky zakazuje (robots.txt).',
-      'robots_disallowed',
-    )
+    throw new ImportFetchError('Web stahování téhle stránky zakazuje (robots.txt).', 'robots_disallowed')
   }
 }
 
@@ -532,12 +495,8 @@ export async function assertRobotsAllow(
 export function sniffFileType(bytes: Buffer): ImportFileType | null {
   if (bytes.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf'
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
-  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
-    return 'image/png'
-  if (
-    bytes.subarray(0, 4).toString('latin1') === 'RIFF' &&
-    bytes.subarray(8, 12).toString('latin1') === 'WEBP'
-  )
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png'
+  if (bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP')
     return 'image/webp'
   return null
 }
@@ -546,9 +505,7 @@ export function sniffFileType(bytes: Buffer): ImportFileType | null {
 export function decodeBody(resource: Pick<FetchedResource, 'body' | 'contentType'>): string {
   const fromHeader = resource.contentType.match(/charset=["']?([\w-]+)/i)?.[1]
   const head = resource.body.subarray(0, 4096).toString('latin1')
-  const fromMeta =
-    head.match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1] ??
-    head.match(/<\?xml[^>]+encoding=["']([\w-]+)/i)?.[1]
+  const fromMeta = head.match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1] ?? head.match(/<\?xml[^>]+encoding=["']([\w-]+)/i)?.[1]
   const charset = (fromHeader ?? fromMeta ?? 'utf-8').toLowerCase()
   try {
     return new TextDecoder(charset).decode(resource.body)

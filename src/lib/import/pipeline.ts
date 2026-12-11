@@ -12,12 +12,21 @@ import {
   extractEventsWithAi,
   extractPosterDetailsWithAi,
   ImportAiError,
+  suggestAdapterWithAi,
   isAiConfigured,
   MAX_KNOWN_EVENTS,
   type AiContext,
   type AiInput,
 } from './ai'
-import { IMPORT_LIMITS, type ExtractedEvent, type ImportOrigin, type ImportWarning } from './contracts'
+import {
+  accessibilityTagsOf,
+  capacityOf,
+  IMPORT_LIMITS,
+  type ExtractedEvent,
+  type ImportOrigin,
+  type ImportWarning,
+} from './contracts'
+import { saveEventImage } from './images'
 import { createPageRenderer, type RenderedPage, type RenderOptions } from './browser'
 import {
   assertRobotsAllow,
@@ -29,7 +38,27 @@ import {
   type RobotsCache,
 } from './fetch'
 import { geocodeWithNominatim, locateEvent, type GeocodeFn, type MunicipalityArea, type Point } from './geocode'
-import { extractJsonLdEvents, feedToText, findCalendarFeeds, findMainImage, htmlToText, looksLikeFeed } from './html'
+import {
+  extractJsonLdEvents,
+  extractMicrodataEvents,
+  feedEvents,
+  feedToText,
+  findCalendarFeeds,
+  findMainImage,
+  htmlToText,
+  looksLikeFeed,
+} from './html'
+import {
+  ADAPTER_MIN_EVENTS,
+  adapterResultSane,
+  asAdapter,
+  htmlSkeleton,
+  runAdapterOn,
+  validateAdapter,
+  type SourceAdapter,
+} from './adapter'
+import { mainContentText, needsBrowser, rendersInBrowser, THIN_PAGE_CHARS } from './content'
+import { looksLikeWordPress, readTribeEvents } from './wordpress'
 import { looksLikeIcal, parseIcal } from './ical'
 import {
   contentHash,
@@ -69,6 +98,8 @@ export type ImportDeps = {
   extractDetailsWithAi: typeof extractEventDetailsWithAi
   /** The stronger model reading an event page's main image (its poster). Absent: never read. */
   extractPosterWithAi?: typeof extractPosterDetailsWithAi
+  /** Selectors for a source's learned adapter (lib/import/adapter). Absent: none is learned. */
+  suggestAdapterWithAi?: typeof suggestAdapterWithAi
   /** A page as a browser shows it (lib/import/browser) — null, or absent, where there's no browser:
    * the page is read as the server sends it. */
   renderPage?: (url: string, options?: RenderOptions) => Promise<RenderedPage[] | null>
@@ -87,6 +118,7 @@ export function defaultImportDeps(): ImportDeps {
     renderPage: renderer.render,
     release: renderer.close,
     extractPosterWithAi: extractPosterDetailsWithAi,
+    suggestAdapterWithAi,
     fetchUrl: async (url, options) => {
       if (!options?.ignoreRobots) await assertRobotsAllow(url, robots)
       return fetchPublic(url, {
@@ -143,7 +175,11 @@ export function waiveRobotsFor(deps: ImportDeps, sourceUrl: string): ImportDeps 
   }
 }
 
-export type SourceFormat = 'ical' | 'jsonld' | 'api' | 'html' | 'feed' | 'pdf' | 'image'
+export type SourceFormat =
+  'ical' | 'jsonld' | 'microdata' | 'wordpress' | 'feed_dated' | 'api' | 'adapter' | 'html' | 'feed' | 'pdf' | 'image'
+
+/** Formats read with no AI at all — exact, and free for the obec (not one of its reads). */
+export const FREE_FORMATS = new Set<SourceFormat>(['ical', 'jsonld', 'microdata', 'wordpress', 'feed_dated', 'api', 'adapter'])
 
 export type ReadResult = {
   events: ExtractedEvent[]
@@ -154,12 +190,16 @@ export type ReadResult = {
   unchanged: boolean
   /** What the server identifies this version by — asked back next time (fetch HttpValidators). */
   validators: HttpValidators | null
+  /** The source's learned adapter (lib/import/adapter): `used` — it read the page; `failed` — it
+   * found nothing believable and the AI read the page instead; `learned` — new selectors that checked
+   * out against the AI's read (in `learned`); `rejected` — new ones were asked for and didn't. */
+  adapter?: { used?: boolean; failed?: boolean; learned?: SourceAdapter | null }
 }
 
 /** Formats the AI reads — the ones worth asking the server whether anything changed at all. A
  * calendar or schema.org page costs nothing to read, and its page staying the same says nothing
  * about the Google Calendar it embeds. */
-const AI_FORMATS = new Set<SourceFormat>(['html', 'feed', 'pdf', 'image'])
+const AI_FORMATS = new Set<SourceFormat>(['html', 'feed', 'pdf', 'image', 'adapter'])
 
 export class ImportReadError extends Error {
   constructor(message: string) {
@@ -183,10 +223,16 @@ export async function readUrl(
     previousHash,
     aiContext,
     previous,
+    adapter,
+    learnAdapter = false,
   }: {
     previousHash?: string | null
     aiContext: AiContext
     previous?: { format?: SourceFormat | null; validators?: HttpValidators | null }
+    /** The source's learned adapter — tried before the AI (lib/import/adapter). */
+    adapter?: unknown
+    /** Ask for a new adapter after an AI read of the page (the source has none that works). */
+    learnAdapter?: boolean
   },
   deps: ImportDeps,
 ): Promise<ReadResult> {
@@ -202,14 +248,9 @@ export async function readUrl(
       validators: resource.validators ?? ask,
     }
   }
-  const read = await readResource(resource, { previousHash, aiContext }, deps)
+  const read = await readResource(resource, { previousHash, aiContext, adapter: asAdapter(adapter), learnAdapter }, deps)
   return { ...read, validators: resource.validators ?? null }
 }
-
-/** The marks of a page whose content a script fills in once it runs — its list a template here. */
-const BROWSER_TEMPLATE = /\s(?:data-bind|v-for|v-if|ng-repeat|ng-if|x-for|x-data)=|<div id="(?:root|app|__next)">\s*<\/div>/i
-
-const rendersInBrowser = (html: string): boolean => BROWSER_TEMPLATE.test(html)
 
 /** `url` through the browser — null when there's none, or it couldn't show the page (the page is then
  * read as the server sends it: a browser failing is never the source's fault). */
@@ -237,9 +278,50 @@ function readIcal(text: string, now: Date, until?: string): ExtractedEvent[] {
   }
 }
 
+/**
+ * New selectors for the source's adapter, written by the AI after it read `pages` (giving `events`)
+ * and checked against that read — null when the AI saw no repeated structure or they didn't check
+ * out. Never fails the read: the events are there already.
+ */
+async function learnAdapterFrom(
+  pages: { url: string; html: string }[],
+  events: ExtractedEvent[],
+  { rendered, until }: { rendered: boolean; until?: string },
+  deps: ImportDeps,
+): Promise<SourceAdapter | null> {
+  try {
+    const selectors = await deps.suggestAdapterWithAi!(htmlSkeleton(pages[0].html), events, {})
+    if (!selectors) return null
+    const adapter = asAdapter({ version: 1, ...selectors, rendered })
+    if (!adapter) return null
+    const check = validateAdapter(pages, adapter, events, { now: deps.now(), until })
+    logger.info('Import adapter checked', {
+      event: 'import.adapter_checked',
+      url: pages[0].url,
+      ok: check.ok,
+      recall: check.recall,
+      precision: check.precision,
+      found: check.found,
+    })
+    return check.ok ? adapter : null
+  } catch (error) {
+    logger.info('Import adapter not learned', {
+      event: 'import.adapter_not_learned',
+      url: pages[0].url,
+      ...serializeError(error),
+    })
+    return null
+  }
+}
+
 async function readResource(
   resource: FetchedResource,
-  { previousHash, aiContext }: { previousHash?: string | null; aiContext: AiContext },
+  {
+    previousHash,
+    aiContext,
+    adapter = null,
+    learnAdapter = false,
+  }: { previousHash?: string | null; aiContext: AiContext; adapter?: SourceAdapter | null; learnAdapter?: boolean },
   deps: ImportDeps,
 ): Promise<Omit<ReadResult, 'validators'>> {
   // By its bytes — a server sending its PDF as application/octet-stream would otherwise have it read
@@ -267,6 +349,16 @@ async function readResource(
   }
 
   if (looksLikeFeed(text) && !/<html[\s>]/i.test(text.slice(0, 1000))) {
+    // Items stating their own dates in a machine-readable way (ev:, xCal) — no AI needed.
+    const dated = feedEvents(text, resource.url)
+    if (dated.length > 0) {
+      return {
+        events: keepOwnLinks(dated, resource.url),
+        format: 'feed_dated',
+        contentHash: contentHash(text),
+        unchanged: false,
+      }
+    }
     const feedText = feedToText(text, resource.url)
     const hash = contentHash(eventLinesOf(feedText) || feedText)
     if (hash === previousHash) return { events: [], format: 'feed', contentHash: hash, unchanged: true }
@@ -316,9 +408,35 @@ async function readResource(
       unchanged: false,
     }
 
-  // As a person sees it: the list scrolled to its end, "Načíst další" clicked, its further pages
-  // followed (lib/import/browser). Where there's no browser, as the server sent it.
-  const rendered = await renderPage(resource.url, { expand: true, until: aiContext.until }, deps)
+  const microdata = extractMicrodataEvents(text, resource.url)
+  if (microdata.length > 0)
+    return {
+      events: keepOwnLinks(microdata, resource.url),
+      format: 'microdata',
+      contentHash: contentHash(text),
+      unchanged: false,
+    }
+
+  // A WordPress web with The Events Calendar: its calendar as JSON, on its own site (lib/import/wordpress).
+  if (looksLikeWordPress(text)) {
+    const tribe = await readTribeEvents(resource.url, { from: pragueToday(deps.now()), until: aiContext.until }, (url) =>
+      deps.fetchUrl(url),
+    ).catch(() => null)
+    if (tribe && tribe.length > 0) {
+      const hash = contentHash(JSON.stringify(tribe))
+      return { events: keepOwnLinks(tribe, resource.url), format: 'wordpress', contentHash: hash, unchanged: false }
+    }
+  }
+
+  // As the server sent it, first — the browser only when the page needs one: a script fills it in,
+  // there's next to nothing on it, or its list goes on ("Načíst další", further pages). Then as a
+  // person sees it: scrolled to its end, "Načíst další" clicked, its further pages followed
+  // (lib/import/browser). Where there's no browser, as the server sent it.
+  const staticText = mainContentText(text, resource.url, { list: true })
+  const rendered =
+    needsBrowser(text, staticText) || adapter?.rendered
+      ? await renderPage(resource.url, { expand: true, until: aiContext.until }, deps)
+      : null
   // The calendar the page loaded from its own API, when it has one — exact, and nothing to pay.
   const fromApi = rendered?.[0]?.data
     ? eventsFromApiData(rendered[0].data, { from: pragueToday(deps.now()), until: aiContext.until })
@@ -328,12 +446,43 @@ async function readResource(
     if (hash === previousHash) return { events: [], format: 'api', contentHash: hash, unchanged: true }
     return { events: keepOwnLinks(fromApi, resource.url), format: 'api', contentHash: hash, unchanged: false }
   }
+  const pages = rendered ?? [{ url: resource.url, html: text }]
+
+  // The source's learned adapter: its selectors read the list with no AI (lib/import/adapter). What it
+  // finds has to look believable — else the AI reads the page and new selectors are learned.
+  let adapterFailed = false
+  if (adapter) {
+    let found: ExtractedEvent[] = []
+    try {
+      found = runAdapterOn(pages, adapter, deps.now())
+    } catch {
+      found = []
+    }
+    if (adapterResultSane(found)) {
+      const hash = contentHash(JSON.stringify(found))
+      const read = { format: 'adapter' as const, contentHash: hash, adapter: { used: true } }
+      if (hash === previousHash) return { ...read, events: [], unchanged: true }
+      return { ...read, events: keepOwnLinks(found, resource.url), unchanged: false }
+    }
+    adapterFailed = true
+    logger.info('Import adapter found nothing believable — read by the AI', {
+      event: 'import.adapter_failed',
+      url: resource.url,
+      found: found.length,
+    })
+  }
+
+  // Only the page's main content goes to the AI (lib/import/content) — its menus and sidebars cost
+  // tokens and say nothing about the events.
   const pageText = rendered
     ? rendered
-        .map((p, i) => (i === 0 ? '' : `\n\n--- Další stránka seznamu: ${p.url} ---\n\n`) + htmlToText(p.html, p.url))
+        .map(
+          (p, i) =>
+            (i === 0 ? '' : `\n\n--- Další stránka seznamu: ${p.url} ---\n\n`) + mainContentText(p.html, p.url, { list: true }),
+        )
         .join('')
         .slice(0, IMPORT_LIMITS.aiTextMaxChars)
-    : htmlToText(text, resource.url)
+    : staticText
   const datedLines = eventLinesOf(pageText)
   // A page that fills its calendar in the browser (knockout, Vue, Angular…) holds only the empty
   // template — not a date on it. Read as it is, it'd be "0 events" every night, at the AI's price.
@@ -344,15 +493,24 @@ async function readResource(
   }
   // Only what says when events are decides whether the AI reads the page again (eventLinesOf).
   const hash = contentHash(datedLines || pageText)
-  if (hash === previousHash) return { events: [], format: 'html', contentHash: hash, unchanged: true }
-  if (!pageText.trim()) return { events: [], format: 'html', contentHash: hash, unchanged: false }
+  const adapterState = adapterFailed ? { adapter: { failed: true } } : {}
+  // A failed adapter's page is read again even when its dated lines are as they were — the adapter's
+  // own fingerprint was the last one kept, not the text's.
+  if (hash === previousHash && !adapterFailed) return { events: [], format: 'html', contentHash: hash, unchanged: true }
+  if (!pageText.trim()) return { events: [], format: 'html', contentHash: hash, unchanged: false, ...adapterState }
   requireAi(deps)
   const events = await deps.extractWithAi({ kind: 'text', text: pageText, sourceUrl: resource.url }, aiContext)
+  // The page read by the AI: selectors to read it without it next time (lib/import/adapter).
+  let learned: SourceAdapter | null | undefined
+  if ((learnAdapter || adapterFailed) && deps.suggestAdapterWithAi && events.length >= ADAPTER_MIN_EVENTS) {
+    learned = await learnAdapterFrom(pages, events, { rendered: Boolean(rendered), until: aiContext.until }, deps)
+  }
   return {
     events: keepOwnLinks(events, resource.url),
     format: 'html',
     contentHash: hash,
     unchanged: false,
+    ...(adapterFailed || learned !== undefined ? { adapter: { failed: adapterFailed, learned } } : {}),
   }
 }
 
@@ -389,6 +547,8 @@ export type StoreResult = {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
+const DETERMINISTIC_FORMATS = new Set<SourceFormat>(['ical', 'jsonld', 'microdata', 'wordpress', 'feed_dated', 'adapter'])
+
 const LOCATION_WARNINGS: ImportWarning[] = ['location_missing', 'location_not_found', 'outside_radius']
 
 /** The instants a candidate keeps — or null when it's no longer ahead. */
@@ -411,6 +571,26 @@ function timesOf(event: ExtractedEvent, now: Date): { startsAt: string; endsAt: 
 /** An event read before (`alreadyRead`) isn't opened again — its page and poster were read then. */
 const worthOpening = (event: ExtractedEvent): boolean => Boolean(event.detailUrl) && !event.alreadyRead
 
+/**
+ * Whether a new event's own page is opened: whenever anything the event form (Events) asks for isn't
+ * filled in by the import already — the picture, the name, a category, the description, the place, the
+ * start time (and the end of one over several days), the accessibility of the place, the capacity, the
+ * entry fee. No source gives the picture, the accessibility or the capacity on its list, so in practice
+ * every new event with a page of its own has it opened (within IMPORT_LIMITS.detailPagesPerRun).
+ */
+const lacksDetails = (event: ExtractedEvent): boolean =>
+  !event.imageUrl ||
+  !event.title.trim() ||
+  event.categoryNames.length === 0 ||
+  !event.description ||
+  !locationTextOf(event) ||
+  !event.start.time ||
+  (event.end !== null && event.end.date > event.start.date && !event.end.time) ||
+  !event.accessibilityTags?.length ||
+  !event.capacity ||
+  event.isPaid === null ||
+  (event.isPaid === true && event.priceCzk === null)
+
 /** The fuller of two descriptions — the list's one line or the event page's own words. */
 const fuller = (a: string | null, b: string | null): string | null => (!a ? b : !b ? a : b.length > a.length ? b : a)
 
@@ -425,6 +605,9 @@ const withDetails = (
   details: Pick<ExtractedEvent, 'locationName' | 'address' | 'description' | 'isPaid' | 'priceCzk'> & {
     startTime: string | null
     endTime: string | null
+    accessibilityTags?: string[] | null
+    capacity?: number | null
+    imageUrl?: string | null
   },
 ): ExtractedEvent => ({
   ...event,
@@ -435,10 +618,10 @@ const withDetails = (
   description: fuller(event.description, details.description),
   isPaid: event.isPaid ?? details.isPaid,
   priceCzk: event.priceCzk ?? details.priceCzk,
+  accessibilityTags: event.accessibilityTags?.length ? event.accessibilityTags : (details.accessibilityTags ?? null),
+  capacity: event.capacity ?? details.capacity ?? null,
+  imageUrl: event.imageUrl ?? details.imageUrl ?? null,
 })
-
-/** A page this short as the server sends it is most likely filled in by a script. */
-const THIN_PAGE_CHARS = 300
 
 /** Event pages read at the same time — a few, not to knock on one small web too hard. */
 const DETAIL_CONCURRENCY = 3
@@ -477,15 +660,33 @@ async function completeFromDetailPage(
 
   let completed = event
   try {
-    const declared = extractJsonLdEvents(html, pageUrl).find((d) => d.start.date === event.start.date)
+    const declared = [...extractJsonLdEvents(html, pageUrl), ...extractMicrodataEvents(html, pageUrl)].find(
+      (d) => d.start.date === event.start.date,
+    )
     if (declared) {
       completed = withDetails(
         { ...event, lat: event.lat ?? declared.lat, lng: event.lng ?? declared.lng },
         { ...declared, startTime: declared.start.time, endTime: declared.end?.time ?? null },
       )
+      // Structured data rarely says how accessible the place is or how many can come — the AI reads
+      // the page for what's still missing of that.
+      if (deps.aiAvailable() && (!completed.accessibilityTags?.length || !completed.capacity)) {
+        const details = await deps.extractDetailsWithAi(mainContentText(html, pageUrl), completed, { municipalityName })
+        completed = withDetails(completed, {
+          ...details,
+          locationName: null,
+          address: null,
+          description: null,
+          startTime: null,
+          endTime: null,
+          isPaid: null,
+          priceCzk: null,
+        })
+      }
       if (!completed.end && declared.end) completed = { ...completed, end: declared.end }
     } else if (deps.aiAvailable()) {
-      const details = await deps.extractDetailsWithAi(htmlToText(html, pageUrl), event, {
+      // The event's own text, not the site's menus and the boxes of other events around it.
+      const details = await deps.extractDetailsWithAi(mainContentText(html, pageUrl), event, {
         municipalityName,
       })
       completed = withDetails(event, details)
@@ -498,8 +699,15 @@ async function completeFromDetailPage(
     })
   }
 
+  // The page's main picture (its poster, most often) becomes the event's — saved by storeCandidates.
+  const mainImage = findMainImage(html, pageUrl)
+  if (!completed.imageUrl && mainImage) completed = { ...completed, imageUrl: mainImage }
+
+  // The poster only for what the page's text still left out — the start time or the place: the
+  // stronger model's read is the run's priciest part.
+  const stillMissing = !completed.start.time || !locationTextOf(completed)
   const posterUrl =
-    posters && posters.left > 0 && deps.extractPosterWithAi && deps.aiAvailable() ? findMainImage(html, pageUrl) : null
+    stillMissing && posters && posters.left > 0 && deps.extractPosterWithAi && deps.aiAvailable() ? mainImage : null
   if (!posterUrl) return completed
   // Taken before the picture is fetched — several pages are read at once (storeCandidates) — and
   // given back when it turns out not to be one worth reading.
@@ -532,6 +740,9 @@ type Known = Pick<
   | 'status'
   | 'title'
   | 'description'
+  | 'image'
+  | 'accessibilityTags'
+  | 'capacity'
   | 'startsAt'
   | 'endsAt'
   | 'timeKnown'
@@ -617,6 +828,9 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
     event: true,
     syncNotices: true,
     missingCount: true,
+    image: true,
+    capacity: true,
+    accessibilityTags: true,
   } as const
   const findCandidates = (where: Where) =>
     payload.find({
@@ -706,6 +920,9 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
       cache: geocodeCache,
     })
 
+  /** The event's picture saved as media (lib/import/images) — fetched like the pages are. */
+  const saveImage = (url: string, title: string) => saveEventImage(payload, url, title, (u) => deps.fetchUrl(u))
+
   const toSync: SyncPair[] = []
   let detailBudget = IMPORT_LIMITS.detailPagesPerRun
   const posters: PosterBudget = input.readPosters ? { left: IMPORT_LIMITS.postersPerRun } : null
@@ -717,7 +934,7 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
   const opened = new Map<ExtractedEvent, Promise<ExtractedEvent>>()
   const knownKeys = new Set([...known.values()].map((k) => k.externalKey))
   const toOpen = upcoming
-    .filter((u) => worthOpening(u.event) && !u.event.cancelled && !knownKeys.has(u.key))
+    .filter((u) => worthOpening(u.event) && lacksDetails(u.event) && !u.event.cancelled && !knownKeys.has(u.key))
     .slice(0, detailBudget)
   detailBudget -= toOpen.length
   let nextToOpen = 0
@@ -785,6 +1002,11 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
       const place = locationTextOf(extracted)
       const placeChanged = Boolean(place) && !normalizeText(existing.locationText ?? '').includes(normalizeText(place!))
       const described = !existing.description && Boolean(extracted.description)
+      // What the event form asks for that the candidate still lacks and the page now gives.
+      const image = !existing.image && extracted.imageUrl ? await saveImage(extracted.imageUrl, extracted.title) : null
+      const tags =
+        accessibilityTagsOf(existing.accessibilityTags).length === 0 ? accessibilityTagsOf(extracted.accessibilityTags) : []
+      const capacity = !existing.capacity ? capacityOf(extracted.capacity) : null
       // An end the list doesn't state keeps the one the page gave.
       endsAt = endsAt ?? existing.endsAt ?? null
       const changed =
@@ -795,7 +1017,10 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
         cancelledBefore !== extracted.cancelled ||
         wasMissing ||
         moved ||
-        placeChanged
+        placeChanged ||
+        image !== null ||
+        tags.length > 0 ||
+        capacity !== null
       if (!changed) continue
       if (extracted.start.time) warnings.delete('time_missing')
       let relocated: { locationText: string; lat: number | null; lng: number | null } | null = null
@@ -824,6 +1049,9 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
             ...(moved ? { externalKey: key, sourceRef: ref } : {}),
             ...(relocated ?? {}),
             ...(extracted.description ? { description: withoutContacts(extracted.description) } : {}),
+            ...(image !== null ? { image } : {}),
+            ...(tags.length > 0 ? { accessibilityTags: tags } : {}),
+            ...(capacity !== null ? { capacity } : {}),
           },
           overrideAccess: true,
         })
@@ -846,7 +1074,7 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
     let event = extracted
     if (opened.has(event)) {
       event = await opened.get(event)!
-    } else if (worthOpening(event) && detailBudget > 0) {
+    } else if (worthOpening(event) && lacksDetails(event) && detailBudget > 0) {
       detailBudget--
       event = await completeFromDetailPage(event, municipality.name, deps, posters)
     }
@@ -865,6 +1093,7 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
     const day = pragueDateKey(times.startsAt)
     const duplicate = events.docs.find((e) => pragueDateKey(e.dateTime) === day && similarTitles(e.title, event.title))
     if (duplicate) warnings.push('possible_duplicate')
+    const image = event.imageUrl ? await saveImage(event.imageUrl, event.title) : null
 
     try {
       const created = await payload.create({
@@ -891,6 +1120,9 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
           categories: categoryIds,
           isPaid: event.isPaid ?? false,
           priceCzk: event.isPaid ? event.priceCzk : null,
+          image,
+          accessibilityTags: accessibilityTagsOf(event.accessibilityTags),
+          capacity: capacityOf(event.capacity),
           warnings,
           duplicateOf: duplicate?.id ?? null,
           lastSeenAt: nowIso,
@@ -903,6 +1135,7 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
       result.createdIds.push(created.id)
     } catch (error) {
       // Another import found the same event a moment earlier (the unique key) — it's there already.
+      // Its picture, saved for nothing, is left to the nightly clean-up (orphaned-uploads).
       logger.info('Import candidate not created', {
         event: 'import.candidate_skipped',
         key,
@@ -919,7 +1152,8 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
     const synced = await syncTakenOver(payload, toSync, {
       municipalityId: municipality.id,
       sourceId: input.sourceId,
-      deterministic: input.format === 'ical' || input.format === 'jsonld',
+      // Titles exactly as the source writes them — no AI rewording that'd look like a change.
+      deterministic: Boolean(input.format && DETERMINISTIC_FORMATS.has(input.format)),
       now,
       locate,
     })

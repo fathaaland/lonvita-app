@@ -1,9 +1,15 @@
 import type { CollectionConfig } from 'payload'
 
-const adminOnly = ({ req: { user } }: { req: { user: { role?: string } | null } }) =>
-  user?.role === 'admin'
+const adminOnly = ({ req: { user } }: { req: { user: { role?: string } | null } }) => user?.role === 'admin'
 
-export const USAGE_EVENT_OPERATION_TYPES = ['event_import', 'event_import_details'] as const
+/** `event_import_discovery`: the page picked when a source is added — never one of the obec's reads
+ * (lib/billing/scraping-runs countScrapingRuns). */
+export const USAGE_EVENT_OPERATION_TYPES = [
+  'event_import',
+  'event_import_details',
+  'event_import_adapter',
+  'event_import_discovery',
+] as const
 
 export type UsageEventOperationType = (typeof USAGE_EVENT_OPERATION_TYPES)[number]
 
@@ -183,8 +189,7 @@ export const UsageEvents: CollectionConfig = {
       label: 'Request ID',
       index: true,
       admin: {
-        description:
-          "The provider's request id (Anthropic request-id) — what its own records know the call by.",
+        description: "The provider's request id (Anthropic request-id) — what its own records know the call by.",
       },
     },
   ],

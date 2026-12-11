@@ -115,6 +115,24 @@ export const EventImportCandidates: CollectionConfig = {
     { name: 'isPaid', type: 'checkbox' },
     { name: 'priceCzk', type: 'number', min: 0 },
     {
+      // The event's picture from its source, saved as media by the worker (lib/import/images) — the
+      // event's cover once taken over. Spared by the nightly clean-up only while the candidate waits.
+      name: 'image',
+      type: 'relationship',
+      relationTo: 'media',
+    },
+    {
+      // What the source says of the place's accessibility — lib/import/contracts IMPORT_ACCESSIBILITY_TAGS.
+      name: 'accessibilityTags',
+      type: 'json',
+    },
+    {
+      // Places the source states; empty — unlimited, as a calendar listing is.
+      name: 'capacity',
+      type: 'number',
+      min: 1,
+    },
+    {
       // lib/import/contracts IMPORT_WARNINGS — what keeps it from being approved without opening it.
       name: 'warnings',
       type: 'json',

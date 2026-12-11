@@ -36,8 +36,7 @@ const canCreateSource: Access = async ({ req, data }) => {
 const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operation }) => {
   if (operation !== 'create' || !data) return data
   const raw = typeof data.url === 'string' ? data.url : ''
-  if (!raw.trim() || raw.length > SOURCE_URL_MAX_LENGTH)
-    throw new APIError('Zadejte adresu stránky s akcemi.', 400)
+  if (!raw.trim() || raw.length > SOURCE_URL_MAX_LENGTH) throw new APIError('Zadejte adresu stránky s akcemi.', 400)
   let url: string
   try {
     url = normalizeSourceUrl(raw).toString()
@@ -46,10 +45,7 @@ const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operatio
   }
   // Trusted internal writes (no user — seeds, tests) aren't anyone's word.
   if (req.user && data.ownerConsent !== true) {
-    throw new APIError(
-      'Potvrďte, že web provozujete, nebo že vám jeho provozovatel převzetí akcí dovolil.',
-      400,
-    )
+    throw new APIError('Potvrďte, že web provozujete, nebo že vám jeho provozovatel převzetí akcí dovolil.', 400)
   }
 
   const municipalityId = relationId(data.municipality)
@@ -69,7 +65,9 @@ const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operatio
     overrideAccess: true,
     req,
   })
-  const own = existing.docs.filter((s) => (relationId(s.organization) ?? null) === (owner.organization ? String(owner.organization) : null))
+  const own = existing.docs.filter(
+    (s) => (relationId(s.organization) ?? null) === (owner.organization ? String(owner.organization) : null),
+  )
   if (own.some((s) => s.url === url)) throw new APIError('Tenhle zdroj už máte.', 400)
   const limit = IMPORT_LIMITS.sourcesPerMunicipality
   if (existing.docs.length >= limit) {
@@ -91,10 +89,7 @@ const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operatio
       overrideAccess: true,
       req,
     })
-    const refusal = sourceRefusal(
-      await scrapingLimitsOf(req.payload, Number(municipalityId), { req }),
-      enabledNow.totalDocs,
-    )
+    const refusal = sourceRefusal(await scrapingLimitsOf(req.payload, Number(municipalityId), { req }), enabledNow.totalDocs)
     if (refusal) throw new APIError(refusal, 400)
   }
 
@@ -132,10 +127,7 @@ const recordSourceChange: CollectionBeforeChangeHook = async ({ data, originalDo
     req.user.role !== 'admin' &&
     !ROBOTS_ERROR_CODES.has(originalDoc?.lastErrorCode ?? '')
   ) {
-    throw new APIError(
-      'Výjimku z robots.txt jde zapnout jen u zdroje, který robots.txt zablokoval.',
-      400,
-    )
+    throw new APIError('Výjimku z robots.txt jde zapnout jen u zdroje, který robots.txt zablokoval.', 400)
   }
   // Only the obec vouches for running a web (its own) — an organizer's say-so isn't enough to read
   // past a site's robots.txt.
@@ -168,9 +160,7 @@ const recordSourceChange: CollectionBeforeChangeHook = async ({ data, originalDo
   }
   return {
     ...data,
-    ...(waiverChanged
-      ? { ignoreRobotsAt: waived ? now : null, ignoreRobotsBy: waived ? (req.user?.id ?? null) : null }
-      : {}),
+    ...(waiverChanged ? { ignoreRobotsAt: waived ? now : null, ignoreRobotsBy: waived ? (req.user?.id ?? null) : null } : {}),
   }
 }
 
@@ -239,8 +229,7 @@ export const EventSources: CollectionConfig = {
   admin: {
     useAsTitle: 'label',
     defaultColumns: ['label', 'municipality', 'organization', 'enabled', 'lastRunAt', 'lastError'],
-    description:
-      "Web pages and calendars an obec's (or its organizers') events are imported from (docs/import-akci-z-webu.md).",
+    description: "Web pages and calendars an obec's (or its organizers') events are imported from (docs/import-akci-z-webu.md).",
   },
   access: {
     read: canAccessImportRecords,
@@ -322,7 +311,11 @@ export const EventSources: CollectionConfig = {
       options: [
         { label: 'iCal', value: 'ical' },
         { label: 'schema.org', value: 'jsonld' },
+        { label: 'schema.org (Microdata)', value: 'microdata' },
+        { label: 'WordPress kalendář (JSON)', value: 'wordpress' },
+        { label: 'RSS s daty akcí', value: 'feed_dated' },
         { label: 'API webu (JSON)', value: 'api' },
+        { label: 'Naučený adaptér', value: 'adapter' },
         { label: 'HTML (AI)', value: 'html' },
         { label: 'RSS/Atom (AI)', value: 'feed' },
         { label: 'PDF (AI)', value: 'pdf' },
@@ -379,6 +372,30 @@ export const EventSources: CollectionConfig = {
       admin: { hidden: true },
     },
     { name: 'lastModified', type: 'text', access: hiddenSystemField, admin: { hidden: true } },
+    {
+      // The learned adapter (lib/import/adapter): CSS selectors for the source's event list, written
+      // by the AI after a read and checked against it — later reads try them first, with no AI.
+      name: 'adapter',
+      type: 'json',
+      access: hiddenSystemField,
+      admin: { hidden: true },
+    },
+    {
+      // When the adapter's selectors last checked out against an AI read.
+      name: 'adapterVerifiedAt',
+      type: 'date',
+      access: systemField,
+      admin: { position: 'sidebar', readOnly: true },
+    },
+    {
+      // Failures in a row — the adapter finding nothing believable, or new selectors not checking out.
+      // Past ADAPTER_MAX_FAILURES no new adapter is asked for.
+      name: 'adapterFailures',
+      type: 'number',
+      defaultValue: 0,
+      access: systemField,
+      admin: { position: 'sidebar', readOnly: true },
+    },
   ],
   hooks: {
     beforeOperation: [

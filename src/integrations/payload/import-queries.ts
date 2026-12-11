@@ -79,22 +79,15 @@ const isFresh = (iso: string | null, now: number) =>
 
 /** What the source is up to: being read, waiting for the worker, or neither. A state older than
  * IMPORT_LIMITS.runStaleMinutes is a worker that died midway — it's shown as finished. */
-export function sourceActivity(
-  source: ImportSourceRow,
-  now = Date.now(),
-): 'running' | 'queued' | null {
+export function sourceActivity(source: ImportSourceRow, now = Date.now()): 'running' | 'queued' | null {
   if (!source.enabled) return null
   if (isFresh(source.running_since, now)) return 'running'
   const queuedAfterLastRun =
-    source.queued_at &&
-    (!source.last_run_at || new Date(source.queued_at) > new Date(source.last_run_at))
+    source.queued_at && (!source.last_run_at || new Date(source.queued_at) > new Date(source.last_run_at))
   return queuedAfterLastRun && isFresh(source.queued_at, now) ? 'queued' : null
 }
 
-export async function listImportSources(
-  municipalityId: string,
-  organizationId?: string | null,
-): Promise<ImportSourceRow[]> {
+export async function listImportSources(municipalityId: string, organizationId?: string | null): Promise<ImportSourceRow[]> {
   const where = buildWhereParams(ownerWhere(municipalityId, organizationId))
   const result = await get<PayloadListResponse<PayloadSource>>(
     `/event-sources?${where}&${buildQuery({ depth: 0, limit: 50, sort: 'createdAt' })}`,
@@ -107,13 +100,17 @@ export async function addImportSource(
   url: string,
   { label }: { label?: string } = {},
 ): Promise<ImportSourceRow> {
-  const doc = await post<PayloadSource>('/event-sources', {
-    municipality: Number(municipalityId),
-    url,
-    label: label?.trim() || undefined,
-    // The form asks first: the web is theirs, or its operator lets them take events from it.
-    ownerConsent: true,
-  }, { idempotent: true })
+  const doc = await post<PayloadSource>(
+    '/event-sources',
+    {
+      municipality: Number(municipalityId),
+      url,
+      label: label?.trim() || undefined,
+      // The form asks first: the web is theirs, or its operator lets them take events from it.
+      ownerConsent: true,
+    },
+    { idempotent: true },
+  )
   return mapSource(doc)
 }
 
@@ -122,10 +119,7 @@ export async function setImportSourceEnabled(sourceId: string, enabled: boolean)
 }
 
 /** The obec runs the web: read it past its robots.txt (and right away), or stop doing so. */
-export async function setImportSourceIgnoreRobots(
-  sourceId: string,
-  ignoreRobots: boolean,
-): Promise<void> {
+export async function setImportSourceIgnoreRobots(sourceId: string, ignoreRobots: boolean): Promise<void> {
   await patch(`/event-sources/${sourceId}`, { ignoreRobots })
 }
 
@@ -138,21 +132,39 @@ export async function runImportSource(sourceId: string): Promise<void> {
 }
 
 /** A pasted program on its way — `jobId` finds how it went (getImportRunByJob). */
-export async function importFromText(
-  municipalityId: string,
-  text: string,
-): Promise<{ jobId: string | null }> {
-  const result = await post<{ jobId?: string | null }>('/import/text', {
+/** An address on the web to read events from, found for what the admin typed (lib/import/discover). */
+export type DiscoveredSourceRow = {
+  url: string
+  title: string | null
+  kind: 'ical' | 'structured' | 'page'
+  /** Read with no AI — never one of the obec's reads. */
+  free: boolean
+  label: string
+  reason: string
+}
+
+/** Where on the web of `url` its events are — up to three addresses; nothing is read or added. */
+export async function discoverImportSources(municipalityId: string, url: string): Promise<DiscoveredSourceRow[]> {
+  const result = await post<{ candidates?: DiscoveredSourceRow[] }>('/import/discover', {
     municipalityId: Number(municipalityId),
-    text,
-  }, { idempotent: true })
+    url,
+  })
+  return result?.candidates ?? []
+}
+
+export async function importFromText(municipalityId: string, text: string): Promise<{ jobId: string | null }> {
+  const result = await post<{ jobId?: string | null }>(
+    '/import/text',
+    {
+      municipalityId: Number(municipalityId),
+      text,
+    },
+    { idempotent: true },
+  )
   return { jobId: result?.jobId ?? null }
 }
 
-export async function importFromFile(
-  municipalityId: string,
-  file: File,
-): Promise<{ jobId: string | null }> {
+export async function importFromFile(municipalityId: string, file: File): Promise<{ jobId: string | null }> {
   const form = new FormData()
   form.append('municipalityId', municipalityId)
   form.append('file', file)
@@ -208,14 +220,10 @@ const latestRun = async (where: WhereClause): Promise<ImportRunRow | null> => {
 export const getImportRunByJob = (jobId: string) => latestRun({ jobId: { equals: jobId } })
 
 /** The source's last read — what the panel says once it's done. */
-export const getLatestSourceRun = (sourceId: string) =>
-  latestRun({ source: { equals: sourceId } })
+export const getLatestSourceRun = (sourceId: string) => latestRun({ source: { equals: sourceId } })
 
 /** Pasted programs and files of the owner being read right now — still shown after a reload. */
-export async function listRunningManualImports(
-  municipalityId: string,
-  organizationId?: string | null,
-): Promise<ImportRunRow[]> {
+export async function listRunningManualImports(municipalityId: string, organizationId?: string | null): Promise<ImportRunRow[]> {
   const since = new Date(Date.now() - IMPORT_LIMITS.runStaleMinutes * 60_000).toISOString()
   const result = await get<PayloadListResponse<PayloadRun>>(
     `/import-runs?${buildWhereParams({
@@ -242,6 +250,12 @@ export type ImportCandidateRow = {
   category_ids: string[]
   is_paid: boolean
   price_czk: number | null
+  /** The event's picture from its source, saved as media by the import — and its address. */
+  image_id: string | null
+  image_url: string | null
+  accessibility_tags: string[]
+  /** Places the source states; null — unlimited. */
+  capacity: number | null
   warnings: ImportWarning[]
   origin: 'source' | 'text' | 'file'
   origin_label: string | null
@@ -265,6 +279,9 @@ type PayloadCandidate = {
   categories?: (number | { id: number })[] | null
   isPaid?: boolean | null
   priceCzk?: number | null
+  image?: number | { id: number } | null
+  accessibilityTags?: unknown
+  capacity?: number | null
   warnings?: unknown
   origin: ImportCandidateRow['origin']
   originLabel?: string | null
@@ -273,7 +290,7 @@ type PayloadCandidate = {
   organization?: number | { id: number } | null
 }
 
-const mapCandidate = (c: PayloadCandidate): ImportCandidateRow => ({
+const mapCandidate = (c: PayloadCandidate, imageUrls: Map<string, string> = new Map()): ImportCandidateRow => ({
   id: String(c.id),
   title: c.title,
   description: c.description ?? null,
@@ -287,6 +304,12 @@ const mapCandidate = (c: PayloadCandidate): ImportCandidateRow => ({
   category_ids: (c.categories ?? []).map(relationId).filter((v): v is string => Boolean(v)),
   is_paid: Boolean(c.isPaid),
   price_czk: c.priceCzk ?? null,
+  image_id: relationId(c.image),
+  image_url: imageUrls.get(relationId(c.image) ?? '') ?? null,
+  accessibility_tags: Array.isArray(c.accessibilityTags)
+    ? c.accessibilityTags.filter((t): t is string => typeof t === 'string')
+    : [],
+  capacity: c.capacity ?? null,
   warnings: Array.isArray(c.warnings) ? (c.warnings as ImportWarning[]) : [],
   origin: c.origin,
   origin_label: c.originLabel ?? null,
@@ -294,6 +317,20 @@ const mapCandidate = (c: PayloadCandidate): ImportCandidateRow => ({
   municipality_id: relationId(c.municipality)!,
   organization_id: relationId(c.organization),
 })
+
+/** The pictures' addresses for a batch of depth-0 candidates — one media query, by id. */
+async function imageUrlsOf(candidates: PayloadCandidate[]): Promise<Map<string, string>> {
+  const ids = [...new Set(candidates.map((c) => relationId(c.image)).filter((v): v is string => Boolean(v)))]
+  if (ids.length === 0) return new Map()
+  const media = await get<
+    PayloadListResponse<{ id: number; url?: string | null; sizes?: { display?: { url?: string | null } } }>
+  >(`/media?${buildWhereParams({ id: { in: ids } })}&depth=0&limit=${ids.length}`)
+  return new Map(
+    media.docs
+      .map((m) => [String(m.id), m.sizes?.display?.url ?? m.url ?? null] as const)
+      .filter((e): e is readonly [string, string] => Boolean(e[1])),
+  )
+}
 
 const pendingWhere = (municipalityId: string, organizationId?: string | null) =>
   buildWhereParams({
@@ -310,7 +347,8 @@ export async function listPendingImportCandidates(
   const result = await get<PayloadListResponse<PayloadCandidate>>(
     `/event-import-candidates?${pendingWhere(municipalityId, organizationId)}&${buildQuery({ depth: 0, limit: 300, sort: 'startsAt' })}`,
   )
-  return result.docs.map(mapCandidate)
+  const imageUrls = await imageUrlsOf(result.docs)
+  return result.docs.map((c) => mapCandidate(c, imageUrls))
 }
 
 export async function countPendingImportCandidates(municipalityId: string): Promise<number> {
@@ -322,7 +360,8 @@ export async function countPendingImportCandidates(municipalityId: string): Prom
 
 export async function getImportCandidate(id: string): Promise<ImportCandidateRow | null> {
   try {
-    return mapCandidate(await get<PayloadCandidate>(`/event-import-candidates/${id}?depth=0`))
+    const candidate = await get<PayloadCandidate>(`/event-import-candidates/${id}?depth=0`)
+    return mapCandidate(candidate, await imageUrlsOf([candidate]))
   } catch (error) {
     if (error instanceof PayloadApiError && error.status === 404) return null
     throw error
@@ -350,23 +389,15 @@ export type ImportApprovalEdits = {
   priceCents: number | null
 }
 
-export async function approveImportCandidate(
-  id: string,
-  edits?: ImportApprovalEdits,
-): Promise<{ eventId: string }> {
+export async function approveImportCandidate(id: string, edits?: ImportApprovalEdits): Promise<{ eventId: string }> {
   const result = await post<{ eventId: number }>(`/import/candidates/${id}/approve`, edits ?? {})
   return { eventId: String(result.eventId) }
 }
 
-export async function approveImportCandidates(
-  ids: string[],
-): Promise<{ id: string; eventId?: string; error?: string }[]> {
-  const result = await post<{ results: { id: number; eventId?: number; error?: string }[] }>(
-    '/import/candidates/approve',
-    {
-      ids: ids.map(Number),
-    },
-  )
+export async function approveImportCandidates(ids: string[]): Promise<{ id: string; eventId?: string; error?: string }[]> {
+  const result = await post<{ results: { id: number; eventId?: number; error?: string }[] }>('/import/candidates/approve', {
+    ids: ids.map(Number),
+  })
   return result.results.map((r) => ({
     id: String(r.id),
     eventId: r.eventId ? String(r.eventId) : undefined,
@@ -405,10 +436,7 @@ type PayloadSyncCandidate = {
   noticedAt?: string | null
 }
 
-export async function listSyncNotices(
-  municipalityId: string,
-  organizationId?: string | null,
-): Promise<ImportSyncRow[]> {
+export async function listSyncNotices(municipalityId: string, organizationId?: string | null): Promise<ImportSyncRow[]> {
   const where = buildWhereParams({
     ...ownerWhere(municipalityId, organizationId),
     status: { equals: 'approved' },
@@ -479,4 +507,3 @@ export async function getImportOverview(): Promise<ImportOverview> {
 export async function setImportAiEnabled(aiEnabled: boolean): Promise<void> {
   await post('/globals/import-settings', { aiEnabled })
 }
-

@@ -1,6 +1,6 @@
 import { parse, type HTMLElement, NodeType, type Node } from 'node-html-parser'
 
-import { IMPORT_LIMITS, type ExtractedEvent, type WallTime } from './contracts'
+import { capacityOf, IMPORT_LIMITS, type ExtractedEvent, type WallTime } from './contracts'
 import { instantToPragueWallTime, isValidWallDate } from './time'
 
 const absolute = (href: string | undefined | null, base: string): string | null => {
@@ -15,8 +15,7 @@ const absolute = (href: string | undefined | null, base: string): string | null 
   }
 }
 
-const stripTags = (value: string): string =>
-  parse(`<div>${value}</div>`).textContent.replace(/\s+/g, ' ').trim()
+const stripTags = (value: string): string => parse(`<div>${value}</div>`).textContent.replace(/\s+/g, ' ').trim()
 
 // --- schema.org Event (JSON-LD) ----------------------------------------------------------
 
@@ -28,24 +27,21 @@ export function isoToWallTime(value: unknown): WallTime | null {
   const dateOnly = text.match(/^(\d{4}-\d{2}-\d{2})$/)
   if (dateOnly) return isValidWallDate(dateOnly[1]) ? { date: dateOnly[1], time: null } : null
   const local = text.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/)
-  if (local)
-    return isValidWallDate(local[1]) ? { date: local[1], time: `${local[2]}:${local[3]}` } : null
+  if (local) return isValidWallDate(local[1]) ? { date: local[1], time: `${local[2]}:${local[3]}` } : null
   const instant = new Date(text)
   return Number.isNaN(instant.getTime()) ? null : instantToPragueWallTime(instant)
 }
 
 type JsonObject = Record<string, unknown>
 
-const isObject = (value: unknown): value is JsonObject =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isObject = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const typesOf = (node: JsonObject): string[] => {
   const type = node['@type']
   return (Array.isArray(type) ? type : [type]).filter((t): t is string => typeof t === 'string')
 }
 
-const isEventType = (node: JsonObject) =>
-  typesOf(node).some((t) => /Event$/.test(t) || t === 'Festival')
+const isEventType = (node: JsonObject) => typesOf(node).some((t) => /Event$/.test(t) || t === 'Festival')
 
 const firstOf = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value)
 
@@ -56,21 +52,16 @@ const textOf = (value: unknown): string | null => {
   return null
 }
 
-function locationOf(
-  value: unknown,
-): Pick<ExtractedEvent, 'locationName' | 'address' | 'lat' | 'lng'> {
+function locationOf(value: unknown): Pick<ExtractedEvent, 'locationName' | 'address' | 'lat' | 'lng'> {
   const location = firstOf(value)
-  if (typeof location === 'string')
-    return { locationName: location.trim() || null, address: null, lat: null, lng: null }
+  if (typeof location === 'string') return { locationName: location.trim() || null, address: null, lat: null, lng: null }
   if (!isObject(location)) return { locationName: null, address: null, lat: null, lng: null }
   const rawAddress = firstOf(location.address)
   const address =
     typeof rawAddress === 'string'
       ? rawAddress
       : isObject(rawAddress)
-        ? [rawAddress.streetAddress, rawAddress.addressLocality]
-            .filter((p) => typeof p === 'string' && p.trim())
-            .join(', ')
+        ? [rawAddress.streetAddress, rawAddress.addressLocality].filter((p) => typeof p === 'string' && p.trim()).join(', ')
         : null
   const geo = isObject(location.geo) ? location.geo : null
   const lat = geo ? Number(geo.latitude) : NaN
@@ -84,14 +75,12 @@ function locationOf(
 }
 
 function priceOf(event: JsonObject): Pick<ExtractedEvent, 'isPaid' | 'priceCzk'> {
-  if (event.isAccessibleForFree === true || event.isAccessibleForFree === 'true')
-    return { isPaid: false, priceCzk: null }
+  if (event.isAccessibleForFree === true || event.isAccessibleForFree === 'true') return { isPaid: false, priceCzk: null }
   const offer = firstOf(event.offers)
   if (!isObject(offer)) return { isPaid: null, priceCzk: null }
   const price = Number(String(offer.price ?? offer.lowPrice ?? '').replace(',', '.'))
   if (!Number.isFinite(price)) return { isPaid: null, priceCzk: null }
-  const currency =
-    typeof offer.priceCurrency === 'string' ? offer.priceCurrency.toUpperCase() : 'CZK'
+  const currency = typeof offer.priceCurrency === 'string' ? offer.priceCurrency.toUpperCase() : 'CZK'
   return { isPaid: price > 0, priceCzk: price > 0 && currency === 'CZK' ? price : null }
 }
 
@@ -129,6 +118,7 @@ export function extractJsonLdEvents(html: string, pageUrl: string): ExtractedEve
     const status = String(node.eventStatus ?? '')
     const description = textOf(node.description)
     const url = absolute(textOf(node.url) ?? textOf(node['@id']), pageUrl)
+    const image = firstOf(node.image)
     events.push({
       title: stripTags(title).slice(0, 200),
       description: description ? stripTags(description).slice(0, 1500) : null,
@@ -140,6 +130,11 @@ export function extractJsonLdEvents(html: string, pageUrl: string): ExtractedEve
       ...priceOf(node),
       cancelled: /EventCancelled/i.test(status),
       externalId: url,
+      imageUrl: absolute(
+        typeof image === 'string' ? image : isObject(image) ? textOf(image.url ?? image.contentUrl) : null,
+        pageUrl,
+      ),
+      capacity: capacityOf(firstOf(node.maximumAttendeeCapacity)),
     })
   }
   return events
@@ -178,8 +173,11 @@ export function findCalendarFeeds(html: string, pageUrl: string): string[] {
     const href = absolute(raw.replace(/^webcal:\/\//i, 'https://'), pageUrl)
     if (!href) continue
     const text = `${a.text} ${a.getAttribute('title') ?? ''}`.toLowerCase()
-    const isIcs = /\.ics(?:$|\?)|[?&](?:ical|ics|outlook-ical)=|\/ical\/?(?:$|\?)|\/feed\/ical/i.test(href) || /^webcal:/i.test(raw)
-    const oneEvent = /(?:^|[^a-z])(?:event|akce|udalost)[-_/]?\d+|[?&](?:event|id)=\d+/i.test(href) && !/odebír|všechn|celý|subscribe|export/.test(text)
+    const isIcs =
+      /\.ics(?:$|\?)|[?&](?:ical|ics|outlook-ical)=|\/ical\/?(?:$|\?)|\/feed\/ical/i.test(href) || /^webcal:/i.test(raw)
+    const oneEvent =
+      /(?:^|[^a-z])(?:event|akce|udalost)[-_/]?\d+|[?&](?:event|id)=\d+/i.test(href) &&
+      !/odebír|všechn|celý|subscribe|export/.test(text)
     if (isIcs && !oneEvent) feeds.add(href)
   }
   return [...feeds]
@@ -255,7 +253,11 @@ export function findMainImage(html: string, pageUrl: string): string | null {
     if (url && looksLikePoster(url, img)) pictures.push(url)
   }
   // The shared image is the page's own when it's among its pictures too (WordPress's featured image).
-  const fileOf = (url: string) => new URL(url).pathname.split('/').pop()!.replace(/-\d+x\d+(?=\.)/, '')
+  const fileOf = (url: string) =>
+    new URL(url).pathname
+      .split('/')
+      .pop()!
+      .replace(/-\d+x\d+(?=\.)/, '')
   const featured = shared ? pictures.find((p) => fileOf(p) === fileOf(shared)) : undefined
   if (featured) return featured
   if (pictures.length > 0) return pictures[0]
@@ -264,19 +266,7 @@ export function findMainImage(html: string, pageUrl: string): string | null {
 
 // --- Page text for the AI ----------------------------------------------------------------
 
-const SKIPPED = new Set([
-  'script',
-  'style',
-  'noscript',
-  'svg',
-  'template',
-  'iframe',
-  'nav',
-  'head',
-  'form',
-  'select',
-  'button',
-])
+const SKIPPED = new Set(['script', 'style', 'noscript', 'svg', 'template', 'iframe', 'nav', 'head', 'form', 'select', 'button'])
 const BLOCK = new Set([
   'p',
   'div',
@@ -326,11 +316,7 @@ export function htmlToText(html: string, pageUrl: string): string {
     if (node.nodeType !== NodeType.ELEMENT_NODE) return
     const element = node as HTMLElement
     const tag = element.rawTagName?.toLowerCase() ?? ''
-    if (
-      SKIPPED.has(tag) ||
-      element.getAttribute('role') === 'navigation' ||
-      element.getAttribute('aria-hidden') === 'true'
-    )
+    if (SKIPPED.has(tag) || element.getAttribute('role') === 'navigation' || element.getAttribute('aria-hidden') === 'true')
       return
     const block = BLOCK.has(tag)
     if (block) out.push('\n')
@@ -363,8 +349,7 @@ export function htmlToText(html: string, pageUrl: string): string {
 
 // --- RSS / Atom ----------------------------------------------------------------------------
 
-export const looksLikeFeed = (text: string): boolean =>
-  /<(rss|feed|rdf:RDF)[\s>]/i.test(text.slice(0, 2000))
+export const looksLikeFeed = (text: string): boolean => /<(rss|feed|rdf:RDF)[\s>]/i.test(text.slice(0, 2000))
 
 const tagContent = (xml: string, tag: string): string | null => {
   const match = xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'i'))
@@ -382,16 +367,169 @@ export function feedToText(xml: string, feedUrl: string): string {
       const linkText = tagContent(item, 'link')
       const linkHref = item.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1]
       const link = absolute(linkText || linkHref, feedUrl)
-      const body =
-        tagContent(item, 'description') ??
-        tagContent(item, 'summary') ??
-        tagContent(item, 'content') ??
-        ''
-      return [title && stripTags(title), body && stripTags(body), link && `[${link}]`]
-        .filter(Boolean)
-        .join('\n')
+      const body = tagContent(item, 'description') ?? tagContent(item, 'summary') ?? tagContent(item, 'content') ?? ''
+      return [title && stripTags(title), body && stripTags(body), link && `[${link}]`].filter(Boolean).join('\n')
     })
     .filter(Boolean)
     .join('\n\n')
     .slice(0, IMPORT_LIMITS.aiTextMaxChars)
+}
+
+// --- schema.org Event (Microdata) -----------------------------------------------------------
+
+/** The value of a Microdata property: its machine-readable attribute where it has one, else its text. */
+function itempropValue(element: HTMLElement): string | null {
+  const value = element.getAttribute('content') ?? element.getAttribute('datetime') ?? element.textContent
+  return value?.replace(/\s+/g, ' ').trim() || null
+}
+
+/** The properties of one itemscope — not those of the items nested in it. */
+function ownProps(scope: HTMLElement): Map<string, HTMLElement[]> {
+  const props = new Map<string, HTMLElement[]>()
+  const walk = (element: HTMLElement) => {
+    for (const child of element.childNodes) {
+      if (child.nodeType !== NodeType.ELEMENT_NODE) continue
+      const el = child as HTMLElement
+      const names = (el.getAttribute('itemprop') ?? '').split(/\s+/).filter(Boolean)
+      for (const name of names) props.set(name, [...(props.get(name) ?? []), el])
+      if (!el.hasAttribute('itemscope')) walk(el)
+    }
+  }
+  walk(scope)
+  return props
+}
+
+/** schema.org Events a page declares in Microdata (itemscope / itemprop) — no AI needed. */
+export function extractMicrodataEvents(html: string, pageUrl: string): ExtractedEvent[] {
+  const root = parse(html, { comment: false })
+  const events: ExtractedEvent[] = []
+  for (const scope of root.querySelectorAll('[itemscope][itemtype]')) {
+    const type = scope.getAttribute('itemtype') ?? ''
+    // The type is a URL — the schema.org vocabulary itself, not just any host that mentions it.
+    const types = type.split(/\s+/)
+    if (!types.some((t) => /^https?:\/\/schema\.org\/(\w*Event|Festival)$/i.test(t))) continue
+    const props = ownProps(scope)
+    const first = (name: string) => {
+      const el = props.get(name)?.[0]
+      return el ? itempropValue(el) : null
+    }
+    const title = first('name')
+    const start = isoToWallTime(first('startDate'))
+    if (!title || !start) continue
+    let location: Pick<ExtractedEvent, 'locationName' | 'address' | 'lat' | 'lng'> = {
+      locationName: null,
+      address: null,
+      lat: null,
+      lng: null,
+    }
+    const place = props.get('location')?.[0]
+    if (place?.hasAttribute('itemscope')) {
+      const p = ownProps(place)
+      const placeName = p.get('name')?.[0]
+      const addressEl = p.get('address')?.[0]
+      const address = addressEl
+        ? addressEl.hasAttribute('itemscope')
+          ? ['streetAddress', 'addressLocality']
+              .map((n) => ownProps(addressEl).get(n)?.[0])
+              .filter((e): e is HTMLElement => Boolean(e))
+              .map((e) => itempropValue(e))
+              .filter(Boolean)
+              .join(', ')
+          : itempropValue(addressEl)
+        : null
+      location = {
+        locationName: placeName ? itempropValue(placeName) : null,
+        address: address || null,
+        lat: null,
+        lng: null,
+      }
+    } else if (place) {
+      location = { locationName: itempropValue(place), address: null, lat: null, lng: null }
+    }
+    const urlEl = props.get('url')?.[0]
+    const url = urlEl ? absolute(urlEl.getAttribute('href') ?? urlEl.getAttribute('content'), pageUrl) : null
+    const description = first('description')
+    const status = first('eventStatus') ?? ''
+    const imageEl = props.get('image')?.[0]
+    const image = imageEl
+      ? absolute(imageEl.getAttribute('src') ?? imageEl.getAttribute('content') ?? imageEl.getAttribute('href'), pageUrl)
+      : null
+    events.push({
+      title: title.slice(0, 200),
+      description: description ? description.slice(0, 1500) : null,
+      start,
+      end: isoToWallTime(first('endDate')),
+      ...location,
+      detailUrl: url,
+      categoryNames: [],
+      isPaid: null,
+      priceCzk: null,
+      cancelled: /EventCancelled/i.test(status),
+      externalId: url,
+      imageUrl: image,
+      capacity: capacityOf(first('maximumAttendeeCapacity')),
+    })
+  }
+  return events
+}
+
+// --- RSS items that carry the event's own dates ---------------------------------------------
+
+/** The event dates an item states in a machine-readable way: the RSS 1.0 Event module
+ * (ev:startdate), xCal (xcal:dtstart), or a calendar plugin's own (event:startdate). */
+const FEED_START = ['ev:startdate', 'xcal:dtstart', 'event:startdate', 'ical:dtstart', 'ev:startDate']
+const FEED_END = ['ev:enddate', 'xcal:dtend', 'event:enddate', 'ical:dtend', 'ev:endDate']
+const FEED_PLACE = ['ev:location', 'xcal:location', 'event:location', 'ical:location']
+
+const escapeTag = (tag: string) => tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const firstTag = (item: string, tags: string[]) => {
+  for (const tag of tags) {
+    const value = tagContent(item, escapeTag(tag))
+    if (value) return value
+  }
+  return null
+}
+
+/** An xCal / iCal basic date ("20261120T180000", "20261120") as ISO — anything else as it is. */
+const basicToIso = (value: string): string => {
+  const m = value.trim().match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/)
+  if (!m) return value.trim()
+  return m[4] ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}${m[7] ? ':00Z' : ''}` : `${m[1]}-${m[2]}-${m[3]}`
+}
+
+/**
+ * A feed's items as events when each states its own start in a machine-readable way (see FEED_START)
+ * — read with no AI. Empty when the feed doesn't: its items are then read by the AI as before.
+ */
+export function feedEvents(xml: string, feedUrl: string): ExtractedEvent[] {
+  const items = xml.match(/<(item|entry)[\s>][\s\S]*?<\/\1>/gi) ?? []
+  const events: ExtractedEvent[] = []
+  for (const item of items) {
+    const rawStart = firstTag(item, FEED_START)
+    const start = rawStart ? isoToWallTime(basicToIso(stripTags(rawStart))) : null
+    const title = tagContent(item, 'title')
+    if (!start || !title) continue
+    const rawEnd = firstTag(item, FEED_END)
+    const linkText = tagContent(item, 'link')
+    const linkHref = item.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1]
+    const link = absolute(linkText || linkHref, feedUrl)
+    const body = tagContent(item, 'description') ?? tagContent(item, 'summary') ?? null
+    const place = firstTag(item, FEED_PLACE)
+    const guid = tagContent(item, 'guid') ?? tagContent(item, 'id')
+    events.push({
+      title: stripTags(title).slice(0, 200),
+      description: body ? stripTags(body).slice(0, 1500) || null : null,
+      start,
+      end: rawEnd ? isoToWallTime(basicToIso(stripTags(rawEnd))) : null,
+      locationName: place ? stripTags(place) || null : null,
+      address: null,
+      detailUrl: link,
+      categoryNames: [],
+      isPaid: null,
+      priceCzk: null,
+      cancelled: false,
+      externalId: guid ? stripTags(guid) : link,
+    })
+  }
+  return events
 }

@@ -74,6 +74,8 @@ import * as migration_20261207_160000_profile_photo_alt_without_name from './202
 import * as migration_20261207_170000_admin_totp from './20261207_170000_admin_totp';
 import * as migration_20261207_213718_notification_about_users from './20261207_213718_notification_about_users';
 import * as migration_20261211_150535_package_orders_email_usage from './20261211_150535_package_orders_email_usage';
+import * as migration_20261211_154017_import_adapter_and_formats from './20261211_154017_import_adapter_and_formats';
+import * as migration_20261211_160418_import_candidate_image_accessibility_capacity from './20261211_160418_import_candidate_image_accessibility_capacity';
 
 export const migrations = [
   {
@@ -454,6 +456,16 @@ export const migrations = [
   {
     up: migration_20261211_150535_package_orders_email_usage.up,
     down: migration_20261211_150535_package_orders_email_usage.down,
-    name: '20261211_150535_package_orders_email_usage'
+    name: '20261211_150535_package_orders_email_usage',
+  },
+  {
+    up: migration_20261211_154017_import_adapter_and_formats.up,
+    down: migration_20261211_154017_import_adapter_and_formats.down,
+    name: '20261211_154017_import_adapter_and_formats',
+  },
+  {
+    up: migration_20261211_160418_import_candidate_image_accessibility_capacity.up,
+    down: migration_20261211_160418_import_candidate_image_accessibility_capacity.down,
+    name: '20261211_160418_import_candidate_image_accessibility_capacity'
   },
 ];

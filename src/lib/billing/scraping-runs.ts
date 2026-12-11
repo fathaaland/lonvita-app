@@ -66,7 +66,8 @@ const findRunsFields = (payload: Payload, municipalityId: number, req?: PayloadR
     },
   }) as Promise<RunsFields>
 
-/** Import runs of the obec within [from, to) in which the AI answered at least once. */
+/** Import runs of the obec within [from, to) in which the AI answered at least once. Finding the page
+ * with events when a source is added (lib/import/discover) is never a read, run or not. */
 export async function countScrapingRuns(payload: Payload, municipalityId: number, from: Date, to: Date): Promise<number> {
   const { rows } = await payload.db.drizzle.execute<{ runs: string }>(sql`
     SELECT COUNT(DISTINCT import_run_id) AS runs
@@ -74,6 +75,7 @@ export async function countScrapingRuns(payload: Payload, municipalityId: number
     WHERE municipality_id = ${municipalityId}
       AND import_run_id IS NOT NULL
       AND status = 'success'
+      AND operation_type <> 'event_import_discovery'
       AND created_at >= ${from.toISOString()}
       AND created_at < ${to.toISOString()}
   `)
