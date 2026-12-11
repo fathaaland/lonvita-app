@@ -416,6 +416,8 @@ const stepsFor = (r: Retention): Step[] => [
     // upload is listed here — a new upload field has to join this list.
     name: 'orphaned-uploads',
     collection: 'media',
+    // An imported event's picture (lib/import/images) is kept while its candidate waits for a decision;
+    // rejected, or long past (past-import-candidates), it goes too.
     rule: `referenced by nothing, uploaded ${r.orphanMediaGraceHours}+ hours ago`,
     select: (c, afterId, limit) => sql`
       SELECT m.id FROM media m
@@ -423,6 +425,7 @@ const stepsFor = (r: Retention): Step[] => [
         AND NOT EXISTS (SELECT 1 FROM events e WHERE e.image_id = m.id)
         AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.avatar_id = m.id)
         AND NOT EXISTS (SELECT 1 FROM organizations o WHERE o.avatar_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM event_import_candidates c WHERE c.image_id = m.id AND c.status = 'pending')
         AND m.id > ${afterId}
       ORDER BY m.id LIMIT ${limit}`,
     purge: deleteUploads,

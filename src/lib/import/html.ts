@@ -1,6 +1,6 @@
 import { parse, type HTMLElement, NodeType, type Node } from 'node-html-parser'
 
-import { IMPORT_LIMITS, type ExtractedEvent, type WallTime } from './contracts'
+import { capacityOf, IMPORT_LIMITS, type ExtractedEvent, type WallTime } from './contracts'
 import { instantToPragueWallTime, isValidWallDate } from './time'
 
 const absolute = (href: string | undefined | null, base: string): string | null => {
@@ -15,8 +15,7 @@ const absolute = (href: string | undefined | null, base: string): string | null 
   }
 }
 
-const stripTags = (value: string): string =>
-  parse(`<div>${value}</div>`).textContent.replace(/\s+/g, ' ').trim()
+const stripTags = (value: string): string => parse(`<div>${value}</div>`).textContent.replace(/\s+/g, ' ').trim()
 
 // --- schema.org Event (JSON-LD) ----------------------------------------------------------
 
@@ -28,24 +27,21 @@ export function isoToWallTime(value: unknown): WallTime | null {
   const dateOnly = text.match(/^(\d{4}-\d{2}-\d{2})$/)
   if (dateOnly) return isValidWallDate(dateOnly[1]) ? { date: dateOnly[1], time: null } : null
   const local = text.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/)
-  if (local)
-    return isValidWallDate(local[1]) ? { date: local[1], time: `${local[2]}:${local[3]}` } : null
+  if (local) return isValidWallDate(local[1]) ? { date: local[1], time: `${local[2]}:${local[3]}` } : null
   const instant = new Date(text)
   return Number.isNaN(instant.getTime()) ? null : instantToPragueWallTime(instant)
 }
 
 type JsonObject = Record<string, unknown>
 
-const isObject = (value: unknown): value is JsonObject =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isObject = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const typesOf = (node: JsonObject): string[] => {
   const type = node['@type']
   return (Array.isArray(type) ? type : [type]).filter((t): t is string => typeof t === 'string')
 }
 
-const isEventType = (node: JsonObject) =>
-  typesOf(node).some((t) => /Event$/.test(t) || t === 'Festival')
+const isEventType = (node: JsonObject) => typesOf(node).some((t) => /Event$/.test(t) || t === 'Festival')
 
 const firstOf = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value)
 
@@ -56,21 +52,16 @@ const textOf = (value: unknown): string | null => {
   return null
 }
 
-function locationOf(
-  value: unknown,
-): Pick<ExtractedEvent, 'locationName' | 'address' | 'lat' | 'lng'> {
+function locationOf(value: unknown): Pick<ExtractedEvent, 'locationName' | 'address' | 'lat' | 'lng'> {
   const location = firstOf(value)
-  if (typeof location === 'string')
-    return { locationName: location.trim() || null, address: null, lat: null, lng: null }
+  if (typeof location === 'string') return { locationName: location.trim() || null, address: null, lat: null, lng: null }
   if (!isObject(location)) return { locationName: null, address: null, lat: null, lng: null }
   const rawAddress = firstOf(location.address)
   const address =
     typeof rawAddress === 'string'
       ? rawAddress
       : isObject(rawAddress)
-        ? [rawAddress.streetAddress, rawAddress.addressLocality]
-            .filter((p) => typeof p === 'string' && p.trim())
-            .join(', ')
+        ? [rawAddress.streetAddress, rawAddress.addressLocality].filter((p) => typeof p === 'string' && p.trim()).join(', ')
         : null
   const geo = isObject(location.geo) ? location.geo : null
   const lat = geo ? Number(geo.latitude) : NaN
@@ -84,14 +75,12 @@ function locationOf(
 }
 
 function priceOf(event: JsonObject): Pick<ExtractedEvent, 'isPaid' | 'priceCzk'> {
-  if (event.isAccessibleForFree === true || event.isAccessibleForFree === 'true')
-    return { isPaid: false, priceCzk: null }
+  if (event.isAccessibleForFree === true || event.isAccessibleForFree === 'true') return { isPaid: false, priceCzk: null }
   const offer = firstOf(event.offers)
   if (!isObject(offer)) return { isPaid: null, priceCzk: null }
   const price = Number(String(offer.price ?? offer.lowPrice ?? '').replace(',', '.'))
   if (!Number.isFinite(price)) return { isPaid: null, priceCzk: null }
-  const currency =
-    typeof offer.priceCurrency === 'string' ? offer.priceCurrency.toUpperCase() : 'CZK'
+  const currency = typeof offer.priceCurrency === 'string' ? offer.priceCurrency.toUpperCase() : 'CZK'
   return { isPaid: price > 0, priceCzk: price > 0 && currency === 'CZK' ? price : null }
 }
 
@@ -129,6 +118,7 @@ export function extractJsonLdEvents(html: string, pageUrl: string): ExtractedEve
     const status = String(node.eventStatus ?? '')
     const description = textOf(node.description)
     const url = absolute(textOf(node.url) ?? textOf(node['@id']), pageUrl)
+    const image = firstOf(node.image)
     events.push({
       title: stripTags(title).slice(0, 200),
       description: description ? stripTags(description).slice(0, 1500) : null,
@@ -140,6 +130,11 @@ export function extractJsonLdEvents(html: string, pageUrl: string): ExtractedEve
       ...priceOf(node),
       cancelled: /EventCancelled/i.test(status),
       externalId: url,
+      imageUrl: absolute(
+        typeof image === 'string' ? image : isObject(image) ? textOf(image.url ?? image.contentUrl) : null,
+        pageUrl,
+      ),
+      capacity: capacityOf(firstOf(node.maximumAttendeeCapacity)),
     })
   }
   return events
@@ -178,8 +173,11 @@ export function findCalendarFeeds(html: string, pageUrl: string): string[] {
     const href = absolute(raw.replace(/^webcal:\/\//i, 'https://'), pageUrl)
     if (!href) continue
     const text = `${a.text} ${a.getAttribute('title') ?? ''}`.toLowerCase()
-    const isIcs = /\.ics(?:$|\?)|[?&](?:ical|ics|outlook-ical)=|\/ical\/?(?:$|\?)|\/feed\/ical/i.test(href) || /^webcal:/i.test(raw)
-    const oneEvent = /(?:^|[^a-z])(?:event|akce|udalost)[-_/]?\d+|[?&](?:event|id)=\d+/i.test(href) && !/odebír|všechn|celý|subscribe|export/.test(text)
+    const isIcs =
+      /\.ics(?:$|\?)|[?&](?:ical|ics|outlook-ical)=|\/ical\/?(?:$|\?)|\/feed\/ical/i.test(href) || /^webcal:/i.test(raw)
+    const oneEvent =
+      /(?:^|[^a-z])(?:event|akce|udalost)[-_/]?\d+|[?&](?:event|id)=\d+/i.test(href) &&
+      !/odebír|všechn|celý|subscribe|export/.test(text)
     if (isIcs && !oneEvent) feeds.add(href)
   }
   return [...feeds]
@@ -255,7 +253,11 @@ export function findMainImage(html: string, pageUrl: string): string | null {
     if (url && looksLikePoster(url, img)) pictures.push(url)
   }
   // The shared image is the page's own when it's among its pictures too (WordPress's featured image).
-  const fileOf = (url: string) => new URL(url).pathname.split('/').pop()!.replace(/-\d+x\d+(?=\.)/, '')
+  const fileOf = (url: string) =>
+    new URL(url).pathname
+      .split('/')
+      .pop()!
+      .replace(/-\d+x\d+(?=\.)/, '')
   const featured = shared ? pictures.find((p) => fileOf(p) === fileOf(shared)) : undefined
   if (featured) return featured
   if (pictures.length > 0) return pictures[0]
@@ -264,19 +266,7 @@ export function findMainImage(html: string, pageUrl: string): string | null {
 
 // --- Page text for the AI ----------------------------------------------------------------
 
-const SKIPPED = new Set([
-  'script',
-  'style',
-  'noscript',
-  'svg',
-  'template',
-  'iframe',
-  'nav',
-  'head',
-  'form',
-  'select',
-  'button',
-])
+const SKIPPED = new Set(['script', 'style', 'noscript', 'svg', 'template', 'iframe', 'nav', 'head', 'form', 'select', 'button'])
 const BLOCK = new Set([
   'p',
   'div',
@@ -326,11 +316,7 @@ export function htmlToText(html: string, pageUrl: string): string {
     if (node.nodeType !== NodeType.ELEMENT_NODE) return
     const element = node as HTMLElement
     const tag = element.rawTagName?.toLowerCase() ?? ''
-    if (
-      SKIPPED.has(tag) ||
-      element.getAttribute('role') === 'navigation' ||
-      element.getAttribute('aria-hidden') === 'true'
-    )
+    if (SKIPPED.has(tag) || element.getAttribute('role') === 'navigation' || element.getAttribute('aria-hidden') === 'true')
       return
     const block = BLOCK.has(tag)
     if (block) out.push('\n')
@@ -363,8 +349,7 @@ export function htmlToText(html: string, pageUrl: string): string {
 
 // --- RSS / Atom ----------------------------------------------------------------------------
 
-export const looksLikeFeed = (text: string): boolean =>
-  /<(rss|feed|rdf:RDF)[\s>]/i.test(text.slice(0, 2000))
+export const looksLikeFeed = (text: string): boolean => /<(rss|feed|rdf:RDF)[\s>]/i.test(text.slice(0, 2000))
 
 const tagContent = (xml: string, tag: string): string | null => {
   const match = xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'i'))
@@ -382,14 +367,8 @@ export function feedToText(xml: string, feedUrl: string): string {
       const linkText = tagContent(item, 'link')
       const linkHref = item.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1]
       const link = absolute(linkText || linkHref, feedUrl)
-      const body =
-        tagContent(item, 'description') ??
-        tagContent(item, 'summary') ??
-        tagContent(item, 'content') ??
-        ''
-      return [title && stripTags(title), body && stripTags(body), link && `[${link}]`]
-        .filter(Boolean)
-        .join('\n')
+      const body = tagContent(item, 'description') ?? tagContent(item, 'summary') ?? tagContent(item, 'content') ?? ''
+      return [title && stripTags(title), body && stripTags(body), link && `[${link}]`].filter(Boolean).join('\n')
     })
     .filter(Boolean)
     .join('\n\n')
@@ -469,6 +448,10 @@ export function extractMicrodataEvents(html: string, pageUrl: string): Extracted
     const url = urlEl ? absolute(urlEl.getAttribute('href') ?? urlEl.getAttribute('content'), pageUrl) : null
     const description = first('description')
     const status = first('eventStatus') ?? ''
+    const imageEl = props.get('image')?.[0]
+    const image = imageEl
+      ? absolute(imageEl.getAttribute('src') ?? imageEl.getAttribute('content') ?? imageEl.getAttribute('href'), pageUrl)
+      : null
     events.push({
       title: title.slice(0, 200),
       description: description ? description.slice(0, 1500) : null,
@@ -481,6 +464,8 @@ export function extractMicrodataEvents(html: string, pageUrl: string): Extracted
       priceCzk: null,
       cancelled: /EventCancelled/i.test(status),
       externalId: url,
+      imageUrl: image,
+      capacity: capacityOf(first('maximumAttendeeCapacity')),
     })
   }
   return events

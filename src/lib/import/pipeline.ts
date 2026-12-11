@@ -18,7 +18,15 @@ import {
   type AiContext,
   type AiInput,
 } from './ai'
-import { IMPORT_LIMITS, type ExtractedEvent, type ImportOrigin, type ImportWarning } from './contracts'
+import {
+  accessibilityTagsOf,
+  capacityOf,
+  IMPORT_LIMITS,
+  type ExtractedEvent,
+  type ImportOrigin,
+  type ImportWarning,
+} from './contracts'
+import { saveEventImage } from './images'
 import { createPageRenderer, type RenderedPage, type RenderOptions } from './browser'
 import {
   assertRobotsAllow,
@@ -597,6 +605,9 @@ const withDetails = (
   details: Pick<ExtractedEvent, 'locationName' | 'address' | 'description' | 'isPaid' | 'priceCzk'> & {
     startTime: string | null
     endTime: string | null
+    accessibilityTags?: string[] | null
+    capacity?: number | null
+    imageUrl?: string | null
   },
 ): ExtractedEvent => ({
   ...event,
@@ -607,6 +618,9 @@ const withDetails = (
   description: fuller(event.description, details.description),
   isPaid: event.isPaid ?? details.isPaid,
   priceCzk: event.priceCzk ?? details.priceCzk,
+  accessibilityTags: event.accessibilityTags?.length ? event.accessibilityTags : (details.accessibilityTags ?? null),
+  capacity: event.capacity ?? details.capacity ?? null,
+  imageUrl: event.imageUrl ?? details.imageUrl ?? null,
 })
 
 /** Event pages read at the same time — a few, not to knock on one small web too hard. */
@@ -654,6 +668,21 @@ async function completeFromDetailPage(
         { ...event, lat: event.lat ?? declared.lat, lng: event.lng ?? declared.lng },
         { ...declared, startTime: declared.start.time, endTime: declared.end?.time ?? null },
       )
+      // Structured data rarely says how accessible the place is or how many can come — the AI reads
+      // the page for what's still missing of that.
+      if (deps.aiAvailable() && (!completed.accessibilityTags?.length || !completed.capacity)) {
+        const details = await deps.extractDetailsWithAi(mainContentText(html, pageUrl), completed, { municipalityName })
+        completed = withDetails(completed, {
+          ...details,
+          locationName: null,
+          address: null,
+          description: null,
+          startTime: null,
+          endTime: null,
+          isPaid: null,
+          priceCzk: null,
+        })
+      }
       if (!completed.end && declared.end) completed = { ...completed, end: declared.end }
     } else if (deps.aiAvailable()) {
       // The event's own text, not the site's menus and the boxes of other events around it.
@@ -670,13 +699,15 @@ async function completeFromDetailPage(
     })
   }
 
+  // The page's main picture (its poster, most often) becomes the event's — saved by storeCandidates.
+  const mainImage = findMainImage(html, pageUrl)
+  if (!completed.imageUrl && mainImage) completed = { ...completed, imageUrl: mainImage }
+
   // The poster only for what the page's text still left out — the start time or the place: the
   // stronger model's read is the run's priciest part.
   const stillMissing = !completed.start.time || !locationTextOf(completed)
   const posterUrl =
-    stillMissing && posters && posters.left > 0 && deps.extractPosterWithAi && deps.aiAvailable()
-      ? findMainImage(html, pageUrl)
-      : null
+    stillMissing && posters && posters.left > 0 && deps.extractPosterWithAi && deps.aiAvailable() ? mainImage : null
   if (!posterUrl) return completed
   // Taken before the picture is fetched — several pages are read at once (storeCandidates) — and
   // given back when it turns out not to be one worth reading.
@@ -709,6 +740,9 @@ type Known = Pick<
   | 'status'
   | 'title'
   | 'description'
+  | 'image'
+  | 'accessibilityTags'
+  | 'capacity'
   | 'startsAt'
   | 'endsAt'
   | 'timeKnown'
@@ -794,6 +828,9 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
     event: true,
     syncNotices: true,
     missingCount: true,
+    image: true,
+    capacity: true,
+    accessibilityTags: true,
   } as const
   const findCandidates = (where: Where) =>
     payload.find({
@@ -883,6 +920,9 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
       cache: geocodeCache,
     })
 
+  /** The event's picture saved as media (lib/import/images) — fetched like the pages are. */
+  const saveImage = (url: string, title: string) => saveEventImage(payload, url, title, (u) => deps.fetchUrl(u))
+
   const toSync: SyncPair[] = []
   let detailBudget = IMPORT_LIMITS.detailPagesPerRun
   const posters: PosterBudget = input.readPosters ? { left: IMPORT_LIMITS.postersPerRun } : null
@@ -962,6 +1002,11 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
       const place = locationTextOf(extracted)
       const placeChanged = Boolean(place) && !normalizeText(existing.locationText ?? '').includes(normalizeText(place!))
       const described = !existing.description && Boolean(extracted.description)
+      // What the event form asks for that the candidate still lacks and the page now gives.
+      const image = !existing.image && extracted.imageUrl ? await saveImage(extracted.imageUrl, extracted.title) : null
+      const tags =
+        accessibilityTagsOf(existing.accessibilityTags).length === 0 ? accessibilityTagsOf(extracted.accessibilityTags) : []
+      const capacity = !existing.capacity ? capacityOf(extracted.capacity) : null
       // An end the list doesn't state keeps the one the page gave.
       endsAt = endsAt ?? existing.endsAt ?? null
       const changed =
@@ -972,7 +1017,10 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
         cancelledBefore !== extracted.cancelled ||
         wasMissing ||
         moved ||
-        placeChanged
+        placeChanged ||
+        image !== null ||
+        tags.length > 0 ||
+        capacity !== null
       if (!changed) continue
       if (extracted.start.time) warnings.delete('time_missing')
       let relocated: { locationText: string; lat: number | null; lng: number | null } | null = null
@@ -1001,6 +1049,9 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
             ...(moved ? { externalKey: key, sourceRef: ref } : {}),
             ...(relocated ?? {}),
             ...(extracted.description ? { description: withoutContacts(extracted.description) } : {}),
+            ...(image !== null ? { image } : {}),
+            ...(tags.length > 0 ? { accessibilityTags: tags } : {}),
+            ...(capacity !== null ? { capacity } : {}),
           },
           overrideAccess: true,
         })
@@ -1042,6 +1093,7 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
     const day = pragueDateKey(times.startsAt)
     const duplicate = events.docs.find((e) => pragueDateKey(e.dateTime) === day && similarTitles(e.title, event.title))
     if (duplicate) warnings.push('possible_duplicate')
+    const image = event.imageUrl ? await saveImage(event.imageUrl, event.title) : null
 
     try {
       const created = await payload.create({
@@ -1068,6 +1120,9 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
           categories: categoryIds,
           isPaid: event.isPaid ?? false,
           priceCzk: event.isPaid ? event.priceCzk : null,
+          image,
+          accessibilityTags: accessibilityTagsOf(event.accessibilityTags),
+          capacity: capacityOf(event.capacity),
           warnings,
           duplicateOf: duplicate?.id ?? null,
           lastSeenAt: nowIso,
@@ -1080,6 +1135,7 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
       result.createdIds.push(created.id)
     } catch (error) {
       // Another import found the same event a moment earlier (the unique key) — it's there already.
+      // Its picture, saved for nothing, is left to the nightly clean-up (orphaned-uploads).
       logger.info('Import candidate not created', {
         event: 'import.candidate_skipped',
         key,

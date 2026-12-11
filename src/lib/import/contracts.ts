@@ -31,15 +31,36 @@ export type ExtractedEvent = {
   cancelled: boolean
   /** The source's own stable id (iCal UID + occurrence). */
   externalId: string | null
-  /** What the event form (Events) also asks for and a source may state: the event's picture, the
-   * accessibility of its place, its capacity. No reader fills them yet — so far an event whose page
-   * the import can open always has it opened (pipeline lacksDetails). */
+  /** What the event form (Events) also asks for and a source may state: the event's picture (its
+   * address — the worker saves it as media, lib/import/images), the accessibility of its place
+   * (IMPORT_ACCESSIBILITY_TAGS), its capacity. Taken from structured data and the event's own page. */
   imageUrl?: string | null
   accessibilityTags?: string[] | null
   capacity?: number | null
   /** Already read before (a candidate of the obec's): the AI only confirmed it's still listed, and
    * its date, time, place or cancellation as they stand — its page and poster aren't read again. */
   alreadyRead?: boolean
+}
+
+/** The accessibility of a place, as the event form has it (Events.accessibilityTags). */
+export const IMPORT_ACCESSIBILITY_TAGS = ['wheelchair_access', 'induction_loop', 'seating', 'accessible_wc'] as const
+
+export type ImportAccessibilityTag = (typeof IMPORT_ACCESSIBILITY_TAGS)[number]
+
+/** Only the known tags, each once. */
+export const accessibilityTagsOf = (value: unknown): ImportAccessibilityTag[] =>
+  Array.isArray(value)
+    ? [
+        ...new Set(
+          value.filter((t): t is ImportAccessibilityTag => IMPORT_ACCESSIBILITY_TAGS.includes(t as ImportAccessibilityTag)),
+        ),
+      ]
+    : []
+
+/** A capacity a source states — a whole number of places, within reason; null otherwise. */
+export const capacityOf = (value: unknown): number | null => {
+  const n = typeof value === 'string' ? Number(value.replace(/\s/g, '')) : Number(value)
+  return Number.isInteger(n) && n >= 1 && n <= 100_000 ? n : null
 }
 
 /** Why a candidate isn't ready to approve as it is — or something the admin should look at. */

@@ -4,11 +4,7 @@ import { use, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
-import {
-  approveImportCandidate,
-  getImportCandidate,
-  type ImportCandidateRow,
-} from '@/integrations/payload/import-queries'
+import { approveImportCandidate, getImportCandidate, type ImportCandidateRow } from '@/integrations/payload/import-queries'
 import { getMunicipality } from '@/integrations/payload/queries'
 import { PayloadApiError } from '@/integrations/payload/client'
 import { useAuth } from '@/contexts/AuthContext'
@@ -22,8 +18,7 @@ import { UNLIMITED_CAPACITY } from '@/lib/capacity'
 import { toDateInputValue, toTimeInputValue } from '@/lib/date'
 import { sendFollowUpRequests } from '@/lib/eventFollowUpRequests'
 
-const toLocalTime = (iso: string) =>
-  toTimeInputValue(iso)
+const toLocalTime = (iso: string) => toTimeInputValue(iso)
 
 /** The imported event as the form's starting values — an end on the same day goes into the
  * description, since the form keeps an end only for an event over several days. */
@@ -31,8 +26,7 @@ function prefillOf(candidate: ImportCandidateRow): EventFormPrefill {
   const startDate = toDateInputValue(candidate.starts_at)
   const endDate = candidate.ends_at ? toDateInputValue(candidate.ends_at) : ''
   const multiDay = Boolean(endDate) && endDate > startDate
-  const sameDayEnd =
-    candidate.ends_at && !multiDay ? `\n\nKonec akce v ${toLocalTime(candidate.ends_at)}.` : ''
+  const sameDayEnd = candidate.ends_at && !multiDay ? `\n\nKonec akce v ${toLocalTime(candidate.ends_at)}.` : ''
   return {
     title: candidate.title,
     description: `${candidate.description ?? ''}${sameDayEnd}`.trim(),
@@ -45,10 +39,12 @@ function prefillOf(candidate: ImportCandidateRow): EventFormPrefill {
         ? { lat: candidate.lat, lng: candidate.lng, label: candidate.location_text }
         : null,
     categoryIds: candidate.category_ids,
-    capacity: UNLIMITED_CAPACITY,
+    capacity: candidate.capacity ?? UNLIMITED_CAPACITY,
     registrationApprovalMode: 'auto',
     isPaid: candidate.is_paid,
     priceCzk: candidate.price_czk,
+    image: candidate.image_id && candidate.image_url ? { id: candidate.image_id, url: candidate.image_url } : null,
+    accessibilityTags: candidate.accessibility_tags,
   }
 }
 
@@ -98,11 +94,7 @@ function ImportApprovalContent({ id }: { id: string }) {
       toast.success(sent ? `Akce převzata, ${sent}.` : 'Akce převzata!')
       router.push(`/akce/${eventId}?sdilet=1`)
     } catch (error) {
-      toast.error(
-        error instanceof PayloadApiError && error.status < 500
-          ? error.message
-          : 'Akci se nepodařilo převzít.',
-      )
+      toast.error(error instanceof PayloadApiError && error.status < 500 ? error.message : 'Akci se nepodařilo převzít.')
     }
   }
 
@@ -117,10 +109,7 @@ function ImportApprovalContent({ id }: { id: string }) {
     return (
       <div className="animate-fade-in sm:mx-auto sm:max-w-3xl">
         <PageHeader title="Převzít akci" back />
-        <EmptyState
-          title="Akce k převzetí nenalezena"
-          description="Možná o ní už bylo rozhodnuto."
-        />
+        <EmptyState title="Akce k převzetí nenalezena" description="Možná o ní už bylo rozhodnuto." />
       </div>
     )
   }
@@ -134,12 +123,7 @@ function ImportApprovalContent({ id }: { id: string }) {
         <p>
           Převzatá z{' '}
           {candidate.detail_url ? (
-            <a
-              href={candidate.detail_url}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              className="underline"
-            >
+            <a href={candidate.detail_url} target="_blank" rel="noopener noreferrer nofollow" className="underline">
               {new URL(candidate.detail_url).hostname.replace(/^www\./, '')}
             </a>
           ) : candidate.origin === 'text' ? (
@@ -147,8 +131,7 @@ function ImportApprovalContent({ id }: { id: string }) {
           ) : (
             (candidate.origin_label ?? 'webu')
           )}
-          . Zkontrolujte údaje a doplňte, co chybí — akce se založí{' '}
-          {asOrganization ? 'za vaši organizaci' : 'za obec'}.
+          . Zkontrolujte údaje a doplňte, co chybí — akce se založí {asOrganization ? 'za vaši organizaci' : 'za obec'}.
         </p>
         {candidate.warnings.map((w) => (
           <p key={w} className="text-amber-700 dark:text-amber-400">
@@ -163,9 +146,7 @@ function ImportApprovalContent({ id }: { id: string }) {
         municipalityCenter={center!}
         isObecAdmin={!asOrganization}
         volunteering={
-          !asOrganization || isSuperAdmin || volunteerPoolMunicipalityIds.includes(candidate.municipality_id)
-            ? 'set'
-            : 'no-pool'
+          !asOrganization || isSuperAdmin || volunteerPoolMunicipalityIds.includes(candidate.municipality_id) ? 'set' : 'no-pool'
         }
         runsAsObec={!asOrganization}
         submitLabel="Převzít akci"

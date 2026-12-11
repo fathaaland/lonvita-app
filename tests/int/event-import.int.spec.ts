@@ -358,6 +358,8 @@ describe('Import — reading events out of a source', () => {
             address: { streetAddress: 'Náměstí 1', addressLocality: 'Blansko' },
           },
           offers: { price: '0', priceCurrency: 'CZK' },
+          image: { '@type': 'ImageObject', url: '/obrazky/jazz.jpg' },
+          maximumAttendeeCapacity: 300,
           url: '/akce/jazz',
         },
       ],
@@ -369,6 +371,8 @@ describe('Import — reading events out of a source', () => {
     expect(event.address).toBe('Náměstí 1, Blansko')
     expect(event.isPaid).toBe(false)
     expect(event.detailUrl).toBe('https://www.blansko.cz/akce/jazz')
+    expect(event.imageUrl).toBe('https://www.blansko.cz/obrazky/jazz.jpg')
+    expect(event.capacity).toBe(300)
   })
 
   it("finds an embedded Google Calendar's feed, and writes a page out as text with its links", () => {

@@ -5,7 +5,15 @@ import * as z from 'zod/v4'
 import { breakerOpenFor, recordBreakerFailure, recordBreakerSuccess } from '@/lib/circuit-breaker'
 import { logger, serializeError } from '@/lib/logger'
 
-import { IMPORT_LIMITS, type ExtractedEvent, type ImportFileType } from './contracts'
+import {
+  accessibilityTagsOf,
+  capacityOf,
+  IMPORT_ACCESSIBILITY_TAGS,
+  IMPORT_LIMITS,
+  type ExtractedEvent,
+  type ImportAccessibilityTag,
+  type ImportFileType,
+} from './contracts'
 import { addDays, isValidWallDate, isValidWallTime, pragueToday } from './time'
 
 /**
@@ -602,6 +610,12 @@ const detailSchema = z.object({
   description: z.string().nullable(),
   isPaid: z.boolean().nullable(),
   priceCzk: z.number().nullable(),
+  accessibilityTags: z
+    .array(z.enum(IMPORT_ACCESSIBILITY_TAGS))
+    .describe(
+      'wheelchair_access: barrier-free access (bezbariérový přístup); induction_loop: hearing loop; seating: seating available; accessible_wc: wheelchair-accessible toilet. Only what is explicitly stated.',
+    ),
+  capacity: z.number().nullable().describe('the stated maximum number of participants or places; null when not stated'),
 })
 
 export type EventDetails = {
@@ -612,6 +626,9 @@ export type EventDetails = {
   description: string | null
   isPaid: boolean | null
   priceCzk: number | null
+  /** What the page says of the place's accessibility — empty or absent when nothing. */
+  accessibilityTags?: ImportAccessibilityTag[]
+  capacity?: number | null
 }
 
 /** What an event's own page adds to what the list said about it — the place, most often. */
@@ -629,7 +646,9 @@ export async function extractEventDetailsWithAi(
     'locationName is the place as written ("Šlakhamerský mlýn"); address the full street address as stated — street or part of town, house number, postcode and town ("Šlakhamry 222, 591 01 Hamry nad Sázavou"). ' +
     'description: two to four sentences in Czech, in your own words, from everything the page says: what the event is, its program, who organizes it (a club, an organization), who it is for and what is provided (refreshments, gifts for children…). ' +
     'Null when the page says nothing beyond the title — never a remark about what the page does or does not say. ' +
-    'isPaid/priceCzk from the stated entry fee in CZK ("vstup volný" or "zdarma" means isPaid false).'
+    'isPaid/priceCzk from the stated entry fee in CZK ("vstup volný" or "zdarma" means isPaid false). ' +
+    'accessibilityTags only for what the page explicitly says about the place (bezbariérový přístup, indukční smyčka, místa k sezení, bezbariérové WC); empty otherwise. ' +
+    'capacity only when the page states how many people can take part ("kapacita 80 míst", "max. 20 účastníků"); null otherwise.'
   const result = await callModel(
     detailSchema,
     system,
@@ -654,6 +673,8 @@ const toDetails = (result: z.infer<typeof detailSchema>): EventDetails => ({
   description: result.description?.trim().slice(0, 1000) || null,
   isPaid: result.isPaid,
   priceCzk: result.priceCzk != null && result.priceCzk > 0 ? result.priceCzk : null,
+  accessibilityTags: accessibilityTagsOf(result.accessibilityTags),
+  capacity: capacityOf(result.capacity),
 })
 
 export type PosterImage = { data: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }
@@ -677,7 +698,8 @@ export async function extractPosterDetailsWithAi(
     'Times as 24-hour HH:mm; endTime is when it ends. ' +
     'locationName is the place as written; address the full street address when stated. ' +
     'description: two to four sentences in Czech, in your own words, combining what the image says (program, performers, who organizes it, who it is for, what is provided) with what is already known below — null when the image adds nothing to that. ' +
-    'isPaid/priceCzk from the stated entry fee in CZK ("vstup volný" or "zdarma" means isPaid false).'
+    'isPaid/priceCzk from the stated entry fee in CZK ("vstup volný" or "zdarma" means isPaid false). ' +
+    'accessibilityTags only for what the image explicitly states about the place; empty otherwise. capacity only when the image states how many people can take part; null otherwise.'
   const known = [
     `Obec: ${context.municipalityName}`,
     `Akce: ${event.title}, ${event.start.date}${event.start.time ? ` ${event.start.time}` : ''}`,
@@ -735,7 +757,10 @@ export async function suggestAdapterWithAi(
     'Prefer stable class names over positions. Set found false when the events are not repeated elements of one kind.'
   const sample = events
     .slice(0, 8)
-    .map((e) => `- ${e.title} | ${e.start.date}${e.start.time ? ` ${e.start.time}` : ''}${e.locationName ? ` | ${e.locationName}` : ''}`)
+    .map(
+      (e) =>
+        `- ${e.title} | ${e.start.date}${e.start.time ? ` ${e.start.time}` : ''}${e.locationName ? ` | ${e.locationName}` : ''}`,
+    )
     .join('\n')
   const result = await callModel(
     adapterSchema,

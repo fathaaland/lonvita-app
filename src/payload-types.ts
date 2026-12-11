@@ -1152,6 +1152,17 @@ export interface EventImportCandidate {
   categories?: (number | EventCategory)[] | null;
   isPaid?: boolean | null;
   priceCzk?: number | null;
+  image?: (number | null) | Media;
+  accessibilityTags?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  capacity?: number | null;
   warnings?:
     | {
         [k: string]: unknown;
@@ -2258,6 +2269,9 @@ export interface EventImportCandidatesSelect<T extends boolean = true> {
   categories?: T;
   isPaid?: T;
   priceCzk?: T;
+  image?: T;
+  accessibilityTags?: T;
+  capacity?: T;
   warnings?: T;
   duplicateOf?: T;
   event?: T;

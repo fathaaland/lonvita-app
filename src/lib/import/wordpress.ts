@@ -32,6 +32,7 @@ type TribeEvent = {
   end_date?: string
   all_day?: boolean
   cost?: string
+  image?: { url?: string } | false
   venue?: TribeVenue | TribeVenue[] | []
 }
 
@@ -76,6 +77,7 @@ function toEvent(e: TribeEvent): ExtractedEvent | null {
     priceCzk: !free && price > 0 ? price : null,
     cancelled: false,
     externalId: e.id ? `tribe:${e.id}` : (e.url ?? null),
+    imageUrl: e.image && typeof e.image.url === 'string' ? e.image.url : null,
   }
 }
 
@@ -108,7 +110,8 @@ export async function readTribeEvents(
       const event = toEvent(e)
       if (event) events.push(event)
     }
-    next = typeof data.next_rest_url === 'string' && new URL(data.next_rest_url, origin).origin === origin ? data.next_rest_url : null
+    next =
+      typeof data.next_rest_url === 'string' && new URL(data.next_rest_url, origin).origin === origin ? data.next_rest_url : null
   }
   return events
 }

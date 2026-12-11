@@ -24,6 +24,7 @@ import { ImportFetchError, type FetchedResource } from '@/lib/import/fetch'
 import { extractMicrodataEvents, feedEvents } from '@/lib/import/html'
 import { loadImportContext, readUrl, storeCandidates, type ImportDeps } from '@/lib/import/pipeline'
 import { addDays, pragueToday } from '@/lib/import/time'
+import { approveCandidate } from '@/lib/import/approve'
 import { countScrapingRuns } from '@/lib/billing/scraping-runs'
 import { recordUsageEvent } from '@/lib/usage/record-usage'
 import type { User } from '@/payload-types'
@@ -164,6 +165,8 @@ describe('Import — more calendars read with no AI', () => {
       `<time itemprop="startDate" datetime="${inDays(6)}T17:00">${czech(inDays(6))}</time>` +
       '<div itemprop="location" itemscope itemtype="https://schema.org/Place"><span itemprop="name">Kulturní dům</span>' +
       '<div itemprop="address" itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">Náměstí 1</span><span itemprop="addressLocality">Obec</span></div></div>' +
+      '<img itemprop="image" src="/foto/koncert.jpg" alt="">' +
+      '<meta itemprop="maximumAttendeeCapacity" content="150">' +
       '<a itemprop="url" href="/akce/koncert-zus">Více</a></div>'
     expect(extractMicrodataEvents(markup, 'https://obec.test/')).toEqual([
       expect.objectContaining({
@@ -172,6 +175,8 @@ describe('Import — more calendars read with no AI', () => {
         locationName: 'Kulturní dům',
         address: 'Náměstí 1, Obec',
         detailUrl: 'https://obec.test/akce/koncert-zus',
+        imageUrl: 'https://obec.test/foto/koncert.jpg',
+        capacity: 150,
       }),
     ])
     const read = await readUrl('https://obec.test/', { aiContext: context }, depsFor({ 'https://obec.test/': page('', markup) }))
@@ -193,6 +198,7 @@ describe('Import — more calendars read with no AI', () => {
           end_date: `${inDays(8)} 18:00:00`,
           all_day: false,
           cost: 'Zdarma',
+          image: { url: 'https://spolek.test/wp-content/uploads/masopust.jpg' },
           venue: { venue: 'Náves', address: 'Náves 1', city: 'Obec', geo_lat: 49.5, geo_lng: 15.9 },
         },
       ],
@@ -217,6 +223,7 @@ describe('Import — more calendars read with no AI', () => {
       address: 'Náves 1, Obec',
       isPaid: false,
       externalId: 'tribe:41',
+      imageUrl: 'https://spolek.test/wp-content/uploads/masopust.jpg',
     })
     expect(seen.every((u) => u.startsWith('https://spolek.test/'))).toBe(true)
   })
@@ -385,6 +392,102 @@ describe('Import — with the obec', () => {
       'https://obec.test/akce/Uplna',
     ])
     expect(posters).toEqual(['Bez-casu'])
+  })
+
+  it("keeps the picture, the accessibility and the capacity the event's page gives — and the event gets them on approval", async () => {
+    const sharp = (await import('sharp')).default
+    const category = await payload.create({
+      collection: 'event-categories',
+      data: { name: `Import obrázek ${STAMP}` },
+      overrideAccess: true,
+    })
+    const detailUrl = 'https://obec.test/akce/koncert-s-plakatem'
+    const importDeps = deps({
+      fetchUrl: async (url) => {
+        if (url.endsWith('.png')) {
+          return {
+            url,
+            contentType: 'image/png',
+            body: await sharp({ create: { width: 900, height: 600, channels: 3, background: '#3a6' } })
+              .png()
+              .toBuffer(),
+          }
+        }
+        return page(
+          url,
+          '<html><head><meta property="og:image" content="/obrazky/koncert.png"></head><body><article><h1>Koncert</h1>' +
+            '<p>Sál je bezbariérový, kapacita 120 míst.</p></article></body></html>',
+        )
+      },
+      extractDetailsWithAi: async () => ({
+        ...(await noDetails()),
+        accessibilityTags: ['wheelchair_access', 'seating'],
+        capacity: 120,
+      }),
+    })
+    const result = await store(
+      [
+        event({
+          title: `Koncert s plakátem ${STAMP}`,
+          detailUrl,
+          categoryNames: [`Import obrázek ${STAMP}`],
+          isPaid: false,
+          start: { date: inDays(15), time: '19:00' },
+        }),
+      ],
+      importDeps,
+    )
+    expect(result.created).toBe(1)
+    const candidate = await payload.findByID({
+      collection: 'event-import-candidates',
+      id: result.createdIds[0],
+      depth: 0,
+      overrideAccess: true,
+    })
+    expect(candidate.image).toEqual(expect.any(Number))
+    expect(candidate.accessibilityTags).toEqual(['wheelchair_access', 'seating'])
+    expect(candidate.capacity).toBe(120)
+    const media = await payload.findByID({ collection: 'media', id: candidate.image as number, depth: 0, overrideAccess: true })
+    expect(media.mimeType).toBe('image/jpeg')
+    expect(media.alt).toBe(`Koncert s plakátem ${STAMP}`)
+
+    const { eventId } = await approveCandidate(payload, admin, candidate.id)
+    const created = await payload.findByID({ collection: 'events', id: eventId, depth: 0, overrideAccess: true })
+    expect(created.image).toBe(candidate.image)
+    expect(created.capacity).toBe(120)
+    expect(created.accessibilityTags).toEqual(['wheelchair_access', 'seating'])
+    await payload.delete({ collection: 'events', id: eventId, overrideAccess: true })
+    await payload.delete({ collection: 'event-categories', id: category.id, overrideAccess: true })
+  })
+
+  it('takes the picture and the capacity from structured data, and skips a picture too small to be one', async () => {
+    const sharp = (await import('sharp')).default
+    const fetched: string[] = []
+    const importDeps = deps({
+      fetchUrl: async (url) => {
+        fetched.push(url)
+        return {
+          url,
+          contentType: 'image/png',
+          body: await sharp({ create: { width: 64, height: 64, channels: 3, background: '#000' } })
+            .png()
+            .toBuffer(),
+        }
+      },
+    })
+    const result = await store(
+      [event({ title: `Ikona ${STAMP}`, imageUrl: 'https://obec.test/ikona.png', capacity: 40 })],
+      importDeps,
+    )
+    const candidate = await payload.findByID({
+      collection: 'event-import-candidates',
+      id: result.createdIds[0],
+      depth: 0,
+      overrideAccess: true,
+    })
+    expect(fetched).toEqual(['https://obec.test/ikona.png'])
+    expect(candidate.image ?? null).toBeNull()
+    expect(candidate.capacity).toBe(40)
   })
 
   describe('a learned adapter', () => {

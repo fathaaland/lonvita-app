@@ -1,11 +1,5 @@
 import type { Payload, PayloadRequest } from 'payload'
-import {
-  APIError,
-  commitTransaction,
-  createLocalReq,
-  initTransaction,
-  killTransaction,
-} from 'payload'
+import { APIError, commitTransaction, createLocalReq, initTransaction, killTransaction } from 'payload'
 
 import { mayManageImport } from '@/collections/access/import'
 import { getAdministeredMunicipalityIds } from '@/collections/access/shared'
@@ -16,7 +10,7 @@ import { formatPragueEventTime, pragueDateKey } from '@/lib/date'
 import { relationId, relationNumber } from '@/lib/relations'
 import type { EventImportCandidate, User } from '@/payload-types'
 
-import { IMPORT_WARNINGS, isReadyToApprove, type ImportWarning } from './contracts'
+import { accessibilityTagsOf, capacityOf, IMPORT_WARNINGS, isReadyToApprove, type ImportWarning } from './contracts'
 
 /**
  * Approving an imported candidate is founding the event — as the obec, by its admin, or for a
@@ -25,8 +19,9 @@ import { IMPORT_WARNINGS, isReadyToApprove, type ImportWarning } from './contrac
  * meets (a future start, a place inside the obec's area, a category, the organizer role) holds for an
  * imported one too, and nothing here opens a way around them. The candidate is marked approved in
  * the same transaction. Without edits from the form it goes in as the import found it — only when
- * nothing is missing (isReadyToApprove) — with unlimited capacity and sign-up without approval,
- * which is what a calendar listing is: anyone may come.
+ * nothing is missing (isReadyToApprove) — with the picture, the accessibility and the capacity its
+ * source gave (lib/import/images), unlimited capacity where it gave none, and sign-up without
+ * approval, which is what a calendar listing is: anyone may come.
  */
 
 export type ApprovalInput = {
@@ -51,11 +46,7 @@ export type ApprovalInput = {
 
 type Actor = Pick<User, 'id' | 'role'>
 
-async function loadForDecision(
-  payload: Payload,
-  user: Actor,
-  candidateId: number | string,
-): Promise<EventImportCandidate> {
+async function loadForDecision(payload: Payload, user: Actor, candidateId: number | string): Promise<EventImportCandidate> {
   const candidate = await payload
     .findByID({
       collection: 'event-import-candidates',
@@ -102,11 +93,8 @@ export function approvalFromCandidate(candidate: EventImportCandidate): Approval
   if (categoryIds.length === 0) throw new APIError(IMPORT_WARNINGS.no_category, 400)
 
   // Events keeps an end only for a multi-day event — a same-day end time goes into the description.
-  const multiDay =
-    Boolean(candidate.endsAt) &&
-    pragueDateKey(candidate.endsAt!) > pragueDateKey(candidate.startsAt)
-  const sameDayEnd =
-    candidate.endsAt && !multiDay ? ` Konec akce v ${formatPragueEventTime(candidate.endsAt)}.` : ''
+  const multiDay = Boolean(candidate.endsAt) && pragueDateKey(candidate.endsAt!) > pragueDateKey(candidate.startsAt)
+  const sameDayEnd = candidate.endsAt && !multiDay ? ` Konec akce v ${formatPragueEventTime(candidate.endsAt)}.` : ''
   const description = `${candidate.description ?? ''}${sameDayEnd}`.trim() || null
 
   return {
@@ -118,25 +106,20 @@ export function approvalFromCandidate(candidate: EventImportCandidate): Approval
     lat: candidate.lat,
     lng: candidate.lng,
     categoryIds,
-    capacity: UNLIMITED_CAPACITY,
+    capacity: capacityOf(candidate.capacity) ?? UNLIMITED_CAPACITY,
     registrationApprovalMode: 'auto',
-    accessibilityTags: [],
-    imageId: null,
+    accessibilityTags: accessibilityTagsOf(candidate.accessibilityTags),
+    imageId: relationNumber(candidate.image) ?? null,
     imagePositionX: 50,
     imagePositionY: 50,
     isVolunteering: false,
     isPaid: Boolean(candidate.isPaid),
-    priceCents:
-      candidate.isPaid && candidate.priceCzk ? Math.round(candidate.priceCzk * 100) : null,
+    priceCents: candidate.isPaid && candidate.priceCzk ? Math.round(candidate.priceCzk * 100) : null,
   }
 }
 
 /** Where the event was taken from — its own page, else the source it was found on. */
-async function importedFromOf(
-  payload: Payload,
-  candidate: EventImportCandidate,
-  req: PayloadRequest,
-): Promise<string | null> {
+async function importedFromOf(payload: Payload, candidate: EventImportCandidate, req: PayloadRequest): Promise<string | null> {
   if (candidate.detailUrl) return candidate.detailUrl
   const sourceId = relationId(candidate.source)
   if (!sourceId) return null
@@ -161,9 +144,7 @@ export async function approveCandidate(
   // its admins, who hold the role there (Events requireOrganizerRole).
   if (
     !relationId(candidate.organization) &&
-    !(await getAdministeredMunicipalityIds(payload, Number(user.id))).includes(
-      String(municipalityId),
-    )
+    !(await getAdministeredMunicipalityIds(payload, Number(user.id))).includes(String(municipalityId))
   ) {
     throw new APIError('Akci za obec převezme její admin.', 403)
   }
@@ -236,11 +217,7 @@ export async function approveCandidate(
 }
 
 /** Sets the candidate aside — it won't come back on the next pass over its source. */
-export async function rejectCandidate(
-  payload: Payload,
-  user: Actor,
-  candidateId: number | string,
-): Promise<void> {
+export async function rejectCandidate(payload: Payload, user: Actor, candidateId: number | string): Promise<void> {
   const candidate = await loadForDecision(payload, user, candidateId)
   const req = await createLocalReq({ user: user as never }, payload)
   const shouldCommit = await initTransaction(req)
