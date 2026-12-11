@@ -827,12 +827,26 @@ describe('Import — candidates, approval and access', () => {
     const find = async () =>
       (await candidatesOf(obec.id)).find((c) => c.title === 'Putování do pekla' && c.detailUrl === detailUrl)!
 
-    it('opens the page whenever the calendar links one — the fuller description and the address win', async () => {
+    it('opens the page only for what the list leaves out — the fuller description and the address win', async () => {
       const date = inDays(19)
-      const result = await storeAsText(
+      // Named, timed, placed and described on the list: its page isn't opened (an AI read saved).
+      let opened = 0
+      const complete = await storeAsText(
         [{ ...listed(date), description: 'Mikuláš.', address: 'Šlakhamry' }],
-        detailDeps(),
+        detailDeps({
+          fetchUrl: async (url) => {
+            opened++
+            return { url, contentType: 'text/html', body: Buffer.from('<p>detail</p>') }
+          },
+        }),
       )
+      expect(complete.created).toBe(1)
+      expect(opened).toBe(0)
+      expect((await find()).description).toBe('Mikuláš.')
+      await payload.delete({ collection: 'event-import-candidates', id: (await find()).id, overrideAccess: true })
+
+      // Without a description it is — and what the page says fills the gaps.
+      const result = await storeAsText([{ ...listed(date), address: 'Šlakhamry' }], detailDeps())
       expect(result.created).toBe(1)
       const candidate = await find()
       expect(candidate.description).toBe('Mikulášské odpoledne s čerty a nadílkou pro děti.')

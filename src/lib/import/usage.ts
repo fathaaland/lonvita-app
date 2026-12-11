@@ -12,6 +12,7 @@ import {
   type extractEventDetailsWithAi,
   type extractPosterDetailsWithAi,
   type extractEventsWithAi,
+  type suggestAdapterWithAi,
 } from './ai'
 import { pragueToday, pragueWallTimeToIso } from './time'
 
@@ -104,6 +105,14 @@ export async function aiRefusalFor(
   return null
 }
 
+/** Each AI call's line on the ledger. */
+const OPERATION_TYPES = {
+  events: 'event_import',
+  details: 'event_import_details',
+  adapter: 'event_import_adapter',
+  discovery: 'event_import_discovery',
+} as const
+
 type MeteredAi = {
   extractWithAi: (
     input: Parameters<typeof extractEventsWithAi>[0],
@@ -111,6 +120,7 @@ type MeteredAi = {
   ) => ReturnType<typeof extractEventsWithAi>
   extractDetailsWithAi: typeof extractEventDetailsWithAi
   extractPosterWithAi?: typeof extractPosterDetailsWithAi
+  suggestAdapterWithAi?: typeof suggestAdapterWithAi
 }
 
 /**
@@ -156,7 +166,7 @@ export function meterAi<D extends MeteredAi>(
       importRunId: attribution.importRun,
       provider: 'anthropic',
       model: call.model,
-      operationType: call.purpose === 'details' ? 'event_import_details' : 'event_import',
+      operationType: OPERATION_TYPES[call.purpose],
       source: 'worker',
       status: call.status,
       requestId: call.requestId ?? undefined,
@@ -189,6 +199,14 @@ export function meterAi<D extends MeteredAi>(
               meter,
               ...(Number.isFinite(left) ? { inputTokenBudget: left } : {}),
             })
+          },
+        }
+      : {}),
+    ...(deps.suggestAdapterWithAi
+      ? {
+          suggestAdapterWithAi: async (...[skeleton, events, context]: Parameters<typeof suggestAdapterWithAi>) => {
+            check()
+            return deps.suggestAdapterWithAi!(skeleton, events, { ...context, meter })
           },
         }
       : {}),

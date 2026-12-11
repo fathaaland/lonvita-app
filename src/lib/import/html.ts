@@ -395,3 +395,154 @@ export function feedToText(xml: string, feedUrl: string): string {
     .join('\n\n')
     .slice(0, IMPORT_LIMITS.aiTextMaxChars)
 }
+
+// --- schema.org Event (Microdata) -----------------------------------------------------------
+
+/** The value of a Microdata property: its machine-readable attribute where it has one, else its text. */
+function itempropValue(element: HTMLElement): string | null {
+  const value = element.getAttribute('content') ?? element.getAttribute('datetime') ?? element.textContent
+  return value?.replace(/\s+/g, ' ').trim() || null
+}
+
+/** The properties of one itemscope — not those of the items nested in it. */
+function ownProps(scope: HTMLElement): Map<string, HTMLElement[]> {
+  const props = new Map<string, HTMLElement[]>()
+  const walk = (element: HTMLElement) => {
+    for (const child of element.childNodes) {
+      if (child.nodeType !== NodeType.ELEMENT_NODE) continue
+      const el = child as HTMLElement
+      const names = (el.getAttribute('itemprop') ?? '').split(/\s+/).filter(Boolean)
+      for (const name of names) props.set(name, [...(props.get(name) ?? []), el])
+      if (!el.hasAttribute('itemscope')) walk(el)
+    }
+  }
+  walk(scope)
+  return props
+}
+
+/** schema.org Events a page declares in Microdata (itemscope / itemprop) — no AI needed. */
+export function extractMicrodataEvents(html: string, pageUrl: string): ExtractedEvent[] {
+  const root = parse(html, { comment: false })
+  const events: ExtractedEvent[] = []
+  for (const scope of root.querySelectorAll('[itemscope][itemtype]')) {
+    const type = scope.getAttribute('itemtype') ?? ''
+    if (!/schema\.org\/\w*Event\b|schema\.org\/Festival\b/i.test(type)) continue
+    const props = ownProps(scope)
+    const first = (name: string) => {
+      const el = props.get(name)?.[0]
+      return el ? itempropValue(el) : null
+    }
+    const title = first('name')
+    const start = isoToWallTime(first('startDate'))
+    if (!title || !start) continue
+    let location: Pick<ExtractedEvent, 'locationName' | 'address' | 'lat' | 'lng'> = {
+      locationName: null,
+      address: null,
+      lat: null,
+      lng: null,
+    }
+    const place = props.get('location')?.[0]
+    if (place?.hasAttribute('itemscope')) {
+      const p = ownProps(place)
+      const placeName = p.get('name')?.[0]
+      const addressEl = p.get('address')?.[0]
+      const address = addressEl
+        ? addressEl.hasAttribute('itemscope')
+          ? ['streetAddress', 'addressLocality']
+              .map((n) => ownProps(addressEl).get(n)?.[0])
+              .filter((e): e is HTMLElement => Boolean(e))
+              .map((e) => itempropValue(e))
+              .filter(Boolean)
+              .join(', ')
+          : itempropValue(addressEl)
+        : null
+      location = {
+        locationName: placeName ? itempropValue(placeName) : null,
+        address: address || null,
+        lat: null,
+        lng: null,
+      }
+    } else if (place) {
+      location = { locationName: itempropValue(place), address: null, lat: null, lng: null }
+    }
+    const urlEl = props.get('url')?.[0]
+    const url = urlEl ? absolute(urlEl.getAttribute('href') ?? urlEl.getAttribute('content'), pageUrl) : null
+    const description = first('description')
+    const status = first('eventStatus') ?? ''
+    events.push({
+      title: title.slice(0, 200),
+      description: description ? description.slice(0, 1500) : null,
+      start,
+      end: isoToWallTime(first('endDate')),
+      ...location,
+      detailUrl: url,
+      categoryNames: [],
+      isPaid: null,
+      priceCzk: null,
+      cancelled: /EventCancelled/i.test(status),
+      externalId: url,
+    })
+  }
+  return events
+}
+
+// --- RSS items that carry the event's own dates ---------------------------------------------
+
+/** The event dates an item states in a machine-readable way: the RSS 1.0 Event module
+ * (ev:startdate), xCal (xcal:dtstart), or a calendar plugin's own (event:startdate). */
+const FEED_START = ['ev:startdate', 'xcal:dtstart', 'event:startdate', 'ical:dtstart', 'ev:startDate']
+const FEED_END = ['ev:enddate', 'xcal:dtend', 'event:enddate', 'ical:dtend', 'ev:endDate']
+const FEED_PLACE = ['ev:location', 'xcal:location', 'event:location', 'ical:location']
+
+const escapeTag = (tag: string) => tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const firstTag = (item: string, tags: string[]) => {
+  for (const tag of tags) {
+    const value = tagContent(item, escapeTag(tag))
+    if (value) return value
+  }
+  return null
+}
+
+/** An xCal / iCal basic date ("20261120T180000", "20261120") as ISO — anything else as it is. */
+const basicToIso = (value: string): string => {
+  const m = value.trim().match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/)
+  if (!m) return value.trim()
+  return m[4] ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}${m[7] ? ':00Z' : ''}` : `${m[1]}-${m[2]}-${m[3]}`
+}
+
+/**
+ * A feed's items as events when each states its own start in a machine-readable way (see FEED_START)
+ * — read with no AI. Empty when the feed doesn't: its items are then read by the AI as before.
+ */
+export function feedEvents(xml: string, feedUrl: string): ExtractedEvent[] {
+  const items = xml.match(/<(item|entry)[\s>][\s\S]*?<\/\1>/gi) ?? []
+  const events: ExtractedEvent[] = []
+  for (const item of items) {
+    const rawStart = firstTag(item, FEED_START)
+    const start = rawStart ? isoToWallTime(basicToIso(stripTags(rawStart))) : null
+    const title = tagContent(item, 'title')
+    if (!start || !title) continue
+    const rawEnd = firstTag(item, FEED_END)
+    const linkText = tagContent(item, 'link')
+    const linkHref = item.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1]
+    const link = absolute(linkText || linkHref, feedUrl)
+    const body = tagContent(item, 'description') ?? tagContent(item, 'summary') ?? null
+    const place = firstTag(item, FEED_PLACE)
+    const guid = tagContent(item, 'guid') ?? tagContent(item, 'id')
+    events.push({
+      title: stripTags(title).slice(0, 200),
+      description: body ? stripTags(body).slice(0, 1500) || null : null,
+      start,
+      end: rawEnd ? isoToWallTime(basicToIso(stripTags(rawEnd))) : null,
+      locationName: place ? stripTags(place) || null : null,
+      address: null,
+      detailUrl: link,
+      categoryNames: [],
+      isPaid: null,
+      priceCzk: null,
+      cancelled: false,
+      externalId: guid ? stripTags(guid) : link,
+    })
+  }
+  return events
+}

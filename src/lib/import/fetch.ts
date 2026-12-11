@@ -244,11 +244,14 @@ export async function fetchPublic(
     accept = '*/*',
     validators,
     beforeRedirect,
+    timeoutMs = REQUEST_TIMEOUT_MS,
   }: {
     maxBytes?: number
     accept?: string
     validators?: HttpValidators | null
     beforeRedirect?: (url: string) => Promise<void>
+    /** Shorter for a request someone waits on in the browser (lib/import/discover). */
+    timeoutMs?: number
   } = {},
 ): Promise<FetchedResource> {
   let url = normalizeSourceUrl(rawUrl)
@@ -265,7 +268,7 @@ export async function fetchPublic(
           ...(validators?.etag ? { 'If-None-Match': validators.etag } : {}),
           ...(validators?.lastModified ? { 'If-Modified-Since': validators.lastModified } : {}),
         },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (error) {
       if (isBlockedCause(error))

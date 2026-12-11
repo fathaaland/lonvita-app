@@ -322,7 +322,11 @@ export const EventSources: CollectionConfig = {
       options: [
         { label: 'iCal', value: 'ical' },
         { label: 'schema.org', value: 'jsonld' },
+        { label: 'schema.org (Microdata)', value: 'microdata' },
+        { label: 'WordPress kalendář (JSON)', value: 'wordpress' },
+        { label: 'RSS s daty akcí', value: 'feed_dated' },
         { label: 'API webu (JSON)', value: 'api' },
+        { label: 'Naučený adaptér', value: 'adapter' },
         { label: 'HTML (AI)', value: 'html' },
         { label: 'RSS/Atom (AI)', value: 'feed' },
         { label: 'PDF (AI)', value: 'pdf' },
@@ -379,6 +383,30 @@ export const EventSources: CollectionConfig = {
       admin: { hidden: true },
     },
     { name: 'lastModified', type: 'text', access: hiddenSystemField, admin: { hidden: true } },
+    {
+      // The learned adapter (lib/import/adapter): CSS selectors for the source's event list, written
+      // by the AI after a read and checked against it — later reads try them first, with no AI.
+      name: 'adapter',
+      type: 'json',
+      access: hiddenSystemField,
+      admin: { hidden: true },
+    },
+    {
+      // When the adapter's selectors last checked out against an AI read.
+      name: 'adapterVerifiedAt',
+      type: 'date',
+      access: systemField,
+      admin: { position: 'sidebar', readOnly: true },
+    },
+    {
+      // Failures in a row — the adapter finding nothing believable, or new selectors not checking out.
+      // Past ADAPTER_MAX_FAILURES no new adapter is asked for.
+      name: 'adapterFailures',
+      type: 'number',
+      defaultValue: 0,
+      access: systemField,
+      admin: { position: 'sidebar', readOnly: true },
+    },
   ],
   hooks: {
     beforeOperation: [

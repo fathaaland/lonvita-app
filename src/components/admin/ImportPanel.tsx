@@ -11,6 +11,7 @@ import {
   Globe,
   Loader2,
   RefreshCw,
+  Search,
   Type,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -21,6 +22,7 @@ import {
   approveImportCandidates,
   decideSyncNotices,
   deleteImportSource,
+  discoverImportSources,
   getImportRunByJob,
   getLatestSourceRun,
   importFromFile,
@@ -34,6 +36,7 @@ import {
   setImportSourceEnabled,
   setImportSourceIgnoreRobots,
   sourceActivity,
+  type DiscoveredSourceRow,
   type ImportCandidateRow,
   type ImportRunRow,
   type ImportSourceRow,
@@ -120,6 +123,11 @@ const hostOf = (url: string) => {
 const FORMAT_LABELS: Record<string, string> = {
   ical: 'kalendář iCal',
   jsonld: 'strukturovaná data',
+  microdata: 'strukturovaná data',
+  wordpress: 'kalendář WordPressu',
+  feed_dated: 'RSS s daty akcí',
+  api: 'data webu',
+  adapter: 'webová stránka, bez AI',
   html: 'webová stránka',
   feed: 'RSS',
   pdf: 'PDF',
@@ -575,7 +583,9 @@ export function ImportPanel({
   const [url, setUrl] = useState('')
   const [consent, setConsent] = useState(false)
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState<'source' | 'text' | 'file' | 'bulk' | null>(null)
+  const [busy, setBusy] = useState<'source' | 'discover' | 'text' | 'file' | 'bulk' | null>(null)
+  /** Addresses found for what was typed (lib/import/discover) — null until searched. */
+  const [discovered, setDiscovered] = useState<DiscoveredSourceRow[] | null>(null)
   const [manualJobs, setManualJobs] = useState<ManualJob[]>([])
   const pollUntil = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -687,9 +697,25 @@ export function ImportPanel({
       await addImportSource(municipalityId, url.trim())
       setUrl('')
       setConsent(false)
+      setDiscovered(null)
       toast.success('Zdroj přidán — akce z něj načtete tlačítkem „Načíst akce“.')
     } catch (error) {
       toast.error(errorText(error, 'Zdroj se nepodařilo přidat.'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Where on the web its events are — offered to pick from; nothing is read or added. */
+  const discover = async () => {
+    if (!url.trim()) return
+    setBusy('discover')
+    try {
+      const found = await discoverImportSources(municipalityId, url.trim())
+      setDiscovered(found)
+      if (found.length === 0) toast.info('Kalendář akcí jsme na webu nenašli — zadejte přímo stránku s akcemi.')
+    } catch (error) {
+      toast.error(errorText(error, 'Kalendář se nepodařilo vyhledat.'))
     } finally {
       setBusy(null)
     }
@@ -765,7 +791,10 @@ export function ImportPanel({
             <div className="flex gap-2">
               <Input
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => {
+                  setUrl(e.target.value)
+                  setDiscovered(null)
+                }}
                 placeholder={
                   asOrganization
                     ? 'https://www.vas-web.cz/program'
@@ -775,6 +804,20 @@ export function ImportPanel({
                 aria-label="Adresa stránky s akcemi"
               />
               <Button
+                type="button"
+                variant="outline"
+                className="h-11 shrink-0"
+                disabled={busy === 'discover' || !url.trim()}
+                onClick={() => void discover()}
+              >
+                {busy === 'discover' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Search className="h-4 w-4" />
+                )}
+                Najít kalendář
+              </Button>
+              <Button
                 type="submit"
                 className="h-11 shrink-0"
                 disabled={busy === 'source' || !url.trim() || !consent}
@@ -782,6 +825,41 @@ export function ImportPanel({
                 Přidat
               </Button>
             </div>
+            {discovered && discovered.length > 0 && (
+              <div className="space-y-2 rounded-md border border-border p-3">
+                <p className="text-sm text-muted-foreground">
+                  Na webu jsme našli tyto adresy s akcemi. Vyberte jednu a přidejte ji — nic se zatím
+                  nenačítá.
+                </p>
+                <ul className="space-y-2">
+                  {discovered.map((d) => (
+                    <li key={d.url}>
+                      <button
+                        type="button"
+                        onClick={() => setUrl(d.url)}
+                        aria-pressed={url.trim() === d.url}
+                        className={`w-full rounded-md border p-2 text-left text-sm transition-colors ${
+                          url.trim() === d.url ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted'
+                        }`}
+                      >
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium break-all">{d.title || d.url}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-xs ${
+                              d.free ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {d.label}
+                          </span>
+                        </span>
+                        {d.title && <span className="block break-all text-xs text-muted-foreground">{d.url}</span>}
+                        {d.reason && <span className="block text-xs text-muted-foreground">{d.reason}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <label className="flex items-start gap-2 text-sm text-muted-foreground">
               <Checkbox
                 checked={consent}

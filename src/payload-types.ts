@@ -1071,7 +1071,21 @@ export interface EventSource {
   ignoreRobots?: boolean | null;
   ignoreRobotsAt?: string | null;
   ignoreRobotsBy?: (number | null) | User;
-  format?: ('ical' | 'jsonld' | 'api' | 'html' | 'feed' | 'pdf' | 'image') | null;
+  format?:
+    | (
+        | 'ical'
+        | 'jsonld'
+        | 'microdata'
+        | 'wordpress'
+        | 'feed_dated'
+        | 'api'
+        | 'adapter'
+        | 'html'
+        | 'feed'
+        | 'pdf'
+        | 'image'
+      )
+    | null;
   lastRunAt?: string | null;
   queuedAt?: string | null;
   runningSince?: string | null;
@@ -1083,6 +1097,17 @@ export interface EventSource {
   lastContentHash?: string | null;
   etag?: string | null;
   lastModified?: string | null;
+  adapter?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  adapterVerifiedAt?: string | null;
+  adapterFailures?: number | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1227,7 +1252,7 @@ export interface UsageEvent {
   importRun?: (number | null) | ImportRun;
   provider: string;
   model: string;
-  operationType: 'event_import' | 'event_import_details';
+  operationType: 'event_import' | 'event_import_details' | 'event_import_adapter' | 'event_import_discovery';
   source: 'api' | 'worker';
   usageKind: 'tokens' | 'search_units';
   inputTokens?: number | null;
@@ -2201,6 +2226,9 @@ export interface EventSourcesSelect<T extends boolean = true> {
   lastContentHash?: T;
   etag?: T;
   lastModified?: T;
+  adapter?: T;
+  adapterVerifiedAt?: T;
+  adapterFailures?: T;
   updatedAt?: T;
   createdAt?: T;
 }
