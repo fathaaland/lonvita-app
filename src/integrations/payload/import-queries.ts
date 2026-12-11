@@ -138,6 +138,26 @@ export async function runImportSource(sourceId: string): Promise<void> {
 }
 
 /** A pasted program on its way — `jobId` finds how it went (getImportRunByJob). */
+/** An address on the web to read events from, found for what the admin typed (lib/import/discover). */
+export type DiscoveredSourceRow = {
+  url: string
+  title: string | null
+  kind: 'ical' | 'structured' | 'page'
+  /** Read with no AI — never one of the obec's reads. */
+  free: boolean
+  label: string
+  reason: string
+}
+
+/** Where on the web of `url` its events are — up to three addresses; nothing is read or added. */
+export async function discoverImportSources(municipalityId: string, url: string): Promise<DiscoveredSourceRow[]> {
+  const result = await post<{ candidates?: DiscoveredSourceRow[] }>('/import/discover', {
+    municipalityId: Number(municipalityId),
+    url,
+  })
+  return result?.candidates ?? []
+}
+
 export async function importFromText(
   municipalityId: string,
   text: string,
