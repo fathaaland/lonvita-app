@@ -87,7 +87,9 @@ export async function POST(request: Request) {
   try {
     await enqueueGenerateExport(
       { exportId: record.id },
-      { jobId: `generate-export-${record.id}`, correlationId: correlationIdFromHeaders(request.headers) },
+      // The row's creation time in the id too: after a database reset ids start over, and a finished
+      // job of an old export with the same number (kept a day) would swallow this one unrun.
+      { jobId: `generate-export-${record.id}-${new Date(record.createdAt).getTime()}`, correlationId: correlationIdFromHeaders(request.headers) },
     )
   } catch (error) {
     // Without the job the row would sit in "queued" forever and the dialog would poll until it gives up.
