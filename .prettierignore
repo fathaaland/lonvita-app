@@ -1,0 +1,15 @@
+# Generated — rewritten by Payload / Next, never by hand.
+src/payload-types.ts
+src/app/(payload)/admin/importMap.js
+src/migrations/
+next-env.d.ts
+pnpm-lock.yaml
+
+# Build output and local data
+.next/
+coverage/
+playwright-report/
+test-results/
+strix_runs/
+graphify-out/
+loadtest/e2e/data.json

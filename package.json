@@ -10,6 +10,8 @@
     "db:seed": "node scripts/guard-prod-db.mjs && cross-env NODE_OPTIONS=\"--no-deprecation --import=tsx/esm\" node src/seed.ts",
     "dev": "cross-env NODE_OPTIONS=--no-deprecation next dev",
     "devsafe": "rm -rf .next && cross-env NODE_OPTIONS=--no-deprecation next dev",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "generate:importmap": "cross-env NODE_OPTIONS=--no-deprecation payload generate:importmap",
     "generate:types": "cross-env NODE_OPTIONS=--no-deprecation payload generate:types",
     "lint": "cross-env NODE_OPTIONS=--no-deprecation eslint .",
@@ -17,6 +19,7 @@
     "migrate:create": "node scripts/guard-prod-db.mjs && cross-env NODE_OPTIONS=--no-deprecation payload migrate:create",
     "migrate:status": "cross-env NODE_OPTIONS=--no-deprecation payload migrate:status",
     "payload": "cross-env NODE_OPTIONS=--no-deprecation payload",
+    "prepare": "husky || true",
     "start": "cross-env NODE_OPTIONS=--no-deprecation next start",
     "typecheck": "tsc --noEmit",
     "test": "pnpm run test:int && pnpm run test:e2e",
@@ -88,7 +91,6 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "3.3.6",
     "@playwright/test": "1.58.2",
     "@tailwindcss/typography": "^0.5.20",
     "@testing-library/react": "16.3.0",
@@ -102,14 +104,16 @@
     "@vitejs/plugin-react": "4.5.2",
     "autoprefixer": "^10.5.4",
     "eslint": "^9.16.0",
-    "eslint-config-next": "16.2.6",
+    "eslint-config-next": "16.4.5",
+    "husky": "9.1.7",
     "jsdom": "28.0.0",
+    "lint-staged": "17.7.0",
     "postcss": "^8.5.25",
     "prettier": "^3.4.2",
     "railway": "3.16.0",
     "tailwindcss": "^3.4.19",
     "tsx": "4.22.4",
-    "typescript": "5.7.3",
+    "typescript": "5.9.3",
     "vite-tsconfig-paths": "6.0.5",
     "vitest": "4.0.18"
   },
@@ -136,5 +140,12 @@
       "esbuild",
       "unrs-resolver"
     ]
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs}": [
+      "prettier --write",
+      "eslint --no-warn-ignored"
+    ],
+    "*.{json,css,md,yml,yaml}": "prettier --write --ignore-unknown"
   }
 }
