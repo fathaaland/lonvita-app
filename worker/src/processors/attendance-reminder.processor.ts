@@ -4,6 +4,7 @@ import { isUnlimitedCapacity } from '@/lib/capacity'
 import { logger } from '@/lib/logger'
 
 import { getWorkerPayload } from '../runtime/payload'
+import { isFromBeforeRecord } from '../runtime/stale-job'
 import { processEmailJob } from './email.processor'
 
 import type { AttendanceReminderJobData, AttendanceReminderJobResult } from '@/lib/queue/contracts'
@@ -12,6 +13,7 @@ import { requiredRelationNumber } from '@/lib/relations'
 type DispatchContext = {
   jobId?: string
   attemptsMade?: number
+  enqueuedAt?: number
 }
 
 /**
@@ -35,6 +37,7 @@ export const processAttendanceReminderJob = async (
     .findByID({ collection: 'events', id: data.eventId, depth: 0, overrideAccess: true })
     .catch(() => null)
   if (!event || event.deletedAt || event.status === 'cancelled') return skip('event_gone')
+  if (isFromBeforeRecord(event, context.enqueuedAt)) return skip('job_older_than_event')
   if (new Date(event.endDateTime ?? event.dateTime).getTime() > Date.now()) return skip('event_not_over')
   // Checked when it fires, not when it's queued — the capacity may change in between.
   if (isUnlimitedCapacity(event.capacity)) return skip('unlimited_capacity')

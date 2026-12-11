@@ -6,6 +6,7 @@ import { composeEmail } from '@/lib/email/layout'
 import { logger } from '@/lib/logger'
 
 import { getWorkerPayload } from '../runtime/payload'
+import { isFromBeforeRecord } from '../runtime/stale-job'
 
 import type { FeedbackRequestJobData, FeedbackRequestJobResult } from '@/lib/queue/contracts'
 import { requiredRelationNumber } from '@/lib/relations'
@@ -20,7 +21,10 @@ const feedbackLink = (registrationId: number | string) => `/moje-akce?hodnotit=$
  * moved later (a fresh job exists for the new time), feedback was already left from the profile,
  * or this exact prompt already went out (the organizer toggled attendance off and back on).
  */
-export const processFeedbackRequestJob = async (data: FeedbackRequestJobData): Promise<FeedbackRequestJobResult> => {
+export const processFeedbackRequestJob = async (
+  data: FeedbackRequestJobData,
+  context: { enqueuedAt?: number } = {},
+): Promise<FeedbackRequestJobResult> => {
   const payload = await getWorkerPayload()
   const skip = (reason: string): FeedbackRequestJobResult => {
     logger.info('Feedback request skipped', { event: 'feedback_request.skipped', registrationId: data.registrationId, reason })
@@ -31,6 +35,7 @@ export const processFeedbackRequestJob = async (data: FeedbackRequestJobData): P
     .findByID({ collection: 'registrations', id: data.registrationId, depth: 0, overrideAccess: true })
     .catch(() => null)
   if (!registration || registration.deletedAt) return skip('registration_missing')
+  if (isFromBeforeRecord(registration, context.enqueuedAt)) return skip('job_older_than_registration')
 
   const event = await payload
     .findByID({

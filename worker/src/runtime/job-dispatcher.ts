@@ -58,6 +58,8 @@ type DispatchContext = {
   jobId?: string
   attemptsMade?: number
   attempts?: number
+  /** When the job was added (BullMQ's job.timestamp) — see runtime/stale-job. */
+  enqueuedAt?: number
 }
 
 type JobResult =
@@ -106,7 +108,7 @@ export const dispatchJobByType = async (
       return processCleanupNotificationsJob()
 
     case JOB_NAMES.FEEDBACK_REQUEST:
-      return processFeedbackRequestJob(job.payload)
+      return processFeedbackRequestJob(job.payload, context)
 
     case JOB_NAMES.GENERATE_EXPORT:
       return processGenerateExportJob(job.payload, context)
