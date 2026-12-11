@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -25,10 +27,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   if (!Number.isInteger(runId) || runId <= 0)
     return NextResponse.json({ error: 'Neplatný běh.' }, { status: 400 })
 
-  const body = (await request.json().catch(() => ({}))) as {
-    reviewStatus?: unknown
-    reviewNote?: unknown
-  }
+  const parsed = await parseJsonBody(request, z.object({ reviewStatus: z.unknown(), reviewNote: z.unknown() }), {
+    message: 'Neplatný stav kontroly.',
+  })
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
   const status = body.reviewStatus
   if (status !== null && !REVIEW_STATUSES.includes(status as (typeof REVIEW_STATUSES)[number])) {
     return NextResponse.json({ error: 'Neplatný stav kontroly.' }, { status: 400 })

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { APIError, commitTransaction, createLocalReq, getPayload, initTransaction, killTransaction } from 'payload'
 
 import config from '@payload-config'
@@ -24,11 +26,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as { volunteerAccess?: unknown } | null
-  if (typeof body?.volunteerAccess !== 'boolean') {
-    return NextResponse.json({ error: 'Chybí, jestli má organizátor přístup k dobrovolníkům.' }, { status: 400 })
-  }
-  const grant = body.volunteerAccess
+  const parsed = await parseJsonBody(request, z.object({ volunteerAccess: z.boolean() }), {
+    message: 'Chybí, jestli má organizátor přístup k dobrovolníkům.',
+  })
+  if (!parsed.ok) return parsed.response
+  const grant = parsed.data.volunteerAccess
 
   const role = await payload.findByID({ collection: 'user-roles', id, depth: 0, overrideAccess: true }).catch(() => null)
   if (!role || role.role !== 'organizer') {

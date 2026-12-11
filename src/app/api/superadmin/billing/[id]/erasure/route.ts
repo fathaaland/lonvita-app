@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -47,11 +49,15 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ error: 'Moc pokusů, zkuste to později.' }, { status: 429, headers: { 'Retry-After': String(limit.retryAfter) } })
   }
 
-  const body = (await request.json().catch(() => null)) as { confirmName?: unknown } | null
+  const parsed = await parseJsonBody(request, z.object({ confirmName: z.string().max(500).catch('') }), {
+    message: 'Opište přesný název obce.',
+  })
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
   if (billingStatusOf(obec.billingStatus) !== 'terminated') {
     return NextResponse.json({ error: 'Smazání lze potvrdit jen u obce se skončenou smlouvou (stav Ukončeno).' }, { status: 409 })
   }
-  if (typeof body?.confirmName !== 'string' || body.confirmName.trim() !== obec.name.trim()) {
+  if (body.confirmName.trim() !== obec.name.trim()) {
     return NextResponse.json({ error: 'Opište přesný název obce.' }, { status: 400 })
   }
 

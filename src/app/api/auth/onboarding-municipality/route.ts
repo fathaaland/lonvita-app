@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody, positiveId } from '@/lib/api/body'
 import { getPayload, type Payload } from 'payload'
 
 import config from '@payload-config'
@@ -53,11 +55,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const body = (await request.json().catch(() => ({}))) as { municipality?: string | number }
-  const municipalityId = Number(body.municipality)
-  if (!municipalityId) {
-    return NextResponse.json({ error: 'Chybí obec.' }, { status: 400 })
-  }
+  const parsed = await parseJsonBody(request, z.object({ municipality: positiveId('Chybí obec.') }), { message: 'Chybí obec.' })
+  if (!parsed.ok) return parsed.response
+  const municipalityId = parsed.data.municipality
 
   const { profile, pickingAllowed } = await loadState(payload, user.id)
   const currentMunicipality =

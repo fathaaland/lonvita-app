@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody, positiveId } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -7,11 +9,6 @@ import { notDeleted } from '@/collections/shared/softDelete'
 import { sendNotification } from '@/collections/shared/notify'
 import { helpingOnEvents, organizesSomewhere, toVolunteerCards, volunteerReachOf } from '@/lib/volunteers/pool'
 import { authUser } from '@/lib/auth/request-user'
-
-type Body = {
-  userId?: number
-  isVolunteer?: boolean
-}
 
 /**
  * The volunteer pool, listed for everyone who organizes anywhere — the volunteers who help in the
@@ -62,14 +59,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const body = (await request.json().catch(() => ({}))) as Body
-  const userId = body.userId ? Number(body.userId) : null
-  if (!userId) {
-    return NextResponse.json({ error: 'Chybí uživatel.' }, { status: 400 })
-  }
-  if (body.isVolunteer !== false) {
-    return NextResponse.json({ error: 'Do poolu se dobrovolník přihlašuje sám.' }, { status: 400 })
-  }
+  const parsed = await parseJsonBody(
+    request,
+    z.object({
+      userId: positiveId('Chybí uživatel.'),
+      isVolunteer: z.unknown().refine((value) => value === false, 'Do poolu se dobrovolník přihlašuje sám.'),
+    }),
+    { message: 'Chybí uživatel.' },
+  )
+  if (!parsed.ok) return parsed.response
+  const { userId } = parsed.data
 
   const profile = (
     await payload.find({

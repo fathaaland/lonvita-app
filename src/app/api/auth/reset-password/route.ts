@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 
 import { isResetTokenValid, resetPasswordAction } from '@/lib/actions/auth/reset-password'
 
@@ -10,11 +12,13 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const { token, password } = (await request.json().catch(() => ({}))) as { token?: string; password?: string }
-
-  if (!token || !password) {
-    return NextResponse.json({ error: 'Token and password are required.' }, { status: 400 })
-  }
+  const parsed = await parseJsonBody(
+    request,
+    z.object({ token: z.string().min(1).max(512), password: z.string().min(1).max(1024) }),
+    { message: 'Token and password are required.' },
+  )
+  if (!parsed.ok) return parsed.response
+  const { token, password } = parsed.data
 
   const result = await resetPasswordAction({ token, password, requestHeaders: request.headers })
   if (!result.success) {

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -79,7 +81,10 @@ export async function POST(request: Request) {
     )
   }
 
-  const body = (await request.json().catch(() => ({}))) as { code?: unknown }
+  // The code itself is checked by checkEmailCode, whatever its type.
+  const parsed = await parseJsonBody(request, z.object({ code: z.unknown() }), { allowEmpty: true })
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
 
   let result
   try {

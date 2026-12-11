@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -67,9 +69,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+  // Without a body — as the import found it. A body that isn't an object is refused, not taken for none.
+  const parsed = await parseJsonBody(request, z.record(z.unknown()), { allowEmpty: true, message: 'Neplatné údaje akce.' })
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
   let edits: ApprovalInput | undefined
-  if (body && Object.keys(body).length > 0) {
+  if (Object.keys(body).length > 0) {
     const parsed = parseEdits(body)
     if (typeof parsed === 'string') return NextResponse.json({ error: parsed }, { status: 400 })
     edits = parsed
