@@ -206,7 +206,24 @@ export function validateAdapter(
 
 // --- The page as the AI is shown it to write selectors ---------------------------------------
 
-const DROPPED = new Set(['script', 'style', 'noscript', 'svg', 'template', 'iframe', 'head', 'link', 'meta', 'img', 'picture', 'source', 'input', 'select', 'button', 'form'])
+const DROPPED = new Set([
+  'script',
+  'style',
+  'noscript',
+  'svg',
+  'template',
+  'iframe',
+  'head',
+  'link',
+  'meta',
+  'img',
+  'picture',
+  'source',
+  'input',
+  'select',
+  'button',
+  'form',
+])
 const KEPT_ATTRIBUTES = ['id', 'class', 'href', 'datetime', 'itemprop', 'role']
 const SKELETON_TEXT_CHARS = 80
 export const SKELETON_MAX_CHARS = 40_000

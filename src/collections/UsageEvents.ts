@@ -1,7 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
-const adminOnly = ({ req: { user } }: { req: { user: { role?: string } | null } }) =>
-  user?.role === 'admin'
+const adminOnly = ({ req: { user } }: { req: { user: { role?: string } | null } }) => user?.role === 'admin'
 
 /** `event_import_discovery`: the page picked when a source is added — never one of the obec's reads
  * (lib/billing/scraping-runs countScrapingRuns). */
@@ -190,8 +189,7 @@ export const UsageEvents: CollectionConfig = {
       label: 'Request ID',
       index: true,
       admin: {
-        description:
-          "The provider's request id (Anthropic request-id) — what its own records know the call by.",
+        description: "The provider's request id (Anthropic request-id) — what its own records know the call by.",
       },
     },
   ],

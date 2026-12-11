@@ -41,9 +41,7 @@ const datedLineCount = (text: string): number => {
 function scoreOf(element: HTMLElement): number {
   const text = element.textContent.replace(/\s+/g, ' ').trim().length
   if (text === 0) return 0
-  const linkText = element
-    .querySelectorAll('a')
-    .reduce((sum, a) => sum + a.textContent.replace(/\s+/g, ' ').trim().length, 0)
+  const linkText = element.querySelectorAll('a').reduce((sum, a) => sum + a.textContent.replace(/\s+/g, ' ').trim().length, 0)
   return text * (1 - Math.min(0.9, linkText / text))
 }
 
@@ -76,9 +74,7 @@ export function mainContentText(html: string, pageUrl: string, { list = false }:
   }
   const candidates = candidatesOf(root)
   if (candidates.length === 0) return whole
-  const best = candidates
-    .map((element) => ({ element, score: scoreOf(element) }))
-    .sort((a, b) => b.score - a.score)[0]
+  const best = candidates.map((element) => ({ element, score: scoreOf(element) })).sort((a, b) => b.score - a.score)[0]
   if (!best || best.score === 0) return whole
   const picked = htmlToText(best.element.outerHTML, pageUrl)
   const pickedDates = datedLineCount(picked)

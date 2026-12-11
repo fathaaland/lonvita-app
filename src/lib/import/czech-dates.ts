@@ -74,11 +74,11 @@ export function parseCzechDate(text: string, today: string): ParsedDate | null {
 
   const iso = t.match(/\b(\d{4})-(\d{2})-(\d{2})(?!\d)/)
   // A range written with day numbers: "20.–22. 11. 2026", "20. 11. – 22. 11. 2026", "20.-22. listopadu"
-  const numericRange = t.match(
-    /\b(\d{1,2})\.\s*(?:(\d{1,2})\.\s*(\d{4})?\s*)?[-–—]\s*(\d{1,2})\.\s*(\d{1,2})\.(?:\s*(\d{4}))?/,
-  )
+  const numericRange = t.match(/\b(\d{1,2})\.\s*(?:(\d{1,2})\.\s*(\d{4})?\s*)?[-–—]\s*(\d{1,2})\.\s*(\d{1,2})\.(?:\s*(\d{4}))?/)
   const wordRange = t.match(
-    new RegExp(`\\b(\\d{1,2})\\.\\s*(?:(${MONTH_ALTERNATION})\\s*)?[-–—]\\s*(\\d{1,2})\\.\\s*(${MONTH_ALTERNATION})(?:\\s+(\\d{4}))?`),
+    new RegExp(
+      `\\b(\\d{1,2})\\.\\s*(?:(${MONTH_ALTERNATION})\\s*)?[-–—]\\s*(\\d{1,2})\\.\\s*(${MONTH_ALTERNATION})(?:\\s+(\\d{4}))?`,
+    ),
   )
   const numeric = t.match(/\b(\d{1,2})\.\s*(\d{1,2})\.(?:\s*(\d{4}))?/)
   const word = t.match(new RegExp(`\\b(\\d{1,2})\\.\\s*(${MONTH_ALTERNATION})(?:\\s+(\\d{4}))?`))

@@ -405,7 +405,9 @@ export function extractMicrodataEvents(html: string, pageUrl: string): Extracted
   const events: ExtractedEvent[] = []
   for (const scope of root.querySelectorAll('[itemscope][itemtype]')) {
     const type = scope.getAttribute('itemtype') ?? ''
-    if (!/schema\.org\/\w*Event\b|schema\.org\/Festival\b/i.test(type)) continue
+    // The type is a URL — the schema.org vocabulary itself, not just any host that mentions it.
+    const types = type.split(/\s+/)
+    if (!types.some((t) => /^https?:\/\/schema\.org\/(\w*Event|Festival)$/i.test(t))) continue
     const props = ownProps(scope)
     const first = (name: string) => {
       const el = props.get(name)?.[0]

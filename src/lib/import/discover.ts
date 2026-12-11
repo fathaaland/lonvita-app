@@ -62,7 +62,8 @@ const KEYWORDS: [RegExp, number][] = [
   [/kultur|volny cas|sport/, 1],
 ]
 /** Never the events page: the notice board, news, contacts, galleries, documents. */
-const NOT_EVENTS = /uredni[\s-]*desk|aktualit|novink|kontakt|galeri|fotogaler|dokument|vyhlask|zastupitel|rozpocet|gdpr|cookies|mapa[\s-]*stranek|prihlas|login/
+const NOT_EVENTS =
+  /uredni[\s-]*desk|aktualit|novink|kontakt|galeri|fotogaler|dokument|vyhlask|zastupitel|rozpocet|gdpr|cookies|mapa[\s-]*stranek|prihlas|login/
 
 const siteOf = (url: string) => new URL(url).hostname.toLowerCase().replace(/^www\./, '')
 const sameSite = (a: string, b: string) => {
@@ -171,10 +172,26 @@ export async function discoverSources(rawUrl: string, deps: DiscoverDeps): Promi
     const title = titleOf(text) ?? linkText
     const found: Classified[] = []
     for (const feed of findCalendarFeeds(text, url).slice(0, 2)) {
-      found.push({ url: feed, title: linkText ?? title, kind: 'ical', free: true, datedLines: 0, reason: 'Kalendář iCal, na který stránka odkazuje.', html: null })
+      found.push({
+        url: feed,
+        title: linkText ?? title,
+        kind: 'ical',
+        free: true,
+        datedLines: 0,
+        reason: 'Kalendář iCal, na který stránka odkazuje.',
+        html: null,
+      })
     }
     if (extractJsonLdEvents(text, url).length > 0 || extractMicrodataEvents(text, url).length > 0) {
-      found.push({ url, title, kind: 'structured', free: true, datedLines: 0, reason: 'Stránka popisuje akce strukturovanými daty (schema.org).', html: text })
+      found.push({
+        url,
+        title,
+        kind: 'structured',
+        free: true,
+        datedLines: 0,
+        reason: 'Stránka popisuje akce strukturovanými daty (schema.org).',
+        html: text,
+      })
     } else if (looksLikeWordPress(text)) {
       const tribe = await readTribeEvents(url, { from: today }, async (u) => {
         const r = await fetchOnce(u)
@@ -182,7 +199,15 @@ export async function discoverSources(rawUrl: string, deps: DiscoverDeps): Promi
         return r
       }).catch(() => null)
       if (tribe && tribe.length > 0) {
-        found.push({ url, title, kind: 'structured', free: true, datedLines: 0, reason: 'Kalendář akcí WordPressu (The Events Calendar).', html: text })
+        found.push({
+          url,
+          title,
+          kind: 'structured',
+          free: true,
+          datedLines: 0,
+          reason: 'Kalendář akcí WordPressu (The Events Calendar).',
+          html: text,
+        })
       }
     }
     if (found.some((f) => f.url === url)) return found
