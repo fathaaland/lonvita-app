@@ -168,17 +168,7 @@ export function waiveRobotsFor(deps: ImportDeps, sourceUrl: string): ImportDeps 
 }
 
 export type SourceFormat =
-  | 'ical'
-  | 'jsonld'
-  | 'microdata'
-  | 'wordpress'
-  | 'feed_dated'
-  | 'api'
-  | 'adapter'
-  | 'html'
-  | 'feed'
-  | 'pdf'
-  | 'image'
+  'ical' | 'jsonld' | 'microdata' | 'wordpress' | 'feed_dated' | 'api' | 'adapter' | 'html' | 'feed' | 'pdf' | 'image'
 
 /** Formats read with no AI at all — exact, and free for the obec (not one of its reads). */
 export const FREE_FORMATS = new Set<SourceFormat>(['ical', 'jsonld', 'microdata', 'wordpress', 'feed_dated', 'api', 'adapter'])
@@ -421,10 +411,8 @@ async function readResource(
 
   // A WordPress web with The Events Calendar: its calendar as JSON, on its own site (lib/import/wordpress).
   if (looksLikeWordPress(text)) {
-    const tribe = await readTribeEvents(
-      resource.url,
-      { from: pragueToday(deps.now()), until: aiContext.until },
-      (url) => deps.fetchUrl(url),
+    const tribe = await readTribeEvents(resource.url, { from: pragueToday(deps.now()), until: aiContext.until }, (url) =>
+      deps.fetchUrl(url),
     ).catch(() => null)
     if (tribe && tribe.length > 0) {
       const hash = contentHash(JSON.stringify(tribe))
@@ -575,10 +563,25 @@ function timesOf(event: ExtractedEvent, now: Date): { startsAt: string; endsAt: 
 /** An event read before (`alreadyRead`) isn't opened again — its page and poster were read then. */
 const worthOpening = (event: ExtractedEvent): boolean => Boolean(event.detailUrl) && !event.alreadyRead
 
-/** What a new event's page is opened for: the list left out its place, its start time or what it is.
- * One the list states in full isn't opened — the page would cost an AI read to say it again. */
+/**
+ * Whether a new event's own page is opened: whenever anything the event form (Events) asks for isn't
+ * filled in by the import already — the picture, the name, a category, the description, the place, the
+ * start time (and the end of one over several days), the accessibility of the place, the capacity, the
+ * entry fee. No source gives the picture, the accessibility or the capacity on its list, so in practice
+ * every new event with a page of its own has it opened (within IMPORT_LIMITS.detailPagesPerRun).
+ */
 const lacksDetails = (event: ExtractedEvent): boolean =>
-  !locationTextOf(event) || !event.start.time || !event.description
+  !event.imageUrl ||
+  !event.title.trim() ||
+  event.categoryNames.length === 0 ||
+  !event.description ||
+  !locationTextOf(event) ||
+  !event.start.time ||
+  (event.end !== null && event.end.date > event.start.date && !event.end.time) ||
+  !event.accessibilityTags?.length ||
+  !event.capacity ||
+  event.isPaid === null ||
+  (event.isPaid === true && event.priceCzk === null)
 
 /** The fuller of two descriptions — the list's one line or the event page's own words. */
 const fuller = (a: string | null, b: string | null): string | null => (!a ? b : !b ? a : b.length > a.length ? b : a)

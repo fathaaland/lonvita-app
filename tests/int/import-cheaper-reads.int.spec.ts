@@ -231,7 +231,11 @@ describe('Import — more calendars read with no AI', () => {
       ['Beseda s cestovatelem', { date: inDays(4), time: '18:00' }],
       ['Dílna', { date: inDays(5), time: '10:00' }],
     ])
-    const read = await readUrl('https://knihovna.test/rss', { aiContext: context }, depsFor({ 'https://knihovna.test/rss': page('', rss, 'application/rss+xml') }))
+    const read = await readUrl(
+      'https://knihovna.test/rss',
+      { aiContext: context },
+      depsFor({ 'https://knihovna.test/rss': page('', rss, 'application/rss+xml') }),
+    )
     expect(read.format).toBe('feed_dated')
     expect(read.events[0].locationName).toBe('Knihovna')
   })
@@ -307,12 +311,20 @@ describe('Import — with the obec', () => {
     const context = (await loadImportContext(payload, obec.id))!
     return storeCandidates(
       payload,
-      { municipality: context.municipality, events, origin: 'text', originLabel: null, sourceId: null, requestedBy: admin.id, readPosters },
+      {
+        municipality: context.municipality,
+        events,
+        origin: 'text',
+        originLabel: null,
+        sourceId: null,
+        requestedBy: admin.id,
+        readPosters,
+      },
       importDeps,
     )
   }
 
-  it("opens an event's page only for what the list left out — and its poster only for a time or place still missing", async () => {
+  it("opens an event's page whenever anything of the event form is left unfilled — its poster only for a time or place still missing", async () => {
     const opened: string[] = []
     const posters: string[] = []
     const detailPage = (title: string) =>
@@ -324,7 +336,9 @@ describe('Import — with the obec', () => {
           return {
             url,
             contentType: 'image/jpeg',
-            body: await sharp({ create: { width: 400, height: 600, channels: 3, background: '#c33' } }).jpeg().toBuffer(),
+            body: await sharp({ create: { width: 400, height: 600, channels: 3, background: '#c33' } })
+              .jpeg()
+              .toBuffer(),
           }
         }
         opened.push(url)
@@ -343,17 +357,33 @@ describe('Import — with the obec', () => {
     })
     await store(
       [
-        // Complete on the list: its page isn't opened.
-        event({ title: 'Uplna', detailUrl: 'https://obec.test/akce/Uplna', start: { date: inDays(11), time: '17:00' } }),
+        // Named, timed, placed, described and priced on the list — still opened: the picture, the
+        // accessibility and the capacity no list gives. Time and place known — no poster.
+        event({
+          title: 'Uplna',
+          detailUrl: 'https://obec.test/akce/Uplna',
+          start: { date: inDays(11), time: '17:00' },
+          categoryNames: ['Kultura'],
+          isPaid: false,
+        }),
         // No place: opened; the page gives it, the time was there — no poster.
-        event({ title: 'Bez-mista', locationName: null, detailUrl: 'https://obec.test/akce/Bez-mista', start: { date: inDays(12), time: '16:00' } }),
+        event({
+          title: 'Bez-mista',
+          locationName: null,
+          detailUrl: 'https://obec.test/akce/Bez-mista',
+          start: { date: inDays(12), time: '16:00' },
+        }),
         // No time: opened; the page doesn't say it — the poster is read.
         event({ title: 'Bez-casu', detailUrl: 'https://obec.test/akce/Bez-casu', start: { date: inDays(13), time: null } }),
       ],
       importDeps,
       true,
     )
-    expect(opened.sort()).toEqual(['https://obec.test/akce/Bez-casu', 'https://obec.test/akce/Bez-mista'])
+    expect(opened.sort()).toEqual([
+      'https://obec.test/akce/Bez-casu',
+      'https://obec.test/akce/Bez-mista',
+      'https://obec.test/akce/Uplna',
+    ])
     expect(posters).toEqual(['Bez-casu'])
   })
 
@@ -500,8 +530,7 @@ describe('Import — with the obec', () => {
         'https://obec-hledani.test/kalendar-akci':
           '<html><head><title>Kalendář akcí</title></head><body><main><a href="/kalendar.ics">Odebírat kalendář (iCal)</a>' +
           `<p>${czech(inDays(3))} Koncert</p><p>${czech(inDays(4))} Výstava</p><p>${czech(inDays(5))} Ples</p></main></body></html>`,
-        'https://obec-hledani.test/kultura':
-          `<html><head><title>Kultura</title></head><body><main><p>${czech(inDays(6))} Divadlo</p><p>${czech(inDays(7))} Kino</p><p>${czech(inDays(8))} Beseda</p></main></body></html>`,
+        'https://obec-hledani.test/kultura': `<html><head><title>Kultura</title></head><body><main><p>${czech(inDays(6))} Divadlo</p><p>${czech(inDays(7))} Kino</p><p>${czech(inDays(8))} Beseda</p></main></body></html>`,
       }
       const pick = vi.fn(async () => [] as string[])
       const found = await discoverSources('obec-hledani.test', {
@@ -512,7 +541,12 @@ describe('Import — with the obec', () => {
         pickWithAi: pick,
         now: () => new Date(),
       })
-      expect(found[0]).toMatchObject({ url: 'https://obec-hledani.test/kalendar.ics', kind: 'ical', free: true, label: FREE_LABEL })
+      expect(found[0]).toMatchObject({
+        url: 'https://obec-hledani.test/kalendar.ics',
+        kind: 'ical',
+        free: true,
+        label: FREE_LABEL,
+      })
       expect(found.map((f) => f.url)).toContain('https://obec-hledani.test/kultura')
       expect(found.find((f) => f.url.endsWith('/kultura'))?.label).toBe(METERED_LABEL)
       expect(found.length).toBeLessThanOrEqual(3)
@@ -552,7 +586,9 @@ describe('Import — with the obec', () => {
       )
       expect(pick).toHaveBeenCalledTimes(1)
       // Only what the menu offered comes back.
-      expect(found).toEqual([expect.objectContaining({ url: 'https://jina-obec.test/spolky', free: false, label: METERED_LABEL })])
+      expect(found).toEqual([
+        expect.objectContaining({ url: 'https://jina-obec.test/spolky', free: false, label: METERED_LABEL }),
+      ])
       const calls = await payload.find({
         collection: 'usage-events',
         where: { and: [{ municipality: { equals: obec.id } }, { operationType: { equals: 'event_import_discovery' } }] },
