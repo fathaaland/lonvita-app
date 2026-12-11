@@ -156,7 +156,9 @@ jobs:
   # that doesn't hydrate, a redirect loop, a broken client bundle. Turnstile stays off (no keys).
   e2e-smoke:
     name: E2E smoke
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.58 has no browser build for Ubuntu 26.04, which ubuntu-latest became. Move it on
+    # together with a Playwright that supports the newer image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
