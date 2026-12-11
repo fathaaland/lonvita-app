@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 import QRCode from 'qrcode'
 
@@ -42,8 +44,8 @@ export async function POST(request: Request) {
   }
 
   if (row.totpEnabledAt) {
-    const body = (await request.json().catch(() => null)) as { code?: unknown } | null
-    const code = typeof body?.code === 'string' ? body.code : ''
+    const parsed = await parseJsonBody(request, z.object({ code: z.string().max(64).catch('') }).catch({ code: '' }), { allowEmpty: true })
+    const code = parsed.ok ? parsed.data.code : ''
     const checked = code ? await checkSecondFactor(payload, row, code) : { ok: false as const, locked: false }
     if (!checked.ok) {
       return NextResponse.json(

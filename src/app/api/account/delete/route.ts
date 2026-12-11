@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -43,10 +45,10 @@ export async function POST(request: Request) {
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as { confirm?: unknown } | null
-  if (body?.confirm !== ACCOUNT_DELETION_CONFIRMATION) {
-    return NextResponse.json({ error: `Pro smazání účtu napište „${ACCOUNT_DELETION_CONFIRMATION}“.` }, { status: 400 })
-  }
+  const parsed = await parseJsonBody(request, z.object({ confirm: z.literal(ACCOUNT_DELETION_CONFIRMATION) }), {
+    message: `Pro smazání účtu napište „${ACCOUNT_DELETION_CONFIRMATION}“.`,
+  })
+  if (!parsed.ok) return parsed.response
 
   const result = await deleteAccount(payload, user, user.id, request)
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status })

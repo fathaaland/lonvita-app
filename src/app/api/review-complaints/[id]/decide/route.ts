@@ -1,4 +1,6 @@
 import { loadEmailEvent } from '@/lib/email/event'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { composeEmail } from '@/lib/email/layout'
 import { NextResponse } from 'next/server'
 import { commitTransaction, createLocalReq, getPayload, initTransaction, killTransaction } from 'payload'
@@ -31,14 +33,20 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as { uphold?: unknown; note?: unknown } | null
-  if (typeof body?.uphold !== 'boolean') {
-    return NextResponse.json({ error: 'Chybí rozhodnutí.' }, { status: 400 })
-  }
-  const note = typeof body.note === 'string' ? body.note.trim() : ''
-  if (note.length > DECISION_NOTE_MAX_LENGTH) {
-    return NextResponse.json({ error: `Zdůvodnění může mít nejvýš ${DECISION_NOTE_MAX_LENGTH} znaků.` }, { status: 400 })
-  }
+  const parsed = await parseJsonBody(
+    request,
+    z.object({
+      uphold: z.boolean(),
+      note: z
+        .unknown()
+        .transform((note) => (typeof note === 'string' ? note.trim() : ''))
+        .refine((note) => note.length <= DECISION_NOTE_MAX_LENGTH, `Zdůvodnění může mít nejvýš ${DECISION_NOTE_MAX_LENGTH} znaků.`),
+    }),
+    { message: 'Chybí rozhodnutí.' },
+  )
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
+  const { note } = body
 
   const complaint = await payload
     .findByID({ collection: 'review-complaints', id, depth: 0, overrideAccess: true })

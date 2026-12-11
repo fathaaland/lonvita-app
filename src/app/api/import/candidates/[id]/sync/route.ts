@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -18,10 +20,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as { action?: unknown } | null
-  const action = body?.action
-  if (action !== 'apply' && action !== 'dismiss')
-    return NextResponse.json({ error: 'Neznámá akce.' }, { status: 400 })
+  const parsed = await parseJsonBody(request, z.object({ action: z.enum(['apply', 'dismiss']) }), { message: 'Neznámá akce.' })
+  if (!parsed.ok) return parsed.response
+  const { action } = parsed.data
 
   try {
     if (action === 'apply') await applySourceChanges(payload, user, id, request)

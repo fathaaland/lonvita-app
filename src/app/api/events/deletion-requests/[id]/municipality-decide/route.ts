@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { APIError, commitTransaction, createLocalReq, getPayload, initTransaction, killTransaction } from 'payload'
 
 import config from '@payload-config'
@@ -34,10 +36,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as { remove?: unknown } | null
-  if (typeof body?.remove !== 'boolean') {
-    return NextResponse.json({ error: 'Chybí rozhodnutí.' }, { status: 400 })
-  }
+  const parsed = await parseJsonBody(request, z.object({ remove: z.boolean() }), { message: 'Chybí rozhodnutí.' })
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
 
   const deletionRequest = await payload
     .findByID({ collection: 'event-deletion-requests', id, depth: 0, overrideAccess: true })

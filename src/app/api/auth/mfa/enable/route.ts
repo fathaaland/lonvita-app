@@ -1,4 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 
@@ -40,8 +42,9 @@ export async function POST(request: Request) {
   if (!pending) {
     return NextResponse.json({ error: 'Nejdřív si nechte zobrazit nový QR kód.' }, { status: 409 })
   }
-  const body = (await request.json().catch(() => null)) as { code?: unknown } | null
-  const step = typeof body?.code === 'string' ? verifyTotp(pending, body.code, null) : null
+  const parsed = await parseJsonBody(request, z.object({ code: z.string().max(64).catch('') }).catch({ code: '' }), { allowEmpty: true })
+  const code = parsed.ok ? parsed.data.code : ''
+  const step = code ? verifyTotp(pending, code, null) : null
   if (step === null) {
     return NextResponse.json({ error: 'Kód nesouhlasí. Zkontrolujte čas v telefonu a zkuste to znovu.' }, { status: 400 })
   }

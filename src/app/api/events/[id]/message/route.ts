@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { idempotent } from '@/lib/idempotency'
 import { getPayload } from 'payload'
 
@@ -36,12 +38,19 @@ export const POST = idempotent(async (request: Request, context: { params: Promi
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as { message?: unknown } | null
-  const message = typeof body?.message === 'string' ? body.message.trim() : ''
-  if (!message) return NextResponse.json({ error: 'Napište, co chcete přihlášeným vzkázat.' }, { status: 400 })
-  if (message.length > EVENT_MESSAGE_MAX_LENGTH) {
-    return NextResponse.json({ error: `Zpráva může mít nejvýš ${EVENT_MESSAGE_MAX_LENGTH} znaků.` }, { status: 400 })
-  }
+  const parsed = await parseJsonBody(
+    request,
+    z.object({
+      message: z
+        .string()
+        .trim()
+        .min(1, 'Napište, co chcete přihlášeným vzkázat.')
+        .max(EVENT_MESSAGE_MAX_LENGTH, `Zpráva může mít nejvýš ${EVENT_MESSAGE_MAX_LENGTH} znaků.`),
+    }),
+    { message: 'Napište, co chcete přihlášeným vzkázat.' },
+  )
+  if (!parsed.ok) return parsed.response
+  const { message } = parsed.data
 
   const event = await payload.findByID({ collection: 'events', id, depth: 0, overrideAccess: true }).catch(() => null)
   if (!event || event.deletedAt || event.status === 'cancelled') {

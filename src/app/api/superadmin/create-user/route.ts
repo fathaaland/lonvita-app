@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -12,17 +14,18 @@ import { authUser } from '@/lib/auth/request-user'
 
 const GENDERS = ['zena', 'muz', 'jine', 'neuvedeno'] as const
 
-type CreateUserBody = {
-  email?: string
-  password?: string
-  fullName?: string
+/** The form's shape — types and lengths; what the values must be is checked in POST. */
+const createUserBodySchema = z.object({
+  email: z.string().max(254).optional(),
+  password: z.string().max(1024).optional(),
+  fullName: z.string().max(200).optional(),
   /** null = "bez obce" (sees events from every municipality). */
-  municipality?: number | null
-  dateOfBirth?: string | null
-  gender?: (typeof GENDERS)[number]
-  phone?: string | null
-  interests?: number[]
-}
+  municipality: z.union([z.number(), z.string().max(20)]).nullish(),
+  dateOfBirth: z.string().max(40).nullish(),
+  gender: z.enum(GENDERS, { message: 'Neplatné pohlaví.' }).optional(),
+  phone: z.string().max(40).nullish(),
+  interests: z.array(z.union([z.number(), z.string().max(20)])).max(100).optional(),
+})
 
 /** Lets a platform superadmin provision an account directly (no self-service registration
  * flow). Collects the same data a self-signup gives across registration + onboarding (home obec
@@ -36,7 +39,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const body = (await request.json().catch(() => ({}))) as CreateUserBody
+  const parsed = await parseJsonBody(request, createUserBodySchema, { message: 'Neplatné údaje účtu.' })
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
   const email = body.email?.trim().toLowerCase()
   const fullName = body.fullName?.trim()
   const rawPhone = body.phone?.trim() || null
@@ -51,9 +56,6 @@ export async function POST(request: Request) {
   }
   if (!fullName || fullName.length < 2) {
     return NextResponse.json({ error: 'Zadejte celé jméno.' }, { status: 400 })
-  }
-  if (body.gender && !GENDERS.includes(body.gender)) {
-    return NextResponse.json({ error: 'Neplatné pohlaví.' }, { status: 400 })
   }
   if (rawPhone && !phone) {
     return NextResponse.json({ error: INVALID_PHONE_MESSAGE }, { status: 400 })

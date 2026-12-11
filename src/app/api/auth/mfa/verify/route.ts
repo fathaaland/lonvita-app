@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -28,11 +30,19 @@ function clearChallenge(response: NextResponse) {
   return response
 }
 
+const verifyBodySchema = z
+  .object({
+    code: z.string().catch('').transform((code) => code.slice(0, 64)),
+    challenge: z.string().max(4096).optional().catch(undefined),
+  })
+  .catch({ code: '', challenge: undefined })
+
 export async function POST(request: Request) {
   const correlationId = correlationIdFromHeaders(request.headers)
-  const body = (await request.json().catch(() => null)) as { code?: unknown; challenge?: unknown } | null
-  const code = typeof body?.code === 'string' ? body.code.slice(0, 64) : ''
-  const token = typeof body?.challenge === 'string' ? body.challenge : readCookie(request.headers.get('cookie'), MFA_CHALLENGE_COOKIE)
+  // Lenient on purpose: an unusable body is a missing code, and the challenge falls back to the cookie.
+  const parsed = await parseJsonBody(request, verifyBodySchema, { allowEmpty: true })
+  const { code, challenge: sentChallenge } = parsed.ok ? parsed.data : { code: '', challenge: undefined }
+  const token = sentChallenge ?? readCookie(request.headers.get('cookie'), MFA_CHALLENGE_COOKIE)
 
   const challenge = readMfaChallenge(token)
   if (!challenge) return clearChallenge(NextResponse.json({ error: EXPIRED, expired: true }, { status: 401 }))
