@@ -32,7 +32,15 @@ function fakeRedis() {
       if (!entry) return -2
       return entry.expiresAt === null ? -1 : entry.expiresAt - now
     },
-    eval: async (_script: string, _n: number, failKey: string, openKey: string, window: string, failures: string, open: string) => {
+    eval: async (
+      _script: string,
+      _n: number,
+      failKey: string,
+      openKey: string,
+      window: string,
+      failures: string,
+      open: string,
+    ) => {
       const count = await store.incr(failKey)
       if (count === 1) data.get(failKey)!.expiresAt = now + Number(window) * 1000
       if (count >= Number(failures) && !live(openKey)) {
@@ -59,6 +67,20 @@ describe('Redis cache-aside (lib/cache)', () => {
     expect(await cached('reference', 'all', 60, load)).toEqual({ names: ['Blansko'] })
     expect(await cached('reference', 'all', 60, load)).toEqual({ names: ['Blansko'] })
     expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('concurrent misses in one process share one load', async () => {
+    let finish: (value: string[]) => void = () => undefined
+    const load = vi.fn(() => new Promise<string[]>((resolve) => (finish = resolve)))
+    const readers = Promise.all([1, 2, 3].map(() => cached('reference', 'burst', 60, load)))
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    finish(['Blansko'])
+    expect(await readers).toEqual([['Blansko'], ['Blansko'], ['Blansko']])
+    // Settled: the next miss loads again.
+    await invalidateCache('reference')
+    load.mockResolvedValueOnce(['Boskovice'])
+    expect(await cached('reference', 'burst', 60, load)).toEqual(['Boskovice'])
+    expect(load).toHaveBeenCalledTimes(2)
   })
 
   it('an invalidation makes every entry of the namespace stale at once', async () => {
@@ -147,7 +169,10 @@ describe('Circuit breaker (lib/circuit-breaker)', () => {
     setCacheRedisForTests(null)
     for (let i = 0; i < 10; i++) await recordBreakerFailure('nominatim')
     expect(await breakerOpenFor('nominatim')).toBe(0)
-    setCacheRedisForTests({ pttl: async () => Promise.reject(new Error('down')), eval: async () => Promise.reject(new Error('down')) } as unknown as CacheStore)
+    setCacheRedisForTests({
+      pttl: async () => Promise.reject(new Error('down')),
+      eval: async () => Promise.reject(new Error('down')),
+    } as unknown as CacheStore)
     await recordBreakerFailure('nominatim')
     expect(await breakerOpenFor('nominatim')).toBe(0)
   })
@@ -181,8 +206,49 @@ describe('Nominatim behind the breaker', () => {
 
   it('a 400 about our own request does not count', async () => {
     const { fetchNominatim } = await import('@/lib/geo/nominatim')
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('bad', { status: 400 })))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('bad', { status: 400 })),
+    )
     for (let i = 0; i < BREAKERS.nominatim.failures + 2; i++) await fetchNominatim('search', { q: '' })
     expect(await breakerOpenFor('nominatim')).toBe(0)
+  })
+})
+
+describe('Import geocoding remembered across runs (lib/import/geocode)', () => {
+  const area = { name: 'Blansko', lat: 49.36, lng: 16.64, eventRadiusKm: 10 }
+  let redis: ReturnType<typeof fakeRedis>
+  beforeEach(() => {
+    redis = fakeRedis()
+    setCacheRedisForTests(redis.store)
+    vi.stubEnv('NOMINATIM_BASE_URL', 'https://nominatim.example.test')
+    vi.stubEnv('NOMINATIM_RATE_PER_SECOND', '')
+  })
+  afterEach(() => {
+    setCacheRedisForTests(undefined)
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('asks Nominatim once for a place, found or not', async () => {
+    const { geocodeWithNominatim } = await import('@/lib/import/geocode')
+    const fetchMock = vi.fn(async (url: URL) =>
+      Response.json(url.searchParams.get('q') === 'Náměstí, Blansko' ? [{ lat: '49.363', lon: '16.644' }] : []),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await geocodeWithNominatim('Náměstí, Blansko', area)).toEqual({ lat: 49.363, lng: 16.644 })
+    expect(await geocodeWithNominatim('Náměstí, Blansko', area)).toEqual({ lat: 49.363, lng: 16.644 })
+    expect(await geocodeWithNominatim('Nikde, Blansko', area)).toBeNull()
+    expect(await geocodeWithNominatim('Nikde, Blansko', area)).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not remember a lookup that got no answer', async () => {
+    const { geocodeWithNominatim } = await import('@/lib/import/geocode')
+    const fetchMock = vi.fn(async () => new Response('down', { status: 400 }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await geocodeWithNominatim('Kino, Blansko', area)).toBeNull()
+    expect(await geocodeWithNominatim('Kino, Blansko', area)).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

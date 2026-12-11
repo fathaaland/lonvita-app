@@ -3,7 +3,7 @@ import { getPayload } from 'payload'
 
 import config from '@payload-config'
 
-import type { Where } from 'payload'
+import type { PopulateType, Where } from 'payload'
 
 /** The most municipalities one request may ask for — an obec's mikroregion is a handful. */
 const MAX_MUNICIPALITIES = 100
@@ -13,6 +13,18 @@ const MAX_MUNICIPALITIES = 100
 // stale-if-error: with the database down (the query throws → 500) the CDN keeps serving the last
 // listing for a day instead of the error — an old listing beats an empty home page.
 const cacheHeaders = { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300, stale-if-error=86400' }
+/** What the listing reads of each related document (integrations/payload/queries mapEvent) — up to 200
+ * events each carried a whole organizer, co-organizers, obec, categories and organizations, most of
+ * it unused, on every refresh of the cache. People, obce and categories are read by id alone — a
+ * select names at least one field (none = all of them), so each gets its smallest one. */
+const LISTING_POPULATE: PopulateType = {
+  users: { createdAt: true },
+  municipalities: { name: true },
+  'event-categories': { name: true },
+  media: { url: true, width: true, sizes: { display: { url: true, width: true } } },
+  organizations: { name: true, type: true, owner: true, avatarUrl: true, municipality: true },
+}
+
 /** A signed-in viewer's own read (`?fresh=1`) — past the CDN, so what they just took over, created
  * or edited shows at once. The CDN keys by URL, so it never hands this out to anybody else. */
 const freshHeaders = { 'Cache-Control': 'private, no-store' }
@@ -63,6 +75,7 @@ export async function GET(request: Request) {
     depth: 1,
     limit: 200,
     overrideAccess: false,
+    populate: LISTING_POPULATE,
   })
 
   return NextResponse.json({ docs: result.docs }, { headers })
