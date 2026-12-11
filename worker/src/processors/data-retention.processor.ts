@@ -3,7 +3,14 @@ import { commitTransaction, createLocalReq, initTransaction, killTransaction } f
 
 import { recordAuditLog, type WriteAuditLogInput } from '@/collections/shared/auditLog'
 import { logger, serializeError } from '@/lib/logger'
-import { daysBefore, hoursBefore, monthsBefore, retentionEnforcedSteps, retentionMode, type RetentionMode } from '@/lib/retention/policy'
+import {
+  daysBefore,
+  hoursBefore,
+  monthsBefore,
+  retentionEnforcedSteps,
+  retentionMode,
+  type RetentionMode,
+} from '@/lib/retention/policy'
 import { getRetention, type Retention } from '@/lib/retention/settings'
 
 import { BATCH_SIZE, MAX_BATCHES } from '../runtime/batches'
@@ -99,7 +106,11 @@ const deleteUploads: Step['purge'] = (payload, step, ids) =>
   inTransaction(payload, async (req) => {
     const result = await payload.delete({ collection: 'media', where: { id: { in: ids } }, overrideAccess: true, req })
     for (const failure of result.errors) {
-      logger.warn('Orphaned upload not removed', { event: 'retention.media_purge_failed', mediaId: failure.id, message: failure.message })
+      logger.warn('Orphaned upload not removed', {
+        event: 'retention.media_purge_failed',
+        mediaId: failure.id,
+        message: failure.message,
+      })
     }
     const deleted = result.docs.map((doc) => Number(doc.id))
     if (deleted.length > 0) await recordAuditLog(payload, purgeEntry(step, deleted), { req })
@@ -123,7 +134,13 @@ const deleteEvents: Step['purge'] = async (payload, step, ids) => {
             targetCollection: 'events',
             targetId: id,
             municipality: relationNumber(event.municipality),
-            metadata: { step: step.name, rule: step.rule, title: event.title, dateTime: event.dateTime, cancelledAt: event.deletedAt ?? null },
+            metadata: {
+              step: step.name,
+              rule: step.rule,
+              title: event.title,
+              dateTime: event.dateTime,
+              cancelledAt: event.deletedAt ?? null,
+            },
           },
           { req },
         )
@@ -161,7 +178,11 @@ const deleteUnverifiedAccounts: Step['purge'] = async (payload, step, ids) => {
       })
       deleted++
     } catch (error) {
-      logger.error('Unverified account not purged', { event: 'retention.account_purge_failed', userId: id, ...serializeError(error) })
+      logger.error('Unverified account not purged', {
+        event: 'retention.account_purge_failed',
+        userId: id,
+        ...serializeError(error),
+      })
     }
   }
   return deleted
@@ -218,6 +239,17 @@ const stepsFor = (r: Retention): Step[] => [
     rule: `sent ${r.billingLedgerMonths}+ months ago`,
     select: (c, afterId, limit) => sql`
       SELECT r.id FROM sms_messages r
+      WHERE r.created_at < ${c.billingLedger}::timestamptz
+        AND r.id > ${afterId}
+      ORDER BY r.id LIMIT ${limit}`,
+    purge: deleteRows,
+  },
+  {
+    name: 'old-email-usage',
+    collection: 'email-usage',
+    rule: `sent ${r.billingLedgerMonths}+ months ago`,
+    select: (c, afterId, limit) => sql`
+      SELECT r.id FROM email_usage r
       WHERE r.created_at < ${c.billingLedger}::timestamptz
         AND r.id > ${afterId}
       ORDER BY r.id LIMIT ${limit}`,
@@ -449,7 +481,12 @@ export const processDataRetentionJob = async ({
       steps[step.name] = await runStep(payload, step, cutoffs, modeOf(step.name))
     } catch (error) {
       failed.push(step.name)
-      logger.error('Data retention step failed', { event: 'retention.step_failed', step: step.name, mode, ...serializeError(error) })
+      logger.error('Data retention step failed', {
+        event: 'retention.step_failed',
+        step: step.name,
+        mode,
+        ...serializeError(error),
+      })
     }
   }
 
@@ -462,9 +499,18 @@ export const processDataRetentionJob = async ({
       targetCollection: 'audit-log',
       targetId: cutoffs.now,
       metadata: { steps, failed, cutoffs, durationMs, ...(mode === 'enforce' ? {} : { enforced }) },
-    }).catch((error) => logger.error('Data retention run not recorded', { event: 'retention.run_record_failed', ...serializeError(error) }))
+    }).catch((error) =>
+      logger.error('Data retention run not recorded', { event: 'retention.run_record_failed', ...serializeError(error) }),
+    )
   }
 
-  logger[failed.length > 0 ? 'error' : 'info']('Data retention finished', { event: 'retention.finished', mode, enforced, steps, failed, durationMs })
+  logger[failed.length > 0 ? 'error' : 'info']('Data retention finished', {
+    event: 'retention.finished',
+    mode,
+    enforced,
+    steps,
+    failed,
+    durationMs,
+  })
   return { mode, steps, failed, durationMs }
 }

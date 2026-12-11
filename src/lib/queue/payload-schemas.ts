@@ -40,6 +40,13 @@ const none = z.object({})
 
 type Schema<T> = z.ZodType<T, z.ZodTypeDef, unknown>
 
+const emailUsage = z.object({
+  municipalityId: z.number().int().positive(),
+  organizationId: z.number().int().positive().nullish(),
+  eventId: z.number().int().positive().nullish(),
+  kind: z.enum(['cancellation', 'change', 'message', 'reminder', 'feedback']),
+})
+
 const email: Schema<EmailJobData> = z.object({
   to: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
   subject: z.string(),
@@ -47,6 +54,7 @@ const email: Schema<EmailJobData> = z.object({
   replyTo: z.string().optional(),
   from: z.string().optional(),
   headers: headers.optional(),
+  usage: emailUsage.optional(),
 })
 
 const emailBatch: Schema<EmailBatchJobData> = z.object({
@@ -63,6 +71,7 @@ const emailBatch: Schema<EmailBatchJobData> = z.object({
       headers: headers.optional(),
     }),
   ),
+  usage: emailUsage.optional(),
 })
 
 const sms: Schema<SmsJobData> = z.object({
@@ -130,7 +139,9 @@ export const JOB_PAYLOAD_SCHEMAS: Record<JobName, z.ZodTypeAny> = {
   [JOB_NAMES.PASSWORD_RESET]: passwordReset,
   [JOB_NAMES.ATTENDANCE_REMINDER]: z.object({ eventId: id }) satisfies Schema<AttendanceReminderJobData>,
   [JOB_NAMES.REGISTRATION_DIGEST]: z.object({ eventId: id, windowStart: z.number() }) satisfies Schema<RegistrationDigestJobData>,
-  [JOB_NAMES.SCAN_EVENT_SOURCES]: z.object({ trigger: z.enum(['daily', 'weekly']).optional() }) satisfies Schema<ScanEventSourcesJobData>,
+  [JOB_NAMES.SCAN_EVENT_SOURCES]: z.object({
+    trigger: z.enum(['daily', 'weekly']).optional(),
+  }) satisfies Schema<ScanEventSourcesJobData>,
   [JOB_NAMES.IMPORT_EVENTS]: importEvents,
   // Scheduled sweeps — nothing in the payload is read.
   [JOB_NAMES.CLEANUP_NOTIFICATIONS]: none,

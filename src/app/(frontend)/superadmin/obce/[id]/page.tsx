@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { EventAreaCard } from '@/components/admin/EventAreaCard'
 import { Loading } from '@/components/Loading'
 import { ServicesCostCard } from '@/components/admin/ServicesCostCard'
+import { PackageOrdersCard } from '@/components/admin/PackageOrdersCard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -17,13 +18,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   getBillingDetail,
   getStoredBillingCatalog,
@@ -66,6 +61,7 @@ type NumberKey =
   | 'implementationFeeCzk'
   | 'smsQuotaOverride'
   | 'scrapingMaxSourcesOverride'
+  | 'scrapingRunsOverride'
   | 'scrapingMaxInputTokensOverride'
 
 /** The inputs hold text — "" is "not set" (null). */
@@ -114,6 +110,7 @@ const toDraft = ({ name: _name, ...s }: BillingSettingsOfObec): Draft => ({
   implementationFeeCzk: toText(s.implementationFeeCzk),
   smsQuotaOverride: toText(s.smsQuotaOverride),
   scrapingMaxSourcesOverride: toText(s.scrapingMaxSourcesOverride),
+  scrapingRunsOverride: toText(s.scrapingRunsOverride),
   scrapingMaxInputTokensOverride: toText(s.scrapingMaxInputTokensOverride),
 })
 
@@ -130,8 +127,7 @@ const toWhole = (text: string): number | null => {
 const lastPaidDay = (iso: string | null) => (iso ? pragueToday(new Date(new Date(iso).getTime() - 1)) : '')
 const paidUntilOf = (day: string): string | null => (day ? pragueWallTimeToIso(addDays(day, 1), null) : null)
 
-const toDate = (text: string): string | null =>
-  text ? new Date(`${text}T00:00:00.000Z`).toISOString() : null
+const toDate = (text: string): string | null => (text ? new Date(`${text}T00:00:00.000Z`).toISOString() : null)
 
 const czk = (value: number) => `${value.toLocaleString('cs-CZ')} Kč`
 const dateTime = (iso: string) =>
@@ -165,17 +161,12 @@ const FIELD_LABELS: Record<string, string> = {
   importAiEnabled: 'Scraping zapnut',
   scrapingPackage: 'Scraping balíček',
   scrapingMaxSourcesOverride: 'Max. zdrojů (ručně)',
+  scrapingRunsOverride: 'Načtení za rok (ručně)',
   scrapingMaxInputTokensOverride: 'Limit tokenů (ručně)',
 }
 
 const showValue = (value: unknown) =>
-  value === null || value === undefined || value === ''
-    ? '—'
-    : value === true
-      ? 'ano'
-      : value === false
-        ? 'ne'
-        : String(value)
+  value === null || value === undefined || value === '' ? '—' : value === true ? 'ano' : value === false ? 'ne' : String(value)
 
 const RUN_STATUS: Record<string, string> = {
   running: 'Běží',
@@ -212,17 +203,7 @@ function Section({
   )
 }
 
-function Field({
-  id,
-  label,
-  hint,
-  children,
-}: {
-  id?: string
-  label: string
-  hint?: string
-  children: React.ReactNode
-}) {
+function Field({ id, label, hint, children }: { id?: string; label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
@@ -296,12 +277,7 @@ function RunReview({ run, onSaved }: { run: BillingDetail['runs'][number]; onSav
   }
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <Input
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        placeholder="Poznámka"
-        className="h-8 w-40 text-xs"
-      />
+      <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Poznámka" className="h-8 w-40 text-xs" />
       <Button
         size="sm"
         variant={run.reviewStatus === 'ok' ? 'default' : 'outline'}
@@ -321,13 +297,7 @@ function RunReview({ run, onSaved }: { run: BillingDetail['runs'][number]; onSav
         Problém
       </Button>
       {run.reviewStatus && (
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={saving}
-          onClick={() => save(null)}
-          className="h-8"
-        >
+        <Button size="sm" variant="ghost" disabled={saving} onClick={() => save(null)} className="h-8">
           Zrušit
         </Button>
       )}
@@ -367,7 +337,9 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
     setGrowthBusy(true)
     try {
       await decideGrowthBand(municipalityId, decision)
-      toast.success(decision === 'approve' ? 'Růstové pásmo schváleno, obec dostala oznámení.' : 'Návrh růstového pásma zamítnut.')
+      toast.success(
+        decision === 'approve' ? 'Růstové pásmo schváleno, obec dostala oznámení.' : 'Návrh růstového pásma zamítnut.',
+      )
       setRefreshKey((k) => k + 1)
       await load(false)
     } catch (error) {
@@ -412,6 +384,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
       implementationFeeCzk: toWhole(draft.implementationFeeCzk),
       smsQuotaOverride: toWhole(draft.smsQuotaOverride),
       scrapingMaxSourcesOverride: toWhole(draft.scrapingMaxSourcesOverride),
+      scrapingRunsOverride: toWhole(draft.scrapingRunsOverride),
       scrapingMaxInputTokensOverride: toWhole(draft.scrapingMaxInputTokensOverride),
     }
     if (Object.values(numbers).some((v) => Number.isNaN(v))) {
@@ -422,11 +395,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
       toast.error(`Pásmo může být 1 až ${tiers.length}.`)
       return
     }
-    if (
-      draft.licencePeriodStart &&
-      draft.licencePeriodEnd &&
-      draft.licencePeriodEnd <= draft.licencePeriodStart
-    ) {
+    if (draft.licencePeriodStart && draft.licencePeriodEnd && draft.licencePeriodEnd <= draft.licencePeriodStart) {
       toast.error('Konec období musí být po jeho začátku.')
       return
     }
@@ -447,11 +416,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
       setRefreshKey((k) => k + 1)
       toast.success('Balíček obce uložen.')
     } catch (error) {
-      toast.error(
-        error instanceof PayloadApiError && error.status < 500
-          ? error.message
-          : 'Balíček se nepodařilo uložit.',
-      )
+      toast.error(error instanceof PayloadApiError && error.status < 500 ? error.message : 'Balíček se nepodařilo uložit.')
     } finally {
       setSaving(false)
     }
@@ -504,10 +469,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
               label="Stav obce"
               hint={`Pozastaveno (nezaplatila): SMS i scraping se zastaví, akce běží dál. Po ${SUSPENDED_GRACE_DAYS} dnech přejde obec sama do režimu jen pro čtení: nic nového nezaloží ani neupraví, přihlášky a rušení akcí fungují. Po dalších ${READ_ONLY_DAYS} dnech smlouva skončí (Ukončeno): obec si stáhne data a po ${TERMINATED_DAYS} dnech se všechny údaje obce nevratně smažou, akce po tomto datu se týden předem zruší. Ukončeno lze nastavit i ručně při konci smlouvy. Adminy před každým krokem upozorníme ${WARN_DAYS_BEFORE} dní předem; obyvatele při ukončení.`}
             >
-              <Select
-                value={draft.billingStatus}
-                onValueChange={(v) => set('billingStatus')(v as Draft['billingStatus'])}
-              >
+              <Select value={draft.billingStatus} onValueChange={(v) => set('billingStatus')(v as Draft['billingStatus'])}>
                 <SelectTrigger className="h-11">
                   <SelectValue />
                 </SelectTrigger>
@@ -521,8 +483,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
               </Select>
               {detail.services.billingStatusChangedAt && detail.settings.billingStatus !== 'active' && (
                 <p className="text-xs text-muted-foreground">
-                  {BILLING_STATUS_LABELS[detail.settings.billingStatus]} od{' '}
-                  {dateTime(detail.services.billingStatusChangedAt)}
+                  {BILLING_STATUS_LABELS[detail.settings.billingStatus]} od {dateTime(detail.services.billingStatusChangedAt)}
                   {detail.services.billingNextStepAt &&
                     (detail.settings.billingStatus === 'suspended'
                       ? ` · jen pro čtení od ${dateTime(detail.services.billingNextStepAt)}`
@@ -532,11 +493,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                 </p>
               )}
             </Field>
-            <Field
-              id="billing-note"
-              label="Interní poznámka"
-              hint="Jen pro provozovatele — např. stav plateb, dohoda s obcí."
-            >
+            <Field id="billing-note" label="Interní poznámka" hint="Jen pro provozovatele — např. stav plateb, dohoda s obcí.">
               <Textarea
                 id="billing-note"
                 value={draft.billingNote}
@@ -589,45 +546,82 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                 <NumberInput id="population" value={draft.population} placeholder="nezadáno" onChange={set('population')} />
               </Field>
               <Field id="population-year" label="K roku">
-                <NumberInput id="population-year" value={draft.populationYear} placeholder="např. 2026" onChange={set('populationYear')} />
+                <NumberInput
+                  id="population-year"
+                  value={draft.populationYear}
+                  placeholder="např. 2026"
+                  onChange={set('populationYear')}
+                />
               </Field>
             </div>
             <div className="rounded-md bg-muted/50 p-3 text-sm space-y-1">
               <p>
                 Pásmo podle velikosti:{' '}
-                <strong>{services.licence.baseTier != null ? `${services.licence.baseTier + 1} (${tierRangeLabel(tiers, services.licence.baseTier)} obyv.)` : '— zadejte počet obyvatel'}</strong>
-                {services.licence.tier != null && services.licence.tier !== services.licence.baseTier && <> · účtované <strong>{services.licence.tier + 1}</strong>{services.licence.tierManual ? ' (ručně)' : ' (růstové pásmo)'}</>}
-                {services.licence.nextTier != null && services.licence.nextTier !== services.licence.tier && <> · příští rok <strong>{services.licence.nextTier + 1}</strong></>}
+                <strong>
+                  {services.licence.baseTier != null
+                    ? `${services.licence.baseTier + 1} (${tierRangeLabel(tiers, services.licence.baseTier)} obyv.)`
+                    : '— zadejte počet obyvatel'}
+                </strong>
+                {services.licence.tier != null && services.licence.tier !== services.licence.baseTier && (
+                  <>
+                    {' '}
+                    · účtované <strong>{services.licence.tier + 1}</strong>
+                    {services.licence.tierManual ? ' (ručně)' : ' (růstové pásmo)'}
+                  </>
+                )}
+                {services.licence.nextTier != null && services.licence.nextTier !== services.licence.tier && (
+                  <>
+                    {' '}
+                    · příští rok <strong>{services.licence.nextTier + 1}</strong>
+                  </>
+                )}
               </p>
               {services.licence.nextTierPending != null && (
                 <div className="rounded-md border border-warning/50 bg-warning/10 p-2 space-y-2">
                   <p>
-                    Návrh růstového pásma: od dalšího období <strong>{services.licence.nextTierPending + 1}</strong>{' '}
-                    ({tierRangeLabel(tiers, services.licence.nextTierPending)} obyv.). Obec o něm neví a platí se až po schválení;
+                    Návrh růstového pásma: od dalšího období <strong>{services.licence.nextTierPending + 1}</strong> (
+                    {tierRangeLabel(tiers, services.licence.nextTierPending)} obyv.). Obec o něm neví a platí se až po schválení;
                     neschválený na začátku období znamená, že obec zůstane v dosavadním pásmu.
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" disabled={growthBusy} onClick={() => decideGrowth('approve')}>Schválit a oznámit obci</Button>
-                    <Button size="sm" variant="outline" disabled={growthBusy} onClick={() => decideGrowth('reject')}>Zamítnout</Button>
+                    <Button size="sm" disabled={growthBusy} onClick={() => decideGrowth('approve')}>
+                      Schválit a oznámit obci
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={growthBusy} onClick={() => decideGrowth('reject')}>
+                      Zamítnout
+                    </Button>
                   </div>
                 </div>
               )}
               <p className="text-muted-foreground">
                 Aktivní uživatelé (přihlášení nebo na akci za 90 dní): {services.licence.activeUsers}
-                {services.licence.includedUsers != null && ` · v ceně ${services.licence.includedUsers} (${catalog.activeUsersIncludedPercent} % obyvatel)`}.
-                {' '}Růstové pásmo se vyhodnocuje 2 měsíce před dalším obdobím ze dvou posledních měsíčních snímků (u kalendářního roku v listopadu); zvýšení musí schválit superadmin.
+                {services.licence.includedUsers != null &&
+                  ` · v ceně ${services.licence.includedUsers} (${catalog.activeUsersIncludedPercent} % obyvatel)`}
+                . Růstové pásmo se vyhodnocuje 2 měsíce před dalším obdobím ze dvou posledních měsíčních snímků (u kalendářního
+                roku v listopadu); zvýšení musí schválit superadmin.
               </p>
               <p>
-                Licence tento rok: <strong>{services.licence.yearlyPriceCzk != null ? czk(services.licence.yearlyPriceCzk) : '—'}</strong>
+                Licence tento rok:{' '}
+                <strong>{services.licence.yearlyPriceCzk != null ? czk(services.licence.yearlyPriceCzk) : '—'}</strong>
                 {services.licence.listPriceCzk != null && services.licence.yearlyPriceCzk !== services.licence.listPriceCzk && (
                   <span className="text-muted-foreground"> (ceník {czk(services.licence.listPriceCzk)})</span>
                 )}
-                {services.licence.floorCzk != null && <span className="text-muted-foreground"> · spodní hranice {czk(services.licence.floorCzk)}</span>}
-                {services.licence.contractYear != null && <span className="text-muted-foreground"> · {services.licence.contractYear}. rok smlouvy</span>}
+                {services.licence.floorCzk != null && (
+                  <span className="text-muted-foreground"> · spodní hranice {czk(services.licence.floorCzk)}</span>
+                )}
+                {services.licence.contractYear != null && (
+                  <span className="text-muted-foreground"> · {services.licence.contractYear}. rok smlouvy</span>
+                )}
               </p>
-              {services.licence.belowFloor && <p className="text-destructive">Cena je pod spodní hranicí — jen s vyplněnou výjimkou.</p>}
-              {services.licence.missing.length > 0 && <p className="text-destructive">Chybí: {services.licence.missing.join(', ')}.</p>}
-              {services.licence.inTrial && services.licence.trialEndsAt && <p className="text-warning">Zkušební provoz do {dateTime(services.licence.trialEndsAt)}.</p>}
+              {services.licence.belowFloor && (
+                <p className="text-destructive">Cena je pod spodní hranicí — jen s vyplněnou výjimkou.</p>
+              )}
+              {services.licence.missing.length > 0 && (
+                <p className="text-destructive">Chybí: {services.licence.missing.join(', ')}.</p>
+              )}
+              {services.licence.inTrial && services.licence.trialEndsAt && (
+                <p className="text-warning">Zkušební provoz do {dateTime(services.licence.trialEndsAt)}.</p>
+              )}
             </div>
             <Field
               label="Pásmo ručně (smlouva)"
@@ -641,17 +635,24 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="auto">Automaticky{services.licence.tier != null ? ` (pásmo ${services.licence.tier + 1})` : ''}</SelectItem>
+                  <SelectItem value="auto">
+                    Automaticky{services.licence.tier != null ? ` (pásmo ${services.licence.tier + 1})` : ''}
+                  </SelectItem>
                   {tiers.map((t, i) => (
                     <SelectItem key={i} value={String(i)}>
-                      Pásmo {i + 1} — {tierRangeLabel(tiers, i)} obyv. · {t.yearlyPriceCzk != null ? `${czk(t.yearlyPriceCzk)}/rok` : 'individuálně'}
+                      Pásmo {i + 1} — {tierRangeLabel(tiers, i)} obyv. ·{' '}
+                      {t.yearlyPriceCzk != null ? `${czk(t.yearlyPriceCzk)}/rok` : 'individuálně'}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field id="custom-price" label="Individuální cena (Kč/rok bez DPH)" hint="Místo ceny pásma — slevy se na ni nepočítají.">
+              <Field
+                id="custom-price"
+                label="Individuální cena (Kč/rok bez DPH)"
+                hint="Místo ceny pásma — slevy se na ni nepočítají."
+              >
                 <NumberInput
                   id="custom-price"
                   value={draft.licenceCustomYearlyCzk}
@@ -662,7 +663,11 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
               <Field
                 id="impl-fee"
                 label="Implementace (Kč bez DPH)"
-                hint={services.licence.baseTier != null ? `Ceník pásma: ${czk(tiers[services.licence.baseTier].implementationFeeCzk)}` : undefined}
+                hint={
+                  services.licence.baseTier != null
+                    ? `Ceník pásma: ${czk(tiers[services.licence.baseTier].implementationFeeCzk)}`
+                    : undefined
+                }
               >
                 <NumberInput
                   id="impl-fee"
@@ -674,16 +679,41 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
             </div>
             <div className="grid grid-cols-2 gap-3">
               <Field id="contract-start" label="Začátek smlouvy">
-                <Input id="contract-start" type="date" value={draft.contractStart} onChange={(e) => set('contractStart')(e.target.value)} className="h-11" />
+                <Input
+                  id="contract-start"
+                  type="date"
+                  value={draft.contractStart}
+                  onChange={(e) => set('contractStart')(e.target.value)}
+                  className="h-11"
+                />
               </Field>
-              <Field id="contract-years" label="Délka smlouvy (roky)" hint={`3 roky: −${catalog.threeYearDiscountPercent} % z licence.`}>
+              <Field
+                id="contract-years"
+                label="Délka smlouvy (roky)"
+                hint={`3 roky: −${catalog.threeYearDiscountPercent} % z licence.`}
+              >
                 <NumberInput id="contract-years" value={draft.contractYears} placeholder="2" onChange={set('contractYears')} />
               </Field>
               <Field id="price-index" label="Inflační úprava od 2. roku (%)" hint="Kumulovaná míra inflace ČSÚ od podpisu.">
-                <NumberInput id="price-index" value={draft.priceIndexPercent} placeholder="0" onChange={set('priceIndexPercent')} />
+                <NumberInput
+                  id="price-index"
+                  value={draft.priceIndexPercent}
+                  placeholder="0"
+                  onChange={set('priceIndexPercent')}
+                />
               </Field>
-              <Field id="trial-ends" label="Zkušební provoz do (včetně)" hint="Licence zdarma. Obec může vypovědět 14 dní před koncem, jinak pokračuje placeně.">
-                <Input id="trial-ends" type="date" value={draft.trialEndsAt} onChange={(e) => set('trialEndsAt')(e.target.value)} className="h-11" />
+              <Field
+                id="trial-ends"
+                label="Zkušební provoz do (včetně)"
+                hint="Licence zdarma. Obec může vypovědět 14 dní před koncem, jinak pokračuje placeně."
+              >
+                <Input
+                  id="trial-ends"
+                  type="date"
+                  value={draft.trialEndsAt}
+                  onChange={(e) => set('trialEndsAt')(e.target.value)}
+                  className="h-11"
+                />
               </Field>
             </div>
             <div className="flex flex-wrap gap-6">
@@ -696,7 +726,11 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                 Reference (implementace −{catalog.referenceImplementationDiscountPercent} %)
               </label>
             </div>
-            <Field id="floor-exception" label="Výjimka ze spodní hranice" hint="Povinné, pokud je cena pod spodní hranicí pásma (např. mikroregion, dohoda s Davidem).">
+            <Field
+              id="floor-exception"
+              label="Výjimka ze spodní hranice"
+              hint="Povinné, pokud je cena pod spodní hranicí pásma (např. mikroregion, dohoda s Davidem)."
+            >
               <Textarea
                 id="floor-exception"
                 value={draft.floorExceptionNote}
@@ -707,51 +741,43 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
           </Section>
 
           {detail.settings.billingStatus === 'terminated' && (
-
             <Section icon={ShieldCheck} title="Smazání dat obce">
-
               <p className="text-sm text-muted-foreground">
-
                 Smlouva skončila. Údaje obce se smažou nevratně nejdříve{' '}
-
-                {detail.services.billingNextStepAt ? dateTime(detail.services.billingNextStepAt) : '—'}, a to jen když to
-
-                tady sami potvrdíte. Bez potvrzení se nic nesmaže, obec jen zůstane ve stavu Ukončeno. Potvrzení platí jen pro
-
-                tento stav — vrátíte-li obec do Aktivní nebo ji znovu ukončíte, je potřeba potvrdit znovu.
-
+                {detail.services.billingNextStepAt ? dateTime(detail.services.billingNextStepAt) : '—'}, a to jen když to tady
+                sami potvrdíte. Bez potvrzení se nic nesmaže, obec jen zůstane ve stavu Ukončeno. Potvrzení platí jen pro tento
+                stav — vrátíte-li obec do Aktivní nebo ji znovu ukončíte, je potřeba potvrdit znovu.
               </p>
 
               {detail.erasureConfirmed ? (
-
                 <>
-
                   <p className="text-sm text-destructive">
-
                     Smazání je potvrzeno. Po uplynutí lhůty se obec smaže při nejbližším nočním běhu.
-
                   </p>
 
-                  <Button type="button" variant="outline" className="h-11" disabled={erasureBusy} onClick={() => handleErasure(false)}>
-
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11"
+                    disabled={erasureBusy}
+                    onClick={() => handleErasure(false)}
+                  >
                     Zrušit potvrzení
-
                   </Button>
-
                 </>
-
               ) : (
-
                 <>
-
                   <Field label="Pro potvrzení opište název obce" hint={detail.settings.name}>
-
-                    <Input value={erasureName} onChange={(e) => setErasureName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} className="h-11" autoComplete="off" />
-
+                    <Input
+                      value={erasureName}
+                      onChange={(e) => setErasureName(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+                      className="h-11"
+                      autoComplete="off"
+                    />
                   </Field>
 
                   <Button
-
                     type="button"
 
                     variant="destructive"
@@ -761,32 +787,18 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                     disabled={erasureBusy || erasureName.trim() !== detail.settings.name.trim()}
 
                     onClick={() => handleErasure(true)}
-
                   >
-
                     Potvrdit nevratné smazání dat obce
-
                   </Button>
-
                 </>
-
               )}
-
             </Section>
-
           )}
-
 
           <Section
             icon={MessageSquare}
             title="SMS"
-            action={
-              <Switch
-                checked={draft.smsEnabled}
-                onCheckedChange={set('smsEnabled')}
-                aria-label="SMS zapnuto"
-              />
-            }
+            action={<Switch checked={draft.smsEnabled} onCheckedChange={set('smsEnabled')} aria-label="SMS zapnuto" />}
           >
             {draft.smsEnabled ? (
               <>
@@ -799,11 +811,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                     }
                   />
                 </Field>
-                <Field
-                  id="sms-quota"
-                  label="Vlastní roční kvóta (SMS části)"
-                  hint="Prázdné: podle balíčku."
-                >
+                <Field id="sms-quota" label="Vlastní roční kvóta (SMS části)" hint="Prázdné: podle balíčku.">
                   <NumberInput
                     id="sms-quota"
                     value={draft.smsQuotaOverride}
@@ -812,15 +820,12 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                   />
                 </Field>
                 <p className="text-xs text-muted-foreground">
-                  Zrušení akce, které začne, dokud obci zbývá aspoň 1 SMS, se rozešle všem; SMS nad
-                  kvótu se vyúčtují jako přečerpání ({czk(catalog.smsOveragePriceCzk)}/ks, podle
-                  smluvních podmínek). Potom už jen e-mail a aplikace.
+                  Zrušení akce, které začne, dokud obci zbývá aspoň 1 SMS, se rozešle všem; SMS nad kvótu se vyúčtují jako
+                  přečerpání ({czk(catalog.smsOveragePriceCzk)}/ks, podle smluvních podmínek). Potom už jen e-mail a aplikace.
                 </p>
               </>
             ) : (
-              <p className="text-sm text-muted-foreground">
-                Obec SMS nemá — všechna upozornění jdou e-mailem a do aplikace.
-              </p>
+              <p className="text-sm text-muted-foreground">Obec SMS nemá — všechna upozornění jdou e-mailem a do aplikace.</p>
             )}
           </Section>
 
@@ -828,11 +833,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
             icon={Bot}
             title="Scraping (import akcí z webu)"
             action={
-              <Switch
-                checked={draft.importAiEnabled}
-                onCheckedChange={set('importAiEnabled')}
-                aria-label="Scraping zapnut"
-              />
+              <Switch checked={draft.importAiEnabled} onCheckedChange={set('importAiEnabled')} aria-label="Scraping zapnut" />
             }
           >
             {draft.importAiEnabled ? (
@@ -842,7 +843,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                     value={draft.scrapingPackage}
                     onChange={set('scrapingPackage')}
                     describe={(k) =>
-                      `do ${catalog.scrapingPackages[k].maxSources} zdrojů · ${czk(catalog.scrapingPackages[k].yearlyPriceCzk)}`
+                      `do ${catalog.scrapingPackages[k].maxSources} zdrojů, ${catalog.scrapingPackages[k].runsPerYear.toLocaleString('cs-CZ')} načtení/rok · ${czk(catalog.scrapingPackages[k].yearlyPriceCzk)}`
                     }
                   />
                 </Field>
@@ -857,6 +858,18 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                       value={draft.scrapingMaxSourcesOverride}
                       placeholder="podle balíčku"
                       onChange={set('scrapingMaxSourcesOverride')}
+                    />
+                  </Field>
+                  <Field
+                    id="runs-override"
+                    label="Vlastní počet načtení za rok"
+                    hint="Jiný roční počet načtení pomocí AI než balíček (bez dokoupených)."
+                  >
+                    <NumberInput
+                      id="runs-override"
+                      value={draft.scrapingRunsOverride}
+                      placeholder="podle balíčku"
+                      onChange={set('scrapingRunsOverride')}
                     />
                   </Field>
                   <Field
@@ -887,6 +900,12 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
 
         <div className="space-y-4">
           <ServicesCostCard municipalityId={municipalityId} refreshKey={refreshKey} />
+          <PackageOrdersCard
+            key={`orders-${refreshKey}`}
+            municipalityId={municipalityId}
+            platform
+            onChanged={() => setRefreshKey((k) => k + 1)}
+          />
 
           <Section
             icon={Camera}
@@ -898,8 +917,8 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
             }
           >
             <p className="text-xs text-muted-foreground">
-              Uživatel = registrovaný účet s domovskou obcí nebo s rolí v obci, každý jednou. Snímek
-              se ukládá sám 1. den v měsíci.
+              Uživatel = registrovaný účet s domovskou obcí nebo s rolí v obci, každý jednou. Snímek se ukládá sám 1. den v
+              měsíci.
             </p>
             {detail.snapshots.length === 0 ? (
               <p className="text-sm text-muted-foreground">Zatím žádný snímek.</p>
@@ -911,9 +930,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                       {s.month}
                       {s.byHand && <span className="text-muted-foreground"> · ručně</span>}
                     </span>
-                    <span className="font-semibold tabular-nums">
-                      {s.activeUsers.toLocaleString('cs-CZ')}
-                    </span>
+                    <span className="font-semibold tabular-nums">{s.activeUsers.toLocaleString('cs-CZ')}</span>
                   </div>
                 ))}
               </div>
@@ -936,9 +953,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                       >
                         {s.label}
                       </a>
-                      <Badge variant={s.enabled ? 'outline' : 'secondary'}>
-                        {s.enabled ? 'Zapnutý' : 'Vypnutý'}
-                      </Badge>
+                      <Badge variant={s.enabled ? 'outline' : 'secondary'}>{s.enabled ? 'Zapnutý' : 'Vypnutý'}</Badge>
                     </div>
                     <p className="text-xs text-muted-foreground truncate">{s.url}</p>
                     <p className="text-xs text-muted-foreground">
@@ -975,27 +990,19 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                       <tr key={r.id} className="align-top">
                         <td className="py-2 pr-3 whitespace-nowrap">{dateTime(r.startedAt)}</td>
                         <td className="py-2 pr-3 max-w-[14rem] truncate">
-                          {r.source ??
-                            (r.trigger === 'text'
-                              ? 'Vložený text'
-                              : r.trigger === 'file'
-                                ? 'Soubor'
-                                : '—')}
+                          {r.source ?? (r.trigger === 'text' ? 'Vložený text' : r.trigger === 'file' ? 'Soubor' : '—')}
                         </td>
                         <td className="py-2 pr-3">
                           <span className={r.status === 'failed' ? 'text-destructive' : undefined}>
                             {RUN_STATUS[r.status] ?? r.status}
                           </span>
-                          {r.error && (
-                            <p className="text-xs text-muted-foreground max-w-[16rem]">{r.error}</p>
-                          )}
+                          {r.error && <p className="text-xs text-muted-foreground max-w-[16rem]">{r.error}</p>}
                         </td>
                         <td className="py-2 pr-3 text-right tabular-nums">
                           {r.found} / {r.created}
                         </td>
                         <td className="py-2 pr-3 text-right tabular-nums whitespace-nowrap">
-                          {r.inputTokens.toLocaleString('cs-CZ')} /{' '}
-                          {r.outputTokens.toLocaleString('cs-CZ')}
+                          {r.inputTokens.toLocaleString('cs-CZ')} / {r.outputTokens.toLocaleString('cs-CZ')}
                         </td>
                         <td className="py-2">
                           <RunReview run={r} onSaved={() => load(false)} />

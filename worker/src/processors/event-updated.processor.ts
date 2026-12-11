@@ -11,6 +11,7 @@ import { eventBox, loadEmailEvent } from '@/lib/email/event'
 import { summarizeEventChanges } from '@/lib/email/event-changes'
 import { composeEmail } from '@/lib/email/layout'
 import { logger } from '@/lib/logger'
+import { emailUsageOfEvent } from '@/lib/usage/email-usage'
 
 import { getWorkerPayload } from '../runtime/payload'
 
@@ -76,6 +77,7 @@ export const processEventUpdatedJob = async (
       title: 'Akce byla upravena',
       message: `Akce „${event.title}“, na kterou jste přihlášeni, byla upravena (změna: ${changedLabels}). Nově: ${when}, ${event.locationText}.`,
       link: `/akce/${event.id}`,
+      emailUsage: emailUsageOfEvent(event, 'change'),
       email: composeEmail(`Změna u akce ${event.title}`, {
         preheader: 'Podívejte se, co se změnilo. Vaše přihláška platí dál.',
         footer: { kind: 'critical' },

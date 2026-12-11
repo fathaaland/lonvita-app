@@ -5,12 +5,22 @@ import { getMunicipalityAdminUserIds, getPlatformDeciders, sendNotificationToMan
 import { ImportAiError, ImportAiUnavailableError } from '@/lib/import/ai'
 import { IMPORT_LIMITS, isFullPass, isImportFileType, type SourceTrigger } from '@/lib/import/contracts'
 import { ImportFetchError } from '@/lib/import/fetch'
-import { defaultImportDeps, ImportReadError, knownEventsFor, loadImportContext, readUrl, storeCandidates, waiveRobotsFor, type ImportDeps } from '@/lib/import/pipeline'
+import {
+  defaultImportDeps,
+  ImportReadError,
+  knownEventsFor,
+  loadImportContext,
+  readUrl,
+  storeCandidates,
+  waiveRobotsFor,
+  type ImportDeps,
+} from '@/lib/import/pipeline'
 import { deleteImportFile, downloadImportFile } from '@/lib/import/storage'
 import { addDays, pragueToday } from '@/lib/import/time'
 import { aiRefusalFor, emptyTotals, isAiHeldBack, meterAi, sourceSpendThisMonthUsd, type UsageTotals } from '@/lib/import/usage'
 import { sourcesWithinPackage } from '@/lib/billing/scraping'
 import { checkScrapingCost } from '@/lib/billing/scraping-cost'
+import { checkScrapingRunsAlerts } from '@/lib/billing/scraping-runs'
 import { logger, serializeError } from '@/lib/logger'
 import { breakerOpenFor } from '@/lib/circuit-breaker'
 import { readOperationalSwitches } from '@/lib/operational-switches'
@@ -41,8 +51,7 @@ const isExpected = (error: unknown) =>
 const messageOf = (error: unknown) =>
   isExpected(error) || error instanceof ImportAiUnavailableError ? (error as Error).message : 'Zpracování se nepodařilo.'
 
-const codeOf = (error: unknown) =>
-  (error as { code?: string }).code ?? (error instanceof Error ? error.name : 'unknown')
+const codeOf = (error: unknown) => (error as { code?: string }).code ?? (error instanceof Error ? error.name : 'unknown')
 
 const countLabel = (n: number) => (n === 1 ? '1 novou akci' : n >= 2 && n <= 4 ? `${n} nové akce` : `${n} nových akcí`)
 
@@ -146,7 +155,13 @@ async function ownersOf(payload: Payload, source: { municipality: unknown; organ
 /** Whether the organization's owner still holds the organizer role where it is (access/import). */
 async function organizationStillImports(payload: Payload, organizationId: number): Promise<boolean> {
   const organization = await payload
-    .findByID({ collection: 'organizations', id: organizationId, depth: 0, overrideAccess: true, select: { owner: true, deletedAt: true } })
+    .findByID({
+      collection: 'organizations',
+      id: organizationId,
+      depth: 0,
+      overrideAccess: true,
+      select: { owner: true, deletedAt: true },
+    })
     .catch(() => null)
   const ownerId = relationNumber(organization?.owner)
   if (!organization || organization.deletedAt || !ownerId) return false
@@ -238,7 +253,10 @@ async function reportAiMisconfigured(payload: Payload, runId: number | null, now
         'Anthropic API odmítá volání importu (neplatný klíč, chybějící oprávnění nebo neexistující model). Zkontrolujte ANTHROPIC_API_KEY a IMPORT_AI_MODEL u workeru. Zdroje obcí se do té doby nepočítají jako chybné.',
     })
   } catch (error) {
-    logger.warn('AI misconfiguration report not sent', { event: 'import.ai_misconfigured_report_failed', ...serializeError(error) })
+    logger.warn('AI misconfiguration report not sent', {
+      event: 'import.ai_misconfigured_report_failed',
+      ...serializeError(error),
+    })
   }
 }
 
@@ -275,10 +293,7 @@ async function processSource(
   // package covers are read — its organizers' counted in — whoever asked (the weekly slot, "Projít teď", a source switched back
   // on); one left switched on past a smaller package waits (lib/billing/scraping). Without the AI
   // (not subscribed, suspended) a read costs nothing — iCal and schema.org only — and isn't capped.
-  if (
-    importContext.aiEnabled &&
-    !(await sourcesWithinPackage(payload, municipalityId)).has(source.id)
-  ) {
+  if (importContext.aiEnabled && !(await sourcesWithinPackage(payload, municipalityId)).has(source.id)) {
     logger.info('Import source outside the package, not read', {
       event: 'import.source_outside_package',
       sourceId: source.id,
@@ -381,9 +396,7 @@ async function processSource(
             format: read.format,
             // Posters are the run's priciest part — read while the source's month is within its
             // budget (about 50 Kč); its pages' text always is.
-            readPosters:
-              (await sourceSpendThisMonthUsd(payload, source.id, now)) <
-              IMPORT_LIMITS.posterMonthlyUsdPerSource,
+            readPosters: (await sourceSpendThisMonthUsd(payload, source.id, now)) < IMPORT_LIMITS.posterMonthlyUsdPerSource,
           },
           metered,
         )
@@ -441,7 +454,12 @@ async function processSource(
       totals,
       deps.now(),
     )
-    return { found: read.events.length, created: stored.created, updated: stored.updated, ...(read.unchanged ? { skipped: 'unchanged' } : {}) }
+    return {
+      found: read.events.length,
+      created: stored.created,
+      updated: stored.updated,
+      ...(read.unchanged ? { skipped: 'unchanged' } : {}),
+    }
   } catch (error) {
     if (codeOf(error) === 'token_cap') {
       // The technical safety net (Balíčky služeb: "běh se zastaví a superadmin dostane hlášení") — the
@@ -459,7 +477,13 @@ async function processSource(
     if (error instanceof ImportAiUnavailableError) {
       // The AI provider, not the web — tried again by the queue, and never counted against the source.
       // Out of attempts, the run is skipped; the next scheduled pass reads it.
-      await finishRun(payload, runId, { status: isLastAttempt ? 'skipped' : 'failed', error: error.message, errorCode: error.code }, totals, deps.now())
+      await finishRun(
+        payload,
+        runId,
+        { status: isLastAttempt ? 'skipped' : 'failed', error: error.message, errorCode: error.code },
+        totals,
+        deps.now(),
+      )
       if (!isLastAttempt) throw error
       await payload
         .update({
@@ -469,7 +493,11 @@ async function processSource(
           overrideAccess: true,
         })
         .catch(() => {})
-      logger.warn('Event source not read — AI unavailable', { event: 'import.source_ai_unavailable', sourceId: source.id, status: error.status })
+      logger.warn('Event source not read — AI unavailable', {
+        event: 'import.source_ai_unavailable',
+        sourceId: source.id,
+        status: error.status,
+      })
       return { found: 0, created: 0, updated: 0, skipped: 'ai_unavailable' }
     }
     if (isAiHeldBack(error)) {
@@ -482,9 +510,19 @@ async function processSource(
         data: { lastRunAt: runAt, lastError: messageOf(error), lastErrorCode: codeOf(error), runningSince: null },
         overrideAccess: true,
       })
-      await finishRun(payload, runId, { status: 'skipped', error: messageOf(error), errorCode: codeOf(error) }, totals, deps.now())
+      await finishRun(
+        payload,
+        runId,
+        { status: 'skipped', error: messageOf(error), errorCode: codeOf(error) },
+        totals,
+        deps.now(),
+      )
       if (codeOf(error) === 'misconfigured') await reportAiMisconfigured(payload, runId, deps.now())
-      logger.info('Event source not read by the AI', { event: 'import.source_ai_held_back', sourceId: source.id, code: codeOf(error) })
+      logger.info('Event source not read by the AI', {
+        event: 'import.source_ai_held_back',
+        sourceId: source.id,
+        code: codeOf(error),
+      })
       return { found: 0, created: 0, updated: 0, skipped: 'ai_held_back' }
     }
     // A failure the queue retries is one failure, counted on its last attempt — not one per attempt.
@@ -537,7 +575,14 @@ async function processManual(
   const requestedBy = Number(data.requestedBy)
   const runId = await startRun(
     payload,
-    { municipality: municipalityId, organization: organizationId, source: null, trigger: data.kind, requestedBy, jobId: context.jobId },
+    {
+      municipality: municipalityId,
+      organization: organizationId,
+      source: null,
+      trigger: data.kind,
+      requestedBy,
+      jobId: context.jobId,
+    },
     now,
   )
   const totals = emptyTotals()
@@ -573,7 +618,12 @@ async function processManual(
         ? await metered.extractWithAi({ kind: 'text', text: data.text, sourceUrl: null }, aiContext)
         : isImportFileType(data.mimeType)
           ? await metered.extractWithAi(
-              { kind: 'file', data: await downloadImportFile(data.fileKey, data.mimeType), mimeType: data.mimeType, fileName: data.fileName },
+              {
+                kind: 'file',
+                data: await downloadImportFile(data.fileKey, data.mimeType),
+                mimeType: data.mimeType,
+                fileName: data.fileName,
+              },
               aiContext,
             )
           : []
@@ -592,11 +642,25 @@ async function processManual(
     )
     succeeded = true
     if (stored.created > 0) {
-      await notify('Nové akce k převzetí', `${what[0].toUpperCase()}${what.slice(1)} jsme našli ${countLabel(stored.created)}. Zkontrolujte je a převezměte v sekci Import.`, importLink)
+      await notify(
+        'Nové akce k převzetí',
+        `${what[0].toUpperCase()}${what.slice(1)} jsme našli ${countLabel(stored.created)}. Zkontrolujte je a převezměte v sekci Import.`,
+        importLink,
+      )
     } else {
-      await notify('Import nenašel nové akce', `${what[0].toUpperCase()}${what.slice(1)} jsme nenašli žádné nové nadcházející akce.`, importLink)
+      await notify(
+        'Import nenašel nové akce',
+        `${what[0].toUpperCase()}${what.slice(1)} jsme nenašli žádné nové nadcházející akce.`,
+        importLink,
+      )
     }
-    await finishRun(payload, runId, { status: 'success', found: events.length, created: stored.created, updated: stored.updated }, totals, deps.now())
+    await finishRun(
+      payload,
+      runId,
+      { status: 'success', found: events.length, created: stored.created, updated: stored.updated },
+      totals,
+      deps.now(),
+    )
     return { found: events.length, created: stored.created, updated: stored.updated }
   } catch (error) {
     await finishRun(payload, runId, { status: 'failed', error: messageOf(error), errorCode: codeOf(error) }, totals, deps.now())
@@ -608,7 +672,11 @@ async function processManual(
   } finally {
     if (data.kind === 'file' && (succeeded || isLastAttempt)) {
       await deleteImportFile(data.fileKey).catch((error) =>
-        logger.warn('Import file not removed', { event: 'import.file_cleanup_failed', key: data.fileKey, ...serializeError(error) }),
+        logger.warn('Import file not removed', {
+          event: 'import.file_cleanup_failed',
+          key: data.fileKey,
+          ...serializeError(error),
+        }),
       )
     }
   }
@@ -666,11 +734,21 @@ export const processImportEventsJob = async (
       ? relationNumber(
           (
             await payload
-              .findByID({ collection: 'event-sources', id: data.sourceId, depth: 0, overrideAccess: true, select: { municipality: true } })
+              .findByID({
+                collection: 'event-sources',
+                id: data.sourceId,
+                depth: 0,
+                overrideAccess: true,
+                select: { municipality: true },
+              })
               .catch(() => null)
           )?.municipality,
         )
       : Number(data.municipalityId)
-  if (municipalityId) await checkScrapingCost(payload, municipalityId, deps.now())
+  if (municipalityId) {
+    await checkScrapingCost(payload, municipalityId, deps.now())
+    // 80 / 100 % of the year's reads — its admins are told (lib/billing/scraping-runs).
+    await checkScrapingRunsAlerts(payload, municipalityId, deps.now())
+  }
   return result
 }

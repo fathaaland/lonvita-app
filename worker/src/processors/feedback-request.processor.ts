@@ -4,6 +4,7 @@ import { isUnlimitedCapacity } from '@/lib/capacity'
 import { loadEmailEvent } from '@/lib/email/event'
 import { composeEmail } from '@/lib/email/layout'
 import { logger } from '@/lib/logger'
+import { emailUsageOfEvent } from '@/lib/usage/email-usage'
 
 import { getWorkerPayload } from '../runtime/payload'
 import { isFromBeforeRecord } from '../runtime/stale-job'
@@ -70,6 +71,7 @@ export const processFeedbackRequestJob = async (
     title: 'Jak se vám akce líbila?',
     message: `Ohodnoťte akci „${event.title}“ — pořadateli to pomůže připravit další.`,
     link,
+    emailUsage: emailUsageOfEvent(event, 'feedback'),
     email: composeEmail(`Jak se vám líbila akce ${event.title}?`, {
       preheader: 'Hodnocení zabere chvilku a pomůže pořadateli i obci.',
       footer: { kind: 'settings', obec: mail.obec },

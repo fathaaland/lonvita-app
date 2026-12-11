@@ -1,5 +1,6 @@
 import type { Payload, Where } from 'payload'
 import { scrapingLimitsOf } from '@/lib/billing/scraping'
+import { scrapingRunsUsageOf } from '@/lib/billing/scraping-runs'
 
 import { pragueDateKey } from '@/lib/date'
 import { logger, serializeError } from '@/lib/logger'
@@ -16,12 +17,7 @@ import {
   type AiContext,
   type AiInput,
 } from './ai'
-import {
-  IMPORT_LIMITS,
-  type ExtractedEvent,
-  type ImportOrigin,
-  type ImportWarning,
-} from './contracts'
+import { IMPORT_LIMITS, type ExtractedEvent, type ImportOrigin, type ImportWarning } from './contracts'
 import { createPageRenderer, type RenderedPage, type RenderOptions } from './browser'
 import {
   assertRobotsAllow,
@@ -32,21 +28,8 @@ import {
   type HttpValidators,
   type RobotsCache,
 } from './fetch'
-import {
-  geocodeWithNominatim,
-  locateEvent,
-  type GeocodeFn,
-  type MunicipalityArea,
-  type Point,
-} from './geocode'
-import {
-  extractJsonLdEvents,
-  feedToText,
-  findCalendarFeeds,
-  findMainImage,
-  htmlToText,
-  looksLikeFeed,
-} from './html'
+import { geocodeWithNominatim, locateEvent, type GeocodeFn, type MunicipalityArea, type Point } from './geocode'
+import { extractJsonLdEvents, feedToText, findCalendarFeeds, findMainImage, htmlToText, looksLikeFeed } from './html'
 import { looksLikeIcal, parseIcal } from './ical'
 import {
   contentHash,
@@ -141,9 +124,7 @@ export function isSameSite(url: string, base: string): boolean {
  * what a calendar or schema.org says alike. A page can say anything: a link elsewhere would be
  * fetched by us (and read with the AI) and shown as the event's source. */
 const keepOwnLinks = (events: ExtractedEvent[], pageUrl: string): ExtractedEvent[] =>
-  events.map((e) =>
-    e.detailUrl && !isSameSite(e.detailUrl, pageUrl) ? { ...e, detailUrl: null } : e,
-  )
+  events.map((e) => (e.detailUrl && !isSameSite(e.detailUrl, pageUrl) ? { ...e, detailUrl: null } : e))
 
 /** `deps` reading the site of `sourceUrl` past its robots.txt — the obec runs that web and said so
  * (EventSources.ignoreRobots). Its detail pages and embedded calendars too; any other site keeps
@@ -152,8 +133,7 @@ export function waiveRobotsFor(deps: ImportDeps, sourceUrl: string): ImportDeps 
   const site = siteOf(sourceUrl)
   return {
     ...deps,
-    fetchUrl: (url, options) =>
-      deps.fetchUrl(url, { ...options, ignoreRobots: siteOf(url) === site }),
+    fetchUrl: (url, options) => deps.fetchUrl(url, { ...options, ignoreRobots: siteOf(url) === site }),
     ...(deps.renderPage
       ? {
           renderPage: (url: string, options?: RenderOptions) =>
@@ -190,10 +170,7 @@ export class ImportReadError extends Error {
 
 const requireAi = (deps: ImportDeps) => {
   if (!deps.aiAvailable()) {
-    throw new ImportAiError(
-      'Tenhle zdroj nemá kalendář ve strojově čitelné podobě a AI čtení není zapnuté.',
-      'not_configured',
-    )
+    throw new ImportAiError('Tenhle zdroj nemá kalendář ve strojově čitelné podobě a AI čtení není zapnuté.', 'not_configured')
   }
 }
 
@@ -214,10 +191,7 @@ export async function readUrl(
   deps: ImportDeps,
 ): Promise<ReadResult> {
   const lastFormat = previous?.format ?? null
-  const ask =
-    previousHash && lastFormat && AI_FORMATS.has(lastFormat) && previous?.validators
-      ? previous.validators
-      : null
+  const ask = previousHash && lastFormat && AI_FORMATS.has(lastFormat) && previous?.validators ? previous.validators : null
   const resource = await deps.fetchUrl(url, ask ? { validators: ask } : undefined)
   if (resource.notModified && ask && lastFormat && previousHash) {
     return {
@@ -233,18 +207,13 @@ export async function readUrl(
 }
 
 /** The marks of a page whose content a script fills in once it runs — its list a template here. */
-const BROWSER_TEMPLATE =
-  /\s(?:data-bind|v-for|v-if|ng-repeat|ng-if|x-for|x-data)=|<div id="(?:root|app|__next)">\s*<\/div>/i
+const BROWSER_TEMPLATE = /\s(?:data-bind|v-for|v-if|ng-repeat|ng-if|x-for|x-data)=|<div id="(?:root|app|__next)">\s*<\/div>/i
 
 const rendersInBrowser = (html: string): boolean => BROWSER_TEMPLATE.test(html)
 
 /** `url` through the browser — null when there's none, or it couldn't show the page (the page is then
  * read as the server sends it: a browser failing is never the source's fault). */
-async function renderPage(
-  url: string,
-  options: RenderOptions,
-  deps: ImportDeps,
-): Promise<RenderedPage[] | null> {
+async function renderPage(url: string, options: RenderOptions, deps: ImportDeps): Promise<RenderedPage[] | null> {
   if (!deps.renderPage) return null
   try {
     const pages = await deps.renderPage(url, options)
@@ -283,10 +252,7 @@ async function readResource(
     if (hash === previousHash) return { events: [], format, contentHash: hash, unchanged: true }
     requireAi(deps)
     const fileName = decodeURIComponent(new URL(resource.url).pathname.split('/').pop() || 'soubor')
-    const events = await deps.extractWithAi(
-      { kind: 'file', data: resource.body, mimeType, fileName },
-      aiContext,
-    )
+    const events = await deps.extractWithAi({ kind: 'file', data: resource.body, mimeType, fileName }, aiContext)
     return { events: keepOwnLinks(events, resource.url), format, contentHash: hash, unchanged: false }
   }
 
@@ -303,14 +269,10 @@ async function readResource(
   if (looksLikeFeed(text) && !/<html[\s>]/i.test(text.slice(0, 1000))) {
     const feedText = feedToText(text, resource.url)
     const hash = contentHash(eventLinesOf(feedText) || feedText)
-    if (hash === previousHash)
-      return { events: [], format: 'feed', contentHash: hash, unchanged: true }
+    if (hash === previousHash) return { events: [], format: 'feed', contentHash: hash, unchanged: true }
     if (!feedText.trim()) return { events: [], format: 'feed', contentHash: hash, unchanged: false }
     requireAi(deps)
-    const events = await deps.extractWithAi(
-      { kind: 'text', text: feedText, sourceUrl: resource.url },
-      aiContext,
-    )
+    const events = await deps.extractWithAi({ kind: 'text', text: feedText, sourceUrl: resource.url }, aiContext)
     return {
       events: keepOwnLinks(events, resource.url),
       format: 'feed',
@@ -382,14 +344,10 @@ async function readResource(
   }
   // Only what says when events are decides whether the AI reads the page again (eventLinesOf).
   const hash = contentHash(datedLines || pageText)
-  if (hash === previousHash)
-    return { events: [], format: 'html', contentHash: hash, unchanged: true }
+  if (hash === previousHash) return { events: [], format: 'html', contentHash: hash, unchanged: true }
   if (!pageText.trim()) return { events: [], format: 'html', contentHash: hash, unchanged: false }
   requireAi(deps)
-  const events = await deps.extractWithAi(
-    { kind: 'text', text: pageText, sourceUrl: resource.url },
-    aiContext,
-  )
+  const events = await deps.extractWithAi({ kind: 'text', text: pageText, sourceUrl: resource.url }, aiContext)
   return {
     events: keepOwnLinks(events, resource.url),
     format: 'html',
@@ -434,10 +392,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const LOCATION_WARNINGS: ImportWarning[] = ['location_missing', 'location_not_found', 'outside_radius']
 
 /** The instants a candidate keeps — or null when it's no longer ahead. */
-function timesOf(
-  event: ExtractedEvent,
-  now: Date,
-): { startsAt: string; endsAt: string | null } | null {
+function timesOf(event: ExtractedEvent, now: Date): { startsAt: string; endsAt: string | null } | null {
   const startsAt = pragueWallTimeToIso(event.start.date, event.start.time)
   if (new Date(startsAt).getTime() <= now.getTime()) return null
   let endsAt: string | null = null
@@ -457,8 +412,7 @@ function timesOf(
 const worthOpening = (event: ExtractedEvent): boolean => Boolean(event.detailUrl) && !event.alreadyRead
 
 /** The fuller of two descriptions — the list's one line or the event page's own words. */
-const fuller = (a: string | null, b: string | null): string | null =>
-  !a ? b : !b ? a : b.length > a.length ? b : a
+const fuller = (a: string | null, b: string | null): string | null => (!a ? b : !b ? a : b.length > a.length ? b : a)
 
 /** The posters one run may still have read — null where none are (a pass checking taken-over
  * events, a source over its month's AI budget). */
@@ -544,9 +498,8 @@ async function completeFromDetailPage(
     })
   }
 
-  const posterUrl = posters && posters.left > 0 && deps.extractPosterWithAi && deps.aiAvailable()
-    ? findMainImage(html, pageUrl)
-    : null
+  const posterUrl =
+    posters && posters.left > 0 && deps.extractPosterWithAi && deps.aiAvailable() ? findMainImage(html, pageUrl) : null
   if (!posterUrl) return completed
   // Taken before the picture is fetched — several pages are read at once (storeCandidates) — and
   // given back when it turns out not to be one worth reading.
@@ -609,11 +562,7 @@ function withinBox(area: MunicipalityArea): Where {
  * the module comment) — and keeps the ones already taken over in step with the source
  * (lib/import/sync). An organizer's keys carry their organization: the obec's calendar and a
  * café's may list the same concert, and each owner decides about it on their own. */
-export async function storeCandidates(
-  payload: Payload,
-  input: StoreInput,
-  deps: ImportDeps,
-): Promise<StoreResult> {
+export async function storeCandidates(payload: Payload, input: StoreInput, deps: ImportDeps): Promise<StoreResult> {
   const now = deps.now()
   const nowIso = now.toISOString()
   const horizon = input.until ?? addDays(pragueToday(now), IMPORT_LIMITS.horizonDays)
@@ -646,9 +595,7 @@ export async function storeCandidates(
   for (const u of upcoming) if (u.ref) refCount.set(u.ref, (refCount.get(u.ref) ?? 0) + 1)
 
   const earliest = new Date(new Date(upcoming[0].startsAt).getTime() - DAY_MS).toISOString()
-  const latest = new Date(
-    new Date(upcoming[upcoming.length - 1].startsAt).getTime() + 2 * DAY_MS,
-  ).toISOString()
+  const latest = new Date(new Date(upcoming[upcoming.length - 1].startsAt).getTime() + 2 * DAY_MS).toISOString()
   const ofObec = { municipality: { equals: municipality.id } }
   const ofOwner: Where = organizationId
     ? { organization: { equals: organizationId } }
@@ -683,14 +630,9 @@ export async function storeCandidates(
 
   const [byKey, byRef, byDay, categories, places, events] = await Promise.all([
     findCandidates({ externalKey: { in: [...seenKeys] } }),
-    refCount.size > 0
-      ? findCandidates({ sourceRef: { in: [...refCount.keys()] } })
-      : Promise.resolve({ docs: [] }),
+    refCount.size > 0 ? findCandidates({ sourceRef: { in: [...refCount.keys()] } }) : Promise.resolve({ docs: [] }),
     findCandidates({
-      and: [
-        { startsAt: { greater_than_equal: earliest } },
-        { startsAt: { less_than_equal: latest } },
-      ],
+      and: [{ startsAt: { greater_than_equal: earliest } }, { startsAt: { less_than_equal: latest } }],
     }),
     payload.find({
       collection: 'event-categories',
@@ -745,11 +687,7 @@ export async function storeCandidates(
     const at = new Date(startsAt).getTime()
     return open
       .filter((k) => pragueDateKey(k.startsAt) === day && similarTitles(k.title, title))
-      .sort(
-        (a, b) =>
-          Math.abs(new Date(a.startsAt).getTime() - at) -
-          Math.abs(new Date(b.startsAt).getTime() - at),
-      )[0]
+      .sort((a, b) => Math.abs(new Date(a.startsAt).getTime() - at) - Math.abs(new Date(b.startsAt).getTime() - at))[0]
   }
 
   const categoryByName = new Map(categories.docs.map((c) => [normalizeText(c.name), c.id]))
@@ -823,10 +761,7 @@ export async function storeCandidates(
       // One still waiting with a gap the list doesn't fill (found before its page was read, or the
       // page couldn't be read then) — completed from its page on a full pass, as a new one would be.
       const gaps = new Set((existing.warnings as string[] | null) ?? [])
-      const lacking =
-        !existing.description ||
-        gaps.has('time_missing') ||
-        LOCATION_WARNINGS.some((w) => gaps.has(w))
+      const lacking = !existing.description || gaps.has('time_missing') || LOCATION_WARNINGS.some((w) => gaps.has(w))
       if (opened.has(extracted)) {
         extracted = await opened.get(extracted)!
         const completed = timesOf(extracted, now)
@@ -848,9 +783,7 @@ export async function storeCandidates(
       // The list's "Šlakhamerský mlýn" isn't a change from "Šlakhamerský mlýn, Šlakhamry 222" its
       // own page gave last time — the address isn't thrown away again.
       const place = locationTextOf(extracted)
-      const placeChanged =
-        Boolean(place) &&
-        !normalizeText(existing.locationText ?? '').includes(normalizeText(place!))
+      const placeChanged = Boolean(place) && !normalizeText(existing.locationText ?? '').includes(normalizeText(place!))
       const described = !existing.description && Boolean(extracted.description)
       // An end the list doesn't state keeps the one the page gave.
       endsAt = endsAt ?? existing.endsAt ?? null
@@ -890,9 +823,7 @@ export async function storeCandidates(
             lastSeenAt: nowIso,
             ...(moved ? { externalKey: key, sourceRef: ref } : {}),
             ...(relocated ?? {}),
-            ...(extracted.description
-              ? { description: withoutContacts(extracted.description) }
-              : {}),
+            ...(extracted.description ? { description: withoutContacts(extracted.description) } : {}),
           },
           overrideAccess: true,
         })
@@ -928,17 +859,11 @@ export async function storeCandidates(
     if ('warning' in located) warnings.push(located.warning)
     if (!event.start.time) warnings.push('time_missing')
     const categoryIds = [
-      ...new Set(
-        event.categoryNames
-          .map((n) => categoryByName.get(normalizeText(n)))
-          .filter((id): id is number => id != null),
-      ),
+      ...new Set(event.categoryNames.map((n) => categoryByName.get(normalizeText(n))).filter((id): id is number => id != null)),
     ]
     if (categoryIds.length === 0) warnings.push('no_category')
     const day = pragueDateKey(times.startsAt)
-    const duplicate = events.docs.find(
-      (e) => pragueDateKey(e.dateTime) === day && similarTitles(e.title, event.title),
-    )
+    const duplicate = events.docs.find((e) => pragueDateKey(e.dateTime) === day && similarTitles(e.title, event.title))
     if (duplicate) warnings.push('possible_duplicate')
 
     try {
@@ -1103,6 +1028,8 @@ export async function loadImportContext(
   suspended: boolean
   /** The technical safety net on one run (BillingSettings.maxInputTokensPerRun or the obec's own). */
   maxInputTokensPerRun: number
+  /** Reads with the AI left this licence year (lib/billing/scraping-runs) — none left, no AI. */
+  runsLeft: number
 } | null> {
   const municipality = await payload
     .findByID({ collection: 'municipalities', id: municipalityId, depth: 0, overrideAccess: true })
@@ -1129,5 +1056,6 @@ export async function loadImportContext(
     aiEnabled: municipality.importAiEnabled === true,
     suspended: servicesHeld(municipality.billingStatus),
     maxInputTokensPerRun: (await scrapingLimitsOf(payload, municipality.id)).maxInputTokensPerRun,
+    runsLeft: (await scrapingRunsUsageOf(payload, municipality.id, new Date())).remaining,
   }
 }

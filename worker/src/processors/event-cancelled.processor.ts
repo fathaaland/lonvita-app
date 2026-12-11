@@ -8,6 +8,7 @@ import { emailDate, emailTime } from '@/lib/email/event'
 import { composeEmail } from '@/lib/email/layout'
 import { logger, serializeError } from '@/lib/logger'
 import { relationNumber } from '@/lib/relations'
+import type { EmailUsageTag } from '@/lib/queue/contracts'
 
 import { getWorkerPayload } from '../runtime/payload'
 
@@ -62,6 +63,18 @@ export const processEventCancelledJob = async (
         { button: ['Prohlédnout akce v obci', '/'] },
       ],
     })
+  // Jobs from before the obec travelled in them: the (soft-deleted) event still says whose it was.
+  const obecId = data.municipalityId ?? relationNumber(event?.municipality)
+  // On the obec's overview of who mails how much (lib/usage/email-usage).
+  const emailUsage: EmailUsageTag | undefined =
+    obecId === null
+      ? undefined
+      : {
+          municipalityId: obecId,
+          organizationId: data.organizationId ?? relationNumber(event?.organization),
+          eventId: Number(data.eventId),
+          kind: 'cancellation',
+        }
   const sent = await sendNotificationToMany(
     payload,
     data.userIds,
@@ -70,12 +83,12 @@ export const processEventCancelledJob = async (
       title: 'Akce byla zrušena',
       message: `Akce „${data.title}“, na kterou jste byli přihlášeni, byla zrušena.`,
       email: cancelledEmail('Vaše přihláška tím zaniká a nemusíte nic dalšího dělat.'),
+      emailUsage,
       critical: true,
     },
     { jobIdPrefix: announcementId },
   )
-  // Jobs from before the obec travelled in them: the (soft-deleted) event still says whose it was.
-  const municipalityId = data.municipalityId ?? relationNumber(event?.municipality)
+  const municipalityId = obecId
   // A bigger event (unlimited included) hears it in-app and by e-mail only — both the pořadatel and
   // the participants were told so up front. Unknown capacity (an old job, event gone): no SMS.
   const capacity = data.capacity ?? event?.capacity
@@ -112,6 +125,7 @@ export const processEventCancelledJob = async (
         title: 'Akce byla zrušena',
         message: `Akce „${data.title}“, na kterou jste měli pomáhat jako dobrovolník (pozvánka nebo vaše nabídka ještě čekala), byla zrušena.`,
         email: cancelledEmail('Pozvánka k pomoci na této akci tím propadá. Děkujeme za ochotu.'),
+        emailUsage,
         critical: true,
       },
       { jobIdPrefix: `${announcementId}-volunteers` },
@@ -124,7 +138,14 @@ export const processEventCancelledJob = async (
     action: CANCELLATION_ANNOUNCED_ACTION,
     targetCollection: 'events',
     targetId: data.eventId,
-    metadata: { registrants: data.userIds.length, volunteers: volunteerUserIds.length, inApp: sent.inApp, emails: sent.emails, sms: sms.queued, smsWithheld: sms.withheld },
+    metadata: {
+      registrants: data.userIds.length,
+      volunteers: volunteerUserIds.length,
+      inApp: sent.inApp,
+      emails: sent.emails,
+      sms: sms.queued,
+      smsWithheld: sms.withheld,
+    },
   }).catch((error) =>
     logger.error('Event cancellation announcement not recorded', {
       event: 'event.cancel_record_failed',

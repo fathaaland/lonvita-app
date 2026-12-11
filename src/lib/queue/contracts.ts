@@ -41,6 +41,15 @@ export const JOB_NAMES = {
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES]
 
+/** What an e-mail about an obec's event is counted as (lib/usage/email-usage) — the obec's overview of
+ * who mails how much. Without it an e-mail isn't counted (the platform's and the account's own mail). */
+export type EmailUsageTag = {
+  municipalityId: number
+  organizationId?: number | null
+  eventId?: number | null
+  kind: 'cancellation' | 'change' | 'message' | 'reminder' | 'feedback'
+}
+
 export type EmailJobData = {
   to: string | string[]
   subject: string
@@ -49,6 +58,7 @@ export type EmailJobData = {
   from?: string
   /** Extra MIME headers — e.g. List-Unsubscribe on a newsletter (lib/email/unsubscribe). */
   headers?: Record<string, string>
+  usage?: EmailUsageTag
 }
 
 export type EmailJobResult = {
@@ -72,6 +82,7 @@ export type EmailBatchJobData = {
   replyTo?: string
   from?: string
   recipients: EmailBatchRecipient[]
+  usage?: EmailUsageTag
 }
 
 /**

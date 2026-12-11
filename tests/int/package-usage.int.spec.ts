@@ -26,7 +26,7 @@ const STAMP = Date.now()
  * Admins and approved organizers use the same SMS and import, all on the obec's packages — the obec
  * sees who used how much of them (lib/services/package-usage), and nobody else does.
  */
-describe("Package usage — who of the obec used how much of its packages", () => {
+describe('Package usage — who of the obec used how much of its packages', () => {
   let obec: { id: number }
   let neighbour: { id: number }
   let admin: { id: number; email: string }
@@ -113,11 +113,34 @@ describe("Package usage — who of the obec used how much of its packages", () =
       })
       expect(claim.decision).toBe('send')
     }
-    // AI reads: three for the café, one for the obec's admins.
-    const ai = (organizationId: number | null, userId: number) =>
+    // Reads with the AI: the café's two (one of them two calls), one that failed (not a read), and the
+    // obec admins' one.
+    const run = async (organizationId: number | null) =>
+      (
+        await payload.create({
+          collection: 'import-runs',
+          data: {
+            municipality: obec.id,
+            organization: organizationId,
+            trigger: 'text',
+            status: 'success',
+            startedAt: new Date().toISOString(),
+          } as never,
+          overrideAccess: true,
+        })
+      ).id
+    const [cafeRun1, cafeRun2, cafeRunFailed, obecRun] = [
+      await run(cafe.id),
+      await run(cafe.id),
+      await run(cafe.id),
+      await run(null),
+    ]
+    const ai = (organizationId: number | null, userId: number, importRunId: number, status: 'success' | 'error' = 'success') =>
       recordUsageEvent(payload, {
         municipalityId: obec.id,
         organizationId,
+        importRunId,
+        status,
         userId,
         provider: 'anthropic',
         model: 'claude-haiku-5-5',
@@ -125,10 +148,11 @@ describe("Package usage — who of the obec used how much of its packages", () =
         source: 'worker',
         usage: { kind: 'tokens', inputTokens: 1000, outputTokens: 100 },
       })
-    await ai(cafe.id, organizer.id)
-    await ai(cafe.id, organizer.id)
-    await ai(cafe.id, organizer.id)
-    await ai(null, admin.id)
+    await ai(cafe.id, organizer.id, cafeRun1)
+    await ai(cafe.id, organizer.id, cafeRun1)
+    await ai(cafe.id, organizer.id, cafeRun2)
+    await ai(cafe.id, organizer.id, cafeRunFailed, 'error')
+    await ai(null, admin.id, obecRun)
     // Sources: the café keeps one switched on, the obec one.
     await payload.create({
       collection: 'event-sources',
@@ -145,7 +169,18 @@ describe("Package usage — who of the obec used how much of its packages", () =
   afterAll(async () => {
     for (const m of [obec, neighbour]) {
       await clearSmsReservations(m.id).catch(() => {})
-      await payload.delete({ collection: 'sms-messages', where: { municipality: { equals: m.id } }, overrideAccess: true }).catch(() => {})
+      await payload
+        .delete({ collection: 'sms-messages', where: { municipality: { equals: m.id } }, overrideAccess: true })
+        .catch(() => {})
+      await payload
+        .delete({ collection: 'usage-events', where: { municipality: { equals: m.id } }, overrideAccess: true })
+        .catch(() => {})
+      await payload
+        .delete({ collection: 'import-runs', where: { municipality: { equals: m.id } }, overrideAccess: true })
+        .catch(() => {})
+      await payload
+        .delete({ collection: 'event-sources', where: { municipality: { equals: m.id } }, overrideAccess: true })
+        .catch(() => {})
       await payload.delete({ collection: 'municipalities', id: m.id, overrideAccess: true }).catch(() => {})
     }
     for (const u of [admin, otherAdmin, organizer, neighbourOrganizer]) {
@@ -170,17 +205,18 @@ describe("Package usage — who of the obec used how much of its packages", () =
       usage.rows.find((r) => r.kind === kind && (organizationId === undefined || r.organizationId === organizationId))
 
     const obecRow = byKind('obec')!
-    expect(obecRow).toMatchObject({ smsParts: 1, aiCalls: 1, enabledSources: 1 })
+    expect(obecRow).toMatchObject({ smsParts: 1, aiRuns: 1, enabledSources: 1 })
 
     const cafeRow = byKind('organization', cafe.id)!
     expect(cafeRow).toMatchObject({
       name: `Kavárna ${STAMP}`,
       ownerName: 'Kavárník Čerpal',
       smsParts: 2,
-      aiCalls: 3,
-      aiTokens: 3300,
+      aiRuns: 2,
       enabledSources: 1,
     })
+    // Tokens and AI calls are the platform's internal matter — never in the obec's overview.
+    expect(JSON.stringify(usage)).not.toMatch(/token|aiCalls|costUsd/i)
 
     // An organization of another obec (a neighbour) is never kept on this obec's ledger — its SMS
     // counted as nobody's, and the neighbour's name appears nowhere in this obec's overview.
@@ -188,7 +224,7 @@ describe("Package usage — who of the obec used how much of its packages", () =
     expect(usage.rows.some((r) => r.name.includes('Sousední'))).toBe(false)
     expect(byKind('unattributed')).toMatchObject({ smsParts: 2 })
 
-    expect(usage.totals).toMatchObject({ smsParts: 5, aiCalls: 4, enabledSources: 2 })
+    expect(usage.totals).toMatchObject({ smsParts: 5, aiRuns: 3, enabledSources: 2 })
     // The obec first, then the organizers by how much they used, the unattributed last.
     expect(usage.rows[0].kind).toBe('obec')
     expect(usage.rows[usage.rows.length - 1].kind).toBe('unattributed')

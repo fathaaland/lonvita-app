@@ -6,52 +6,34 @@ import { isMutableCategory, type NotificationCategory } from '@/lib/notification
 import { toE164 } from '@/lib/phone'
 import { withAppButton } from '@/lib/email/layout'
 import { enqueueEmailsOrPark, enqueueOrPark } from '@/lib/outbox'
-import { JOB_NAMES } from '@/lib/queue/contracts'
+import { JOB_NAMES, type EmailUsageTag } from '@/lib/queue/contracts'
 import { BULK_PRIORITY, chunked, enqueueEmailBatches, planEmailBatches } from '@/lib/queue/queues'
-import {
-  CANCELLATION_SMS_PREFIX,
-  cancellationSmsText,
-  planCancellationSms,
-  smsAllowanceOf,
-  smsPartsOf,
-} from '@/lib/billing/sms'
+import { CANCELLATION_SMS_PREFIX, cancellationSmsText, planCancellationSms, smsAllowanceOf, smsPartsOf } from '@/lib/billing/sms'
 import { releaseSmsReservation, smsPartsHeldBy, withSmsQuotaReservation } from '@/lib/billing/sms-reservations'
 
 /** Fire-and-forget in-app notification — a failed write must never block the operation
  * that triggered it (matches the pattern already used for audit-log writes). Used directly
  * only where the caller already knows the user wants an in-app notification regardless of
  * preference (e.g. nothing reads Profiles yet); prefer `sendNotification` otherwise. */
-export const notify = (
-  payload: Payload,
-  input: { user: number; title: string; message: string; link?: string },
-): void => {
+export const notify = (payload: Payload, input: { user: number; title: string; message: string; link?: string }): void => {
   payload
     .create({
       collection: 'notifications',
       data: { user: input.user, title: input.title, message: input.message, link: input.link },
       overrideAccess: true,
     })
-    .catch((error) =>
-      payload.logger.error({ err: error, user: input.user }, 'Failed to write notification'),
-    )
+    .catch((error) => payload.logger.error({ err: error, user: input.user }, 'Failed to write notification'))
 }
 
 /** IDs of users holding "municipality_admin" for the given municipality — the audience for
  * "new organizer/volunteering request" notifications (brief §7 notification table). */
-export const escapeHtml = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+export const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-export const getMunicipalityAdminUserIds = async (
-  payload: Payload,
-  municipalityId: number | string,
-): Promise<number[]> => {
+export const getMunicipalityAdminUserIds = async (payload: Payload, municipalityId: number | string): Promise<number[]> => {
   const result = await payload.find({
     collection: 'user-roles',
     where: {
-      and: [
-        { municipality: { equals: municipalityId } },
-        { role: { equals: 'municipality_admin' } },
-      ],
+      and: [{ municipality: { equals: municipalityId } }, { role: { equals: 'municipality_admin' } }],
     },
     depth: 0,
     limit: 200,
@@ -77,9 +59,7 @@ export async function getObecDeciders(
 
 /** The platform admins, in their own panel — for what an obec can't decide (an obec without an
  * admin, a complaint the obec is a party to). */
-export async function getPlatformDeciders(
-  payload: Payload,
-): Promise<{ userIds: number[]; requestsLink: string }> {
+export async function getPlatformDeciders(payload: Payload): Promise<{ userIds: number[]; requestsLink: string }> {
   const platformAdmins = await payload.find({
     collection: 'users',
     where: { role: { equals: 'admin' } },
@@ -112,16 +92,9 @@ const teamRelId = (value: unknown): string | null =>
 export async function getEventTeamUserIds(
   payload: Payload,
   event: EventTeamSource,
-  {
-    exclude = [],
-    req,
-  }: { exclude?: (number | string | null | undefined)[]; req?: PayloadRequest } = {},
+  { exclude = [], req }: { exclude?: (number | string | null | undefined)[]; req?: PayloadRequest } = {},
 ): Promise<string[]> {
-  const ids = new Set(
-    [event.organizer, ...(event.coOrganizers ?? [])]
-      .map(teamRelId)
-      .filter((id): id is string => id !== null),
-  )
+  const ids = new Set([event.organizer, ...(event.coOrganizers ?? [])].map(teamRelId).filter((id): id is string => id !== null))
   const organizationIds = [event.organization, ...(event.coOrganizations ?? [])]
     .map(teamRelId)
     .filter((id): id is string => id !== null)
@@ -129,10 +102,7 @@ export async function getEventTeamUserIds(
     const obce = await payload.find({
       collection: 'organizations',
       where: {
-        and: [
-          { id: { in: organizationIds } },
-          { type: { equals: MUNICIPALITY_ORGANIZATION_TYPE } },
-        ],
+        and: [{ id: { in: organizationIds } }, { type: { equals: MUNICIPALITY_ORGANIZATION_TYPE } }],
       },
       select: { municipality: true },
       depth: 0,
@@ -141,13 +111,10 @@ export async function getEventTeamUserIds(
       req,
     })
     const municipalityIds = [
-      ...new Set(
-        obce.docs.map((o) => teamRelId(o.municipality)).filter((id): id is string => id !== null),
-      ),
+      ...new Set(obce.docs.map((o) => teamRelId(o.municipality)).filter((id): id is string => id !== null)),
     ]
     for (const municipalityId of municipalityIds) {
-      for (const adminId of await getMunicipalityAdminUserIds(payload, municipalityId))
-        ids.add(String(adminId))
+      for (const adminId of await getMunicipalityAdminUserIds(payload, municipalityId)) ids.add(String(adminId))
     }
   }
   for (const id of exclude) if (id != null) ids.delete(String(id))
@@ -165,9 +132,7 @@ export async function describeUser(payload: Payload, userId: number | string): P
       limit: 1,
       overrideAccess: true,
     }),
-    payload
-      .findByID({ collection: 'users', id: userId, depth: 0, overrideAccess: true })
-      .catch(() => null),
+    payload.findByID({ collection: 'users', id: userId, depth: 0, overrideAccess: true }).catch(() => null),
   ])
   const name = profile.docs[0]?.fullName?.trim()
   // A deleted (anonymized) account's address is a placeholder nobody reads — just "Anonymní uživatel".
@@ -185,6 +150,8 @@ type NotificationContent = {
   link?: string
   /** Omit to send in-app only (no email content to send). */
   email?: { subject: string; body: string }
+  /** An e-mail about an obec's event — counted on its overview of who mails how much (lib/usage/email-usage). */
+  emailUsage?: EmailUsageTag
   /**
    * Something the recipient must not miss — the event they signed up for is cancelled, moved or
    * its team writes to them. Goes out in the app and by e-mail whatever the preferences say:
@@ -203,10 +170,7 @@ type SendNotificationInput = NotificationContent & { userId: number | string }
  * Profiles.notifyEmail (all of it) and Profiles.emailMuted (a circle switched off).
  * Fire-and-forget throughout: a failed send must never block the write that triggered it.
  */
-export async function sendNotification(
-  payload: Payload,
-  input: SendNotificationInput,
-): Promise<void> {
+export async function sendNotification(payload: Payload, input: SendNotificationInput): Promise<void> {
   const { userId, ...content } = input
   await sendNotificationToMany(payload, [userId], content)
 }
@@ -304,9 +268,7 @@ export async function sendNotificationToMany(
         overrideAccess: true,
       }),
     ])
-    const profileByUser = new Map(
-      profiles.docs.map((p) => [String(typeof p.user === 'object' ? p.user.id : p.user), p]),
-    )
+    const profileByUser = new Map(profiles.docs.map((p) => [String(typeof p.user === 'object' ? p.user.id : p.user), p]))
     const emailByUser = new Map(users.docs.map((u) => [String(u.id), u.email]))
 
     // Everything reaches the app — only the e-mail is the user's choice, per circle (Profiles.emailMuted).
@@ -320,7 +282,11 @@ export async function sendNotificationToMany(
         return [{ id, to }]
       })
       // Each batch is one request to Resend for up to a hundred people (EmailBatchJobData).
-      const email = { ...content.email, body: withAppButton(content.email.body, content.link) }
+      const email = {
+        ...content.email,
+        body: withAppButton(content.email.body, content.link),
+        ...(content.emailUsage ? { usage: content.emailUsage } : {}),
+      }
       const batches = planEmailBatches(recipients, email, options?.jobIdPrefix)
       if (content.critical) {
         // One that must not be missed waits in the outbox while the queue is down (lib/outbox).
@@ -437,9 +403,10 @@ export async function sendCancellationSms(
       const allowance = await smsAllowanceOf(payload, municipalityId, new Date())
       // An SMS of this cancellation already queued holds its own parts — not counted against itself.
       const ownHeld = await smsPartsHeldBy(municipalityId, announcementId)
-      const chosen = sent.size > 0
-        ? pending.map((r) => ({ ...r, overage: false })) // started earlier, so it was admitted then
-        : planCancellationSms(pending, parts, allowance, reservedParts - ownHeld)
+      const chosen =
+        sent.size > 0
+          ? pending.map((r) => ({ ...r, overage: false })) // started earlier, so it was admitted then
+          : planCancellationSms(pending, parts, allowance, reservedParts - ownHeld)
       return {
         result: { recipients: allowance.active ? chosen : [], active: allowance.active },
         reserve: allowance.active ? chosen.map((r) => ({ requestId: requestIdOf(r.userId), parts })) : [],

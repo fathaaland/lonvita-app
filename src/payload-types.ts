@@ -96,6 +96,8 @@ export interface Config {
     'import-runs': ImportRun;
     'usage-events': UsageEvent;
     'sms-messages': SmsMessage;
+    'email-usage': EmailUsage;
+    'package-orders': PackageOrder;
     'active-user-snapshots': ActiveUserSnapshot;
     'legal-requirements': LegalRequirement;
     'system-logs': SystemLog;
@@ -137,6 +139,8 @@ export interface Config {
     'import-runs': ImportRunsSelect<false> | ImportRunsSelect<true>;
     'usage-events': UsageEventsSelect<false> | UsageEventsSelect<true>;
     'sms-messages': SmsMessagesSelect<false> | SmsMessagesSelect<true>;
+    'email-usage': EmailUsageSelect<false> | EmailUsageSelect<true>;
+    'package-orders': PackageOrdersSelect<false> | PackageOrdersSelect<true>;
     'active-user-snapshots': ActiveUserSnapshotsSelect<false> | ActiveUserSnapshotsSelect<true>;
     'legal-requirements': LegalRequirementsSelect<false> | LegalRequirementsSelect<true>;
     'system-logs': SystemLogsSelect<false> | SystemLogsSelect<true>;
@@ -353,6 +357,8 @@ export interface Municipality {
   smsAlertState?: string | null;
   scrapingPackage?: ('s' | 'm' | 'l') | null;
   scrapingMaxSourcesOverride?: number | null;
+  scrapingRunsOverride?: number | null;
+  scrapingRunsAlertState?: string | null;
   scrapingSlotDay?: number | null;
   scrapingSlotHour?: number | null;
   scrapingFrequency?: ('weekly' | 'twice_weekly') | null;
@@ -1270,6 +1276,43 @@ export interface SmsMessage {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "email-usage".
+ */
+export interface EmailUsage {
+  id: number;
+  municipality?: (number | null) | Municipality;
+  organization?: (number | null) | Organization;
+  eventId?: number | null;
+  kind: 'cancellation' | 'change' | 'message' | 'reminder' | 'feedback';
+  recipients: number;
+  dedupKey?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "package-orders".
+ */
+export interface PackageOrder {
+  id: number;
+  municipality?: (number | null) | Municipality;
+  service: 'sms' | 'scraping';
+  kind: 'upgrade' | 'runs_topup';
+  fromPackage?: ('s' | 'm' | 'l') | null;
+  toPackage?: ('s' | 'm' | 'l') | null;
+  runs?: number | null;
+  priceCzk: number;
+  periodKey: string;
+  status: 'requested' | 'confirmed' | 'rejected' | 'cancelled';
+  requestedBy?: (number | null) | User;
+  decidedBy?: (number | null) | User;
+  decidedAt?: string | null;
+  decisionNote?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "active-user-snapshots".
  */
 export interface ActiveUserSnapshot {
@@ -1541,6 +1584,14 @@ export interface PayloadLockedDocument {
         value: number | SmsMessage;
       } | null)
     | ({
+        relationTo: 'email-usage';
+        value: number | EmailUsage;
+      } | null)
+    | ({
+        relationTo: 'package-orders';
+        value: number | PackageOrder;
+      } | null)
+    | ({
         relationTo: 'active-user-snapshots';
         value: number | ActiveUserSnapshot;
       } | null)
@@ -1735,6 +1786,8 @@ export interface MunicipalitiesSelect<T extends boolean = true> {
   smsAlertState?: T;
   scrapingPackage?: T;
   scrapingMaxSourcesOverride?: T;
+  scrapingRunsOverride?: T;
+  scrapingRunsAlertState?: T;
   scrapingSlotDay?: T;
   scrapingSlotHour?: T;
   scrapingFrequency?: T;
@@ -2269,6 +2322,41 @@ export interface SmsMessagesSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "email-usage_select".
+ */
+export interface EmailUsageSelect<T extends boolean = true> {
+  municipality?: T;
+  organization?: T;
+  eventId?: T;
+  kind?: T;
+  recipients?: T;
+  dedupKey?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "package-orders_select".
+ */
+export interface PackageOrdersSelect<T extends boolean = true> {
+  municipality?: T;
+  service?: T;
+  kind?: T;
+  fromPackage?: T;
+  toPackage?: T;
+  runs?: T;
+  priceCzk?: T;
+  periodKey?: T;
+  status?: T;
+  requestedBy?: T;
+  decidedBy?: T;
+  decidedAt?: T;
+  decisionNote?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "active-user-snapshots_select".
  */
 export interface ActiveUserSnapshotsSelect<T extends boolean = true> {
@@ -2451,18 +2539,25 @@ export interface BillingSetting {
   scrapingPackages: {
     s: {
       maxSources: number;
+      runsPerYear: number;
       yearlyPriceCzk: number;
     };
     m: {
       maxSources: number;
+      runsPerYear: number;
       yearlyPriceCzk: number;
     };
     l: {
       maxSources: number;
+      runsPerYear: number;
       yearlyPriceCzk: number;
     };
   };
   sourceSetupFeeCzk: number;
+  scrapingRunsTopup: {
+    runs: number;
+    priceCzk: number;
+  };
   maxInputTokensPerRun: number;
   scrapingCostAlertUsdPerSource: number;
   implementationFeeCzk?: number | null;
@@ -2601,22 +2696,31 @@ export interface BillingSettingsSelect<T extends boolean = true> {
           | T
           | {
               maxSources?: T;
+              runsPerYear?: T;
               yearlyPriceCzk?: T;
             };
         m?:
           | T
           | {
               maxSources?: T;
+              runsPerYear?: T;
               yearlyPriceCzk?: T;
             };
         l?:
           | T
           | {
               maxSources?: T;
+              runsPerYear?: T;
               yearlyPriceCzk?: T;
             };
       };
   sourceSetupFeeCzk?: T;
+  scrapingRunsTopup?:
+    | T
+    | {
+        runs?: T;
+        priceCzk?: T;
+      };
   maxInputTokensPerRun?: T;
   scrapingCostAlertUsdPerSource?: T;
   implementationFeeCzk?: T;

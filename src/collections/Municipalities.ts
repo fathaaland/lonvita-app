@@ -39,12 +39,7 @@ import { isForceDelete } from './shared/forceDelete'
 /** A municipality, once founded, can't be founded again — matched case-insensitively/trimmed
  * so "Blansko" and "blansko " are treated as the same obec (brief item 1: superadmin shouldn't
  * be able to re-create an obec that already exists). */
-const preventDuplicateName: CollectionBeforeValidateHook = async ({
-  data,
-  req,
-  operation,
-  originalDoc,
-}) => {
+const preventDuplicateName: CollectionBeforeValidateHook = async ({ data, req, operation, originalDoc }) => {
   if (!data?.name) return data
 
   const name = data.name.trim()
@@ -73,12 +68,7 @@ const preventDuplicateName: CollectionBeforeValidateHook = async ({
 
 /** Every obec runs its own events as its organization (Organizations, type "municipality") —
  * founded with it, and renamed along with it unless its admins gave it a name of its own. */
-const syncMunicipalityOrganization: CollectionAfterChangeHook = async ({
-  doc,
-  previousDoc,
-  operation,
-  req,
-}) => {
+const syncMunicipalityOrganization: CollectionAfterChangeHook = async ({ doc, previousDoc, operation, req }) => {
   if (operation === 'create') {
     await ensureMunicipalityOrganization(req, doc.id)
     return doc
@@ -167,10 +157,7 @@ const deleteMunicipalityData: CollectionBeforeDeleteHook = async ({ id, req }) =
   const municipalityOrganizationId = await findMunicipalityOrganizationId(req, id)
   await payload.delete({
     collection: 'organizations',
-    where:
-      municipalityOrganizationId === null
-        ? ofObec
-        : { and: [ofObec, { id: { not_equals: municipalityOrganizationId } }] },
+    where: municipalityOrganizationId === null ? ofObec : { and: [ofObec, { id: { not_equals: municipalityOrganizationId } }] },
     overrideAccess: true,
     context,
     req,
@@ -412,9 +399,23 @@ const billingFields: Field[] = [
     admin: { hidden: true },
   },
   // An individual yearly price instead of the band's (Žďár: 120 000).
-  { name: 'licenceCustomYearlyCzk', type: 'number', min: 0, label: 'Individuální cena licence (Kč/rok bez DPH)', access: platformOnlyField, admin: { position: 'sidebar' } },
+  {
+    name: 'licenceCustomYearlyCzk',
+    type: 'number',
+    min: 0,
+    label: 'Individuální cena licence (Kč/rok bez DPH)',
+    access: platformOnlyField,
+    admin: { position: 'sidebar' },
+  },
   // An individual one-off implementation fee instead of the price list's.
-  { name: 'implementationFeeCzk', type: 'number', min: 0, label: 'Implementace (Kč bez DPH)', access: platformOnlyField, admin: { position: 'sidebar' } },
+  {
+    name: 'implementationFeeCzk',
+    type: 'number',
+    min: 0,
+    label: 'Implementace (Kč bez DPH)',
+    access: platformOnlyField,
+    admin: { position: 'sidebar' },
+  },
   {
     name: 'smsPackage',
     type: 'select',
@@ -442,10 +443,35 @@ const billingFields: Field[] = [
   },
   // How many sources it may have, other than the package's.
   { name: 'scrapingMaxSourcesOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  // How many reads with the AI a licence year it may make, other than the package's (lib/billing/scraping-runs).
+  { name: 'scrapingRunsOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  {
+    // Which reads alert (80 / 100 %) its admins already got, and for which licence year.
+    name: 'scrapingRunsAlertState',
+    type: 'text',
+    access: { read: platformAdmin, create: () => false, update: () => false },
+    admin: { hidden: true },
+  },
   // Retired with the weekly scan — event sources are read only when somebody asks. Kept (hidden) until
   // a later migration drops the columns (two steps: code first, then the schema).
-  { name: 'scrapingSlotDay', type: 'number', min: 1, max: 7, defaultValue: 1, access: platformOnlyField, admin: { hidden: true } },
-  { name: 'scrapingSlotHour', type: 'number', min: 0, max: 23, defaultValue: 2, access: platformOnlyField, admin: { hidden: true } },
+  {
+    name: 'scrapingSlotDay',
+    type: 'number',
+    min: 1,
+    max: 7,
+    defaultValue: 1,
+    access: platformOnlyField,
+    admin: { hidden: true },
+  },
+  {
+    name: 'scrapingSlotHour',
+    type: 'number',
+    min: 0,
+    max: 23,
+    defaultValue: 2,
+    access: platformOnlyField,
+    admin: { hidden: true },
+  },
   {
     name: 'scrapingFrequency',
     type: 'select',
@@ -539,7 +565,10 @@ const stampBillingStatusChange: CollectionBeforeChangeHook = ({ data, originalDo
 }
 
 /** What each status means for the obec, told to its admins when it moves there. */
-const STATUS_NOTICES: Record<BillingStatus, (doc: { billingStatusChangedAt?: string | null; trialEndsAt?: string | null }) => { title: string; message: string }> = {
+const STATUS_NOTICES: Record<
+  BillingStatus,
+  (doc: { billingStatusChangedAt?: string | null; trialEndsAt?: string | null }) => { title: string; message: string }
+> = {
   active: () => ({
     title: 'Licence obce je znovu aktivní',
     message: 'Všechny služby Lonvity obci znovu běží, včetně SMS a importu akcí z webu, pokud je máte objednané.',
@@ -580,7 +609,9 @@ const residentNotice = (obecName: string, erasedAt: Date | null) => {
   const title = `Obec ${obecName} končí s Lonvitou`
   const message =
     `Obec ${obecName} přestává Lonvitu používat.` +
-    (erasedAt ? ` Akce obce, které se konají do ${pragueDate(erasedAt)}, proběhnou, pozdější budou zrušeny a údaje o akcích obce se potom smažou.` : '') +
+    (erasedAt
+      ? ` Akce obce, které se konají do ${pragueDate(erasedAt)}, proběhnou, pozdější budou zrušeny a údaje o akcích obce se potom smažou.`
+      : '') +
     ' Váš účet zůstává, jen už nebude patřit pod žádnou obec — domovskou obec si můžete kdykoli změnit v profilu.'
   return { title, message }
 }
@@ -625,7 +656,12 @@ const notifyBillingStatusChange: CollectionAfterChangeHook = deferredUntilCommit
   await sendNotificationToMany(
     req.payload,
     residents,
-    { category: 'account', ...notice, link: '/profil', email: { subject: `Lonvita: ${notice.title}`, body: `<p>${escapeHtml(notice.message)}</p>` } },
+    {
+      category: 'account',
+      ...notice,
+      link: '/profil',
+      email: { subject: `Lonvita: ${notice.title}`, body: `<p>${escapeHtml(notice.message)}</p>` },
+    },
     // The same contract end told once, even if the hook runs again.
     { jobIdPrefix: `obec-terminated-${doc.id}-${Date.parse(doc.billingStatusChangedAt ?? '') || 0}` },
   )
@@ -637,9 +673,23 @@ export const BILLING_AUDITED_FIELDS = [
   'importAiEnabled',
   ...billingFields
     .map((f) => ('name' in f ? f.name : ''))
-    .filter((n) => n && !['smsAlertState', 'billingStatusChangedAt', 'billingWarnedAt', 'erasureConfirmedStage', 'licenceReminderState', 'licenceBilledTierPeriod', 'licenceNextTierPeriod', 'licenceNextTierUsers', 'licenceNextTierApproval', 'trialReminderState'].includes(n)),
+    .filter(
+      (n) =>
+        n &&
+        ![
+          'smsAlertState',
+          'billingStatusChangedAt',
+          'billingWarnedAt',
+          'erasureConfirmedStage',
+          'licenceReminderState',
+          'licenceBilledTierPeriod',
+          'licenceNextTierPeriod',
+          'licenceNextTierUsers',
+          'licenceNextTierApproval',
+          'trialReminderState',
+        ].includes(n),
+    ),
 ] as const
-
 
 const auditBillingChange: CollectionAfterChangeHook = ({ doc, previousDoc, operation, req }) => {
   if (operation !== 'update' || !req.user) return doc

@@ -44,6 +44,8 @@ import { EventImportCandidates } from './collections/EventImportCandidates'
 import { ImportRuns } from './collections/ImportRuns'
 import { UsageEvents } from './collections/UsageEvents'
 import { SmsMessages } from './collections/SmsMessages'
+import { EmailUsage } from './collections/EmailUsage'
+import { PackageOrders } from './collections/PackageOrders'
 import { SystemLogs } from './collections/SystemLogs'
 import { SecurityEvents } from './collections/SecurityEvents'
 import { Outbox } from './collections/Outbox'
@@ -69,15 +71,7 @@ const dirname = path.dirname(filename)
  * (vyhláška č. 409/2025 Sb. § 22 odst. 3 písm. a, c, d, h — "including unsuccessful attempts"). */
 const REFUSALS_AUDITED = new Set(['users', 'user-roles', 'audit-log', 'municipalities'])
 
-const auditRefusal = ({
-  error,
-  req,
-  collection,
-}: {
-  error: unknown
-  req?: PayloadRequest
-  collection?: string
-}) => {
+const auditRefusal = ({ error, req, collection }: { error: unknown; req?: PayloadRequest; collection?: string }) => {
   if (!req || !collection || !REFUSALS_AUDITED.has(collection)) return
   const status = (error as { status?: number }).status
   let pathname = ''
@@ -196,6 +190,8 @@ const config = buildConfig({
     ImportRuns,
     UsageEvents,
     SmsMessages,
+    EmailUsage,
+    PackageOrders,
     ActiveUserSnapshots,
     LegalRequirements,
     SystemLogs,
@@ -209,8 +205,7 @@ const config = buildConfig({
   hooks: {
     afterError: [
       ({ error, req, collection }) => {
-        const user = req?.user as
-          { id?: number | string; email?: string; role?: string } | undefined
+        const user = req?.user as { id?: number | string; email?: string; role?: string } | undefined
         const correlationId = correlationIdFromHeaders(req?.headers)
 
         // The last net: anything Payload throws and nobody caught lands here instead of only in the
@@ -318,10 +313,7 @@ const config = buildConfig({
           table: schema.tables.events,
           extraConfig: (table) => ({
             // The feed and the obec's overview: one obec's events by date.
-            municipalityByDate: index('events_municipality_date_time_idx').on(
-              table.municipality,
-              table.dateTime,
-            ),
+            municipalityByDate: index('events_municipality_date_time_idx').on(table.municipality, table.dateTime),
             // The public listing (/api/events/upcoming) and the feeds: only what a visitor may see —
             // published, not cancelled, not deleted — so the index holds just those rows, by obec and
             // date. Its condition matches the listing's where clause; drift apart and it goes unused.
@@ -370,10 +362,7 @@ const config = buildConfig({
           table: schema.tables.usage_events,
           extraConfig: (table) => ({
             // The usage dashboard and the import fair-use cap: one obec's (and user's) calls by date.
-            municipalityByDate: index('usage_events_municipality_created_at_idx').on(
-              table.municipality,
-              table.createdAt,
-            ),
+            municipalityByDate: index('usage_events_municipality_created_at_idx').on(table.municipality, table.createdAt),
             municipalityUserByDate: index('usage_events_municipality_user_created_at_idx').on(
               table.municipality,
               table.user,
@@ -416,17 +405,16 @@ const config = buildConfig({
         extendTable({
           table: schema.tables.profiles,
           extraConfig: (table) => ({
-            onePhonePerProfile: uniqueIndex('profiles_phone_idx').on(table.phone).where(sql`${table.phone} IS NOT NULL`),
+            onePhonePerProfile: uniqueIndex('profiles_phone_idx')
+              .on(table.phone)
+              .where(sql`${table.phone} IS NOT NULL`),
           }),
         })
         extendTable({
           table: schema.tables.active_user_snapshots,
           extraConfig: (table) => ({
             // One per obec and month — a second would count twice in the licence band's average.
-            onePerObecAndMonth: uniqueIndex('active_user_snapshots_municipality_month_idx').on(
-              table.municipality,
-              table.month,
-            ),
+            onePerObecAndMonth: uniqueIndex('active_user_snapshots_municipality_month_idx').on(table.municipality, table.month),
           }),
         })
         return schema
@@ -467,6 +455,7 @@ const config = buildConfig({
 const platformOnly = ({ req }: { req: PayloadRequest }) => req.user?.role === 'admin'
 export default config.then((sanitized) => {
   const locks = sanitized.collections.find((c) => c.slug === 'payload-locked-documents')
-  if (locks) locks.access = { ...locks.access, create: platformOnly, read: platformOnly, update: platformOnly, delete: platformOnly }
+  if (locks)
+    locks.access = { ...locks.access, create: platformOnly, read: platformOnly, update: platformOnly, delete: platformOnly }
   return sanitized
 })

@@ -1,12 +1,16 @@
 {
   "$comment": "Every table of the schema: how its rows belong to an obec, and what keeps it from growing for ever. Checked in CI against the newest migration snapshot (scripts/check-data-tables.mjs). obec: municipality_id (the column) | via:<table> (a parent that has it) | person (an account's own) | platform (one list for all) | global (a singleton) | tenant (the obec itself) | referenced (an upload — the rows pointing at it are the obec's or a person's). growth: retention:<step of the nightly data-retention job> | job:<worker processor that cleans it> | bounded: <why it can't grow without limit> | kept: <why it stays>.",
   "tables": {
-    "active_user_snapshots": { "obec": "municipality_id", "growth": "bounded: one row per obec per month — the licence's growth band history" },
+    "active_user_snapshots": {
+      "obec": "municipality_id",
+      "growth": "bounded: one row per obec per month — the licence's growth band history"
+    },
     "audit_log": { "obec": "municipality_id", "growth": "retention:expired-audit-log" },
     "auth_identities": { "obec": "person", "growth": "bounded: one per sign-in method of an account, goes with it" },
     "billing_settings": { "obec": "global", "growth": "global" },
     "co_organizing_requests": { "obec": "municipality_id", "growth": "retention:decided-co-organizing-invitations" },
     "consents": { "obec": "person", "growth": "kept: the proof of consent while the account lives (GDPR čl. 7 odst. 1)" },
+    "email_usage": { "obec": "municipality_id", "growth": "retention:old-email-usage" },
     "event_categories": { "obec": "platform", "growth": "bounded: the platform's list" },
     "event_deletion_requests": { "obec": "municipality_id", "growth": "retention:settled-deletion-requests" },
     "event_feedback": { "obec": "via:registrations", "growth": "kept: ratings are the obec's statistics" },
@@ -14,7 +18,10 @@
     "event_sources": { "obec": "municipality_id", "growth": "bounded: a few import sources per obec" },
     "events": { "obec": "municipality_id", "growth": "retention:cancelled-events" },
     "exports": { "obec": "person", "growth": "job:cleanup-exports" },
-    "favorites": { "obec": "person", "growth": "bounded: one row per person and event they saved; removed with the event (cleanupEventRelations) and the account (anonymizeUser)" },
+    "favorites": {
+      "obec": "person",
+      "growth": "bounded: one row per person and event they saved; removed with the event (cleanupEventRelations) and the account (anonymizeUser)"
+    },
     "import_runs": { "obec": "municipality_id", "growth": "retention:old-import-runs" },
     "import_settings": { "obec": "global", "growth": "global" },
     "legal_requirements": { "obec": "platform", "growth": "bounded: the platform's compliance list" },
@@ -26,11 +33,18 @@
     "organizations": { "obec": "municipality_id", "growth": "bounded: one per organizer and obec" },
     "organizer_requests": { "obec": "municipality_id", "growth": "retention:decided-organizer-requests" },
     "outbox": { "obec": "platform", "growth": "job:outbox-relay" },
+    "package_orders": {
+      "obec": "municipality_id",
+      "growth": "bounded: a few orders per obec a year; erased with the obec (eraseObecLeftovers)"
+    },
     "pool_invitations": { "obec": "municipality_id", "growth": "retention:answered-pool-invitations" },
     "profiles": { "obec": "municipality_id", "growth": "bounded: one per account" },
     "registrations": { "obec": "via:events", "growth": "retention:stale-registrations" },
     "retention_settings": { "obec": "global", "growth": "global" },
-    "review_complaints": { "obec": "municipality_id", "growth": "bounded: one per contested review — rare, the record of the obec's decision" },
+    "review_complaints": {
+      "obec": "municipality_id",
+      "growth": "bounded: one per contested review — rare, the record of the obec's decision"
+    },
     "security_events": { "obec": "platform", "growth": "retention:old-security-events" },
     "sms_messages": { "obec": "municipality_id", "growth": "retention:old-sms-messages" },
     "system_logs": { "obec": "municipality_id", "growth": "retention:old-system-logs" },

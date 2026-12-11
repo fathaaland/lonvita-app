@@ -31,7 +31,9 @@ export type LicenceTier = {
 }
 
 export type SmsPackage = { quota: number; yearlyPriceCzk: number }
-export type ScrapingPackage = { maxSources: number; yearlyPriceCzk: number }
+/** `runsPerYear` — reads with the AI the obec (its organizers included) may make in a licence year:
+ * a source read, a pasted program or an uploaded file are one each (lib/billing/scraping-runs). */
+export type ScrapingPackage = { maxSources: number; runsPerYear: number; yearlyPriceCzk: number }
 
 export type BillingCatalog = {
   licenceTiers: LicenceTier[]
@@ -51,6 +53,9 @@ export type BillingCatalog = {
   scrapingPackages: Record<PackageKey, ScrapingPackage>
   /** Each new web address, once. */
   sourceSetupFeeCzk: number
+  /** The add-on an obec may buy on top of its package for the rest of the licence year: this many
+   * more reads for this price (lib/billing/package-orders). */
+  scrapingRunsTopup: { runs: number; priceCzk: number }
   /** The technical safety net on one scraping run — never billed. */
   maxInputTokensPerRun: number
   /** What the AI may cost an obec a month per source it may have, in USD, before the platform is
@@ -80,12 +85,14 @@ export const DEFAULT_CATALOG: BillingCatalog = {
   },
   smsOveragePriceCzk: 2.5,
   smsOverageCapPercent: 50,
+  // Reads: each source about once a week (3 × 52 = 156 for S), with room to spare for pasted programs.
   scrapingPackages: {
-    s: { maxSources: 3, yearlyPriceCzk: 5_400 },
-    m: { maxSources: 10, yearlyPriceCzk: 12_000 },
-    l: { maxSources: 25, yearlyPriceCzk: 26_400 },
+    s: { maxSources: 3, runsPerYear: 200, yearlyPriceCzk: 5_400 },
+    m: { maxSources: 10, runsPerYear: 600, yearlyPriceCzk: 12_000 },
+    l: { maxSources: 25, runsPerYear: 1_500, yearlyPriceCzk: 26_400 },
   },
   sourceSetupFeeCzk: 500,
+  scrapingRunsTopup: { runs: 100, priceCzk: 1_500 },
   // A list read in a browser (several pages of it) plus up to 30 detail pages and their posters.
   maxInputTokensPerRun: 250_000,
   // A source's posters stop being read at IMPORT_LIMITS.posterMonthlyUsdPerSource ($2, about 50 Kč);
@@ -111,6 +118,7 @@ export type StoredCatalog = {
   smsOveragePriceCzk?: number | null
   smsOverageCapPercent?: number | null
   sourceSetupFeeCzk?: number | null
+  scrapingRunsTopup?: StoredPackage
   maxInputTokensPerRun?: number | null
   scrapingCostAlertUsdPerSource?: number | null
   smsPackages?: Partial<Record<PackageKey, StoredPackage>> | null
@@ -119,9 +127,7 @@ export type StoredCatalog = {
 
 /** Each number of `fallback` — the stored one where it's set. */
 const pick = <T extends Record<string, number>>(value: StoredPackage, fallback: T): T =>
-  Object.fromEntries(
-    Object.entries(fallback).map(([k, v]) => [k, typeof value?.[k] === 'number' ? value[k] : v]),
-  ) as T
+  Object.fromEntries(Object.entries(fallback).map(([k, v]) => [k, typeof value?.[k] === 'number' ? value[k] : v])) as T
 
 /** The stored global over the defaults — any field left empty keeps its default. Bands of the price
  * list before 1. 11. 2026 (by users, no floor) are ignored: the stored list counts only in the new form. */
@@ -141,10 +147,7 @@ export function catalogFrom(stored: StoredCatalog | null | undefined): BillingCa
   const packages = <T extends Record<string, number>>(
     storedPackages: StoredCatalog['smsPackages'],
     fallback: Record<PackageKey, T>,
-  ) =>
-    Object.fromEntries(
-      PACKAGE_KEYS.map((k) => [k, pick(storedPackages?.[k], fallback[k])]),
-    ) as Record<PackageKey, T>
+  ) => Object.fromEntries(PACKAGE_KEYS.map((k) => [k, pick(storedPackages?.[k], fallback[k])])) as Record<PackageKey, T>
   return {
     licenceTiers: tiers.length > 0 ? tiers : d.licenceTiers,
     activeUsersIncludedPercent: stored.activeUsersIncludedPercent ?? d.activeUsersIncludedPercent,
@@ -157,15 +160,14 @@ export function catalogFrom(stored: StoredCatalog | null | undefined): BillingCa
     smsOverageCapPercent: stored.smsOverageCapPercent ?? d.smsOverageCapPercent,
     scrapingPackages: packages(stored.scrapingPackages, d.scrapingPackages),
     sourceSetupFeeCzk: stored.sourceSetupFeeCzk ?? d.sourceSetupFeeCzk,
+    scrapingRunsTopup: pick(stored.scrapingRunsTopup, d.scrapingRunsTopup),
     maxInputTokensPerRun: stored.maxInputTokensPerRun ?? d.maxInputTokensPerRun,
     scrapingCostAlertUsdPerSource: stored.scrapingCostAlertUsdPerSource ?? d.scrapingCostAlertUsdPerSource,
   }
 }
 
 export async function getBillingCatalog(payload: Payload, req?: PayloadRequest): Promise<BillingCatalog> {
-  const stored = await payload
-    .findGlobal({ slug: 'billing-settings', depth: 0, overrideAccess: true, req })
-    .catch(() => null)
+  const stored = await payload.findGlobal({ slug: 'billing-settings', depth: 0, overrideAccess: true, req }).catch(() => null)
   return catalogFrom(stored as StoredCatalog | null)
 }
 

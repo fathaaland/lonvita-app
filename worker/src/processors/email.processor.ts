@@ -7,6 +7,9 @@ import { renderEmail } from '@/lib/email/layout'
 import { logger } from '@/lib/logger'
 import { EMAIL_BATCH_MAX } from '@/lib/queue/contracts'
 import { emailsAlreadySent, markEmailsSent } from '@/lib/queue/email-sent-marker'
+import { recordEmailUsage } from '@/lib/usage/email-usage'
+
+import { getWorkerPayload } from '../runtime/payload'
 
 import { ProviderRateLimitedError, withTimeout } from '../runtime/provider-errors'
 
@@ -60,10 +63,7 @@ function normalizeRecipients(to: string | string[]): string[] {
   return Array.isArray(to) ? to : [to]
 }
 
-export const processEmailJob = async (
-  payload: EmailJobData,
-  context?: QueueJobContext,
-): Promise<EmailJobResult> => {
+export const processEmailJob = async (payload: EmailJobData, context?: QueueJobContext): Promise<EmailJobResult> => {
   const { to, subject, body, replyTo, from, headers } = payload
   const recipients = normalizeRecipients(to)
   const fromAddress = getFromAddress(from)
@@ -151,6 +151,8 @@ export const processEmailJob = async (
     to: recipients,
     messageId: data.id,
   })
+  // About an obec's event — on its overview of who mails how much. Resend's message id is the send's own.
+  if (payload.usage) await recordEmailUsage(await getWorkerPayload(), payload.usage, recipients.length, `email-${data.id}`)
 
   return {
     messageId: data.id,
@@ -265,5 +267,10 @@ export const processEmailBatchJob = async (
     sent: pending.length - rejected.length,
     rejected: rejected.length,
   })
+  // About an obec's event — on its overview of who mails how much. The first message id names the send.
+  const firstId = data.data?.[0]?.id
+  if (payload.usage && firstId) {
+    await recordEmailUsage(await getWorkerPayload(), payload.usage, pending.length - rejected.length, `email-batch-${firstId}`)
+  }
   return { sent: pending.length - rejected.length, skipped, rejected: rejected.length }
 }

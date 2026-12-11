@@ -13,6 +13,7 @@ import {
   getQueue,
 } from '@/lib/queue/queues'
 import { requiredRelationNumber } from '@/lib/relations'
+import { emailUsageOfEvent } from '@/lib/usage/email-usage'
 
 type RelId = number | { id: number }
 
@@ -107,6 +108,8 @@ export async function scheduleParticipantReminder(
     {
       to: user.email,
       ...reminder,
+      // On the obec's overview of who mails how much (lib/usage/email-usage).
+      usage: emailUsageOfEvent(event, 'reminder'),
     },
     // A full event's reminders all fall due together — behind anyone's own confirmation (BULK_PRIORITY).
     { jobId: participantJobId(registrationId), delay, priority: BULK_PRIORITY },
@@ -160,10 +163,7 @@ export async function rescheduleEventReminders(payload: Payload, event: EventFor
 
 /** The event was cancelled — nobody should get a reminder for it anymore. Takes the registration
  * ids rather than looking them up: after a consented hard delete the registrations are gone. */
-export async function cancelEventReminders(
-  eventId: number | string,
-  registrationIds: (number | string)[],
-): Promise<void> {
+export async function cancelEventReminders(eventId: number | string, registrationIds: (number | string)[]): Promise<void> {
   await removeJob(attendanceJobId(eventId))
   for (const registrationId of registrationIds) {
     await removeParticipantReminder(registrationId)
@@ -196,8 +196,7 @@ export async function restoreMissingReminders(
   }
   if (new Date(event.dateTime).getTime() - 24 * 60 * 60 * 1000 <= Date.now()) return restored
   for (const reg of approved) {
-    const present =
-      (await hasJob(participantJobId(reg.id), getEmailQueue())) || (await hasJob(participantJobId(reg.id)))
+    const present = (await hasJob(participantJobId(reg.id), getEmailQueue())) || (await hasJob(participantJobId(reg.id)))
     if (present) continue
     // Adds under its fixed id. Someone who wants no e-mail gets nothing, as when it was first planned.
     if ((await scheduleParticipantReminder(payload, reg.id, requiredRelationNumber(reg.user), event)) > 0) restored++
