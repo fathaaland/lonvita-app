@@ -29,7 +29,7 @@ const LISTING_POPULATE: PopulateType = {
     url: true,
     width: true,
     sizes: { display: { filename: true, url: true, width: true } },
-  } as PopulateType[string],
+  },
   organizations: { name: true, type: true, owner: true, avatarUrl: true, municipality: true },
 }
 
