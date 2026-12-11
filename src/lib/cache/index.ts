@@ -31,12 +31,24 @@ const entryKey = (namespace: CacheNamespace, key: string) => `cache:${namespace}
 
 type Entry<T> = { v: string; d: T }
 
-export async function cached<T>(
-  namespace: CacheNamespace,
-  key: string,
-  ttlSeconds: number,
-  load: () => Promise<T>,
-): Promise<T> {
+/** Loads under way in this process, by entry key. */
+const inFlight = new Map<string, Promise<unknown>>()
+
+/**
+ * Concurrent misses of one entry in one process share a single load — after a bump (invalidateCache)
+ * every request of a busy instance would otherwise run the same query at once. Across instances each
+ * still loads once, which is cheap for what lives here; a Redis lock would add a wait to every miss.
+ */
+export function cached<T>(namespace: CacheNamespace, key: string, ttlSeconds: number, load: () => Promise<T>): Promise<T> {
+  const id = entryKey(namespace, key)
+  const running = inFlight.get(id) as Promise<T> | undefined
+  if (running) return running
+  const loading = readThrough(namespace, key, ttlSeconds, load).finally(() => inFlight.delete(id))
+  inFlight.set(id, loading)
+  return loading
+}
+
+async function readThrough<T>(namespace: CacheNamespace, key: string, ttlSeconds: number, load: () => Promise<T>): Promise<T> {
   const redis = cacheRedis()
   if (!redis) return load()
 

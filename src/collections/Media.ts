@@ -62,6 +62,11 @@ export const Media: CollectionConfig = {
     // Formats every browser can display — e.g. a HEIC upload used to be stored as
     // application/octet-stream with no card crop, and then never rendered anywhere.
     mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
+    // The original is re-encoded, not stored as sent: sharp turns it upright by its EXIF orientation and
+    // drops the metadata (withMetadata stays off) — a phone photo's EXIF carries where it was taken, and
+    // the original is public on R2. The browser re-encodes only big photos (lib/image.ts lets a small JPEG
+    // through as is), and an API upload skips the browser altogether. Same cap as the browser's 2560 px.
+    resizeOptions: { width: 2560, height: 2560, fit: 'inside', withoutEnlargement: true },
     // Brief §4 "Nahrání fotografie k akci, s pevně daným ořezem pro přehledovou stránku" —
     // a fixed 16:10 crop (matches EventCard's aspect-[16/10]) so the overview grid never has
     // ragged/empty space. `crop`/`focalPoint` default to true, giving the uploader a cropper.

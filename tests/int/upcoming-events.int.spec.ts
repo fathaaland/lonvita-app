@@ -54,7 +54,13 @@ describe('The upcoming-events listing (GET /api/events/upcoming)', () => {
     const makeMuni = (name: string) =>
       payload.create({
         collection: 'municipalities',
-        data: { name: `Upcoming ${STAMP} ${name}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 } as never,
+        data: {
+          name: `Upcoming ${STAMP} ${name}`,
+          rulesForCreation: 'approved_organizers',
+          lat: 49.5661,
+          lng: 15.9403,
+          eventRadiusKm: 15,
+        } as never,
         overrideAccess: true,
       })
     muni = await makeMuni('A')
@@ -117,6 +123,27 @@ describe('The upcoming-events listing (GET /api/events/upcoming)', () => {
   it('answers an invalid filter with nothing rather than every municipality', async () => {
     const { ids: listed } = await list('?municipality=abc')
     expect(listed).toEqual([])
+  })
+
+  it('carries what an event card reads of its relations, and no more of them', async () => {
+    const res = await GET(new Request(`http://localhost/api/events/upcoming?municipality=${muni.id}`))
+    const { docs } = (await res.json()) as { docs: Record<string, unknown>[] }
+    const event = docs.find((d) => d.id === ids.published)!
+    const asId = (value: unknown) => (value && typeof value === 'object' ? (value as { id: unknown }).id : value)
+    // Still the related ids the card maps (queries mapEvent) …
+    expect(asId(event.organizer)).toBe(organizer.id)
+    expect(asId(event.municipality)).toBe(muni.id)
+    expect((event.categories as unknown[]).map(asId)).toEqual([category.id])
+    // … but not the related documents' other fields.
+    if (event.organizer && typeof event.organizer === 'object') {
+      expect(Object.keys(event.organizer as object)).not.toContain('email')
+      expect(Object.keys(event.organizer as object)).not.toContain('fullName')
+    }
+    if (event.municipality && typeof event.municipality === 'object') {
+      expect(Object.keys(event.municipality as object)).not.toContain('lat')
+    }
+    // The event's own fields are all there.
+    expect(event).toMatchObject({ title: expect.any(String), locationText: 'Náves', capacity: 10 })
   })
 
   it('is cacheable on the CDN', async () => {

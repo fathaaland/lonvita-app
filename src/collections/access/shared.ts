@@ -1,3 +1,4 @@
+import { sql } from '@payloadcms/db-postgres'
 import type { Access, FieldAccess, PayloadRequest, Where } from 'payload'
 import { relationKey } from '@/lib/relations'
 import { allForReq } from '@/lib/db-parallel'
@@ -159,8 +160,7 @@ export const perRequest = <T>(req: PayloadRequest, key: string, load: () => Prom
   return (context[key] ??= load()) as Promise<T>
 }
 
-const administeredIdsOf = (req: PayloadRequest, userId: number) =>
-  getAdministeredMunicipalityIds(req.payload, userId, req)
+const administeredIdsOf = (req: PayloadRequest, userId: number) => getAdministeredMunicipalityIds(req.payload, userId, req)
 
 /** Events `userId` runs or co-organizes, or that are in an obec they administer — their Spravovat pages. */
 const eventsManagedBy = (req: PayloadRequest, userId: number) =>
@@ -180,21 +180,27 @@ const eventsManagedBy = (req: PayloadRequest, userId: number) =>
   })
 
 /** Everyone registered (in any status) for an event `userId` manages — the people on their
- * Spravovat pages. */
+ * Spravovat pages. The distinct user ids straight from SQL: an obec admin manages every event of
+ * the obec, and building a document per registration (Payload's find) for thousands of rows only
+ * to keep their user id was the slowest part of reading a profile. In the request's transaction
+ * when it has one, so a registration it just wrote counts. */
 const registrantsManagedBy = (req: PayloadRequest, userId: number) =>
   perRequest(req, `profileAccess:registrants:${userId}`, async () => {
-    const eventIds = await eventsManagedBy(req, userId)
+    const eventIds = (await eventsManagedBy(req, userId)).map(Number).filter(Number.isInteger)
     if (eventIds.length === 0) return new Set<string>()
-    const registrations = await req.payload.find({
-      collection: 'registrations',
-      where: { and: [{ event: { in: eventIds } }, { deletedAt: { exists: false } }] },
-      select: { user: true },
-      depth: 0,
-      pagination: false,
-      overrideAccess: true,
-    })
-    return new Set(registrations.docs.map((r) => relationKey(r.user)))
+    const db = req.payload.db as unknown as {
+      drizzle: RawDb
+      sessions?: Record<string, { db?: RawDb }>
+    }
+    const session = req.transactionID ? db.sessions?.[String(await req.transactionID)]?.db : undefined
+    const { rows } = await (session ?? db.drizzle).execute(sql`
+      SELECT DISTINCT "user_id" FROM "registrations"
+      WHERE "event_id" = ANY(${`{${eventIds.join(',')}}`}::int[]) AND "deleted_at" IS NULL AND "user_id" IS NOT NULL
+    `)
+    return new Set(rows.map((row) => String(row.user_id)))
   })
+
+type RawDb = { execute: (query: unknown) => Promise<{ rows: { user_id: number | string }[] }> }
 
 /**
  * Whose profile (name, photo, home obec) someone may read — not a directory of every user:
