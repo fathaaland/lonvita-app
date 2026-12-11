@@ -1,4 +1,7 @@
+// @vitest-environment node
+// Node environment: the cover upload — Payload's file-type detection rejects jsdom's Uint8Array.
 import { getPayload, Payload } from 'payload'
+import sharp from 'sharp'
 import config from '@/payload.config'
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
@@ -18,6 +21,7 @@ describe('The upcoming-events listing (GET /api/events/upcoming)', () => {
   let otherMuni: { id: number }
   let category: { id: number }
   let organizer: { id: number }
+  let cover: { id: number }
   const ids: Record<string, number> = {}
 
   const makeEvent = async (name: string, data: Record<string, unknown>) => {
@@ -83,13 +87,24 @@ describe('The upcoming-events listing (GET /api/events/upcoming)', () => {
       })
     }
 
-    await makeEvent('published', {})
+    const jpeg = await sharp({ create: { width: 64, height: 32, channels: 3, background: '#3a7' } })
+      .jpeg()
+      .toBuffer()
+    cover = await payload.create({
+      collection: 'media',
+      data: { alt: 'Obálka' },
+      file: { data: jpeg, mimetype: 'image/jpeg', name: `upcoming-${STAMP}.jpg`, size: jpeg.length },
+      overrideAccess: true,
+    })
+
+    await makeEvent('published', { image: cover.id })
     await makeEvent('draft', { isDraft: true })
     await makeEvent('cancelled', { status: 'cancelled' })
     await makeEvent('other-obec', { municipality: otherMuni.id })
   })
 
   afterAll(async () => {
+    await payload.delete({ collection: 'media', id: cover.id, overrideAccess: true }).catch(() => {})
     await payload
       .delete({ collection: 'events', where: { municipality: { in: [muni.id, otherMuni.id] } }, overrideAccess: true })
       .catch(() => {})
@@ -142,6 +157,10 @@ describe('The upcoming-events listing (GET /api/events/upcoming)', () => {
     if (event.municipality && typeof event.municipality === 'object') {
       expect(Object.keys(event.municipality as object)).not.toContain('lat')
     }
+    // The cover's URLs — computed from filename and prefix, so a select without them nulls the URL.
+    const image = event.image as { url?: string | null; sizes?: { display?: { url?: string | null } } }
+    expect(image.url).toEqual(expect.stringContaining('upcoming-'))
+    expect(image.sizes?.display?.url).toEqual(expect.stringContaining('upcoming-'))
     // The event's own fields are all there.
     expect(event).toMatchObject({ title: expect.any(String), locationText: 'Náves', capacity: 10 })
   })

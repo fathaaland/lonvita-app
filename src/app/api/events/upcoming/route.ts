@@ -21,7 +21,15 @@ const LISTING_POPULATE: PopulateType = {
   users: { createdAt: true },
   municipalities: { name: true },
   'event-categories': { name: true },
-  media: { url: true, width: true, sizes: { display: { url: true, width: true } } },
+  // url is computed in an afterRead hook from filename and prefix (s3Storage generateFileURL): without
+  // them in the select it comes back null and every cover in the listing disappears.
+  media: {
+    filename: true,
+    prefix: true,
+    url: true,
+    width: true,
+    sizes: { display: { filename: true, url: true, width: true } },
+  } as PopulateType[string],
   organizations: { name: true, type: true, owner: true, avatarUrl: true, municipality: true },
 }
 
