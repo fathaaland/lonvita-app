@@ -1,8 +1,9 @@
-import { DelayedError, Worker } from 'bullmq'
+import { DelayedError, UnrecoverableError, Worker } from 'bullmq'
 
 import { logger, serializeError } from '@/lib/logger'
 import { runWithCorrelationId } from '@/lib/logger/correlation'
 import { workerOptions } from '@/lib/queue/options'
+import { isAllowedOnQueue, payloadProblem } from '@/lib/queue/payload-schemas'
 import { queueConnectionOptions } from '@/lib/valkey/client'
 
 import { APP_TIME_ZONE } from '@/lib/date'
@@ -52,6 +53,13 @@ export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), li
         await job.moveToDelayed(Date.now() + NEWER_JOB_RETRY_MS, token)
         throw new DelayedError()
       }
+      // A job on a dedicated queue it doesn't belong to, or a payload the processor can't work with
+      // (lib/queue/payload-schemas): failed for good, saying what's wrong — retrying changes neither.
+      if (!isAllowedOnQueue(queueName, job.data.jobType)) {
+        throw new UnrecoverableError(`Job type ${String(job.data.jobType)} does not belong on queue ${queueName}`)
+      }
+      const problem = payloadProblem(job.data)
+      if (problem) throw new UnrecoverableError(`Invalid ${String(job.data.jobType)} job: ${problem}`)
       // Re-enter the trace the web request started: everything the processors log from here
       // on carries the same correlationId as the HTTP request that enqueued the job, so a
       // failed e-mail on Railway lines up with the click on Vercel that asked for it.
@@ -62,6 +70,7 @@ export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), li
             jobId: job.id,
             attemptsMade: job.attemptsMade,
             attempts: job.opts.attempts,
+            enqueuedAt: job.timestamp,
           }),
         )
       const run = () =>
@@ -125,7 +134,8 @@ export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), li
   })
 
   worker.on('failed', (job, err) => {
-    const exhausted = job ? job.attemptsMade >= (job.opts?.attempts ?? 1) : undefined
+    // UnrecoverableError ends a job at once, whatever attempts it had left — as lost as an exhausted one.
+    const exhausted = job ? err.name === 'UnrecoverableError' || job.attemptsMade >= (job.opts?.attempts ?? 1) : undefined
     // Sentry hears of a job only once it's lost for good (a retry may still make it); no job data —
     // it carries addresses and texts.
     if (exhausted !== false) {

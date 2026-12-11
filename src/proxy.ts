@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { CURRENT_PATH_HEADER } from '@/lib/auth/redirect'
 import { acceptCorrelationId } from '@/lib/logger/correlation'
+import { isCrossSiteWrite } from '@/lib/security/cross-site'
 import {
   consumeRateLimit,
   getClientIp,
@@ -68,6 +69,16 @@ const rateLimited = async (request: NextRequest, correlationId: string): Promise
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const correlationId = acceptCorrelationId(request.headers.get('x-correlation-id')) ?? crypto.randomUUID()
+
+  // Before anything runs on the user's behalf (lib/security/cross-site).
+  if (isCrossSiteWrite(request.method, pathname, request.headers)) {
+    return applySecurityHeaders(
+      NextResponse.json(
+        { errors: [{ message: 'Požadavek z cizího webu byl odmítnut.' }], correlationId },
+        { status: 403, headers: { 'x-correlation-id': correlationId } },
+      ),
+    )
+  }
 
   const limitedResponse = await rateLimited(request, correlationId)
   if (limitedResponse) return applySecurityHeaders(limitedResponse)
