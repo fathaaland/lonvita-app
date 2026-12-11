@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -29,8 +30,8 @@ export async function POST(request: Request) {
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const parsed = exportRequestSchema.safeParse(await request.json().catch(() => null))
-  if (!parsed.success) return NextResponse.json({ error: 'Neplatný požadavek na export.' }, { status: 400 })
+  const parsed = await parseJsonBody(request, exportRequestSchema, { message: 'Neplatný požadavek na export.' })
+  if (!parsed.ok) return parsed.response
   const exportRequest = parsed.data
 
   const access = await canRequestExport(payload, user, exportRequest)

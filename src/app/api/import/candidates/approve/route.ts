@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { APIError, getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -23,10 +25,9 @@ export async function POST(request: Request) {
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as { ids?: unknown } | null
-  const ids = Array.isArray(body?.ids)
-    ? [...new Set(body.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
-    : []
+  const parsed = await parseJsonBody(request, z.object({ ids: z.array(z.unknown()).catch([]) }), { message: 'Vyberte akce k převzetí.' })
+  if (!parsed.ok) return parsed.response
+  const ids = [...new Set(parsed.data.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
   if (ids.length === 0)
     return NextResponse.json({ error: 'Vyberte akce k převzetí.' }, { status: 400 })
   if (ids.length > MAX_PER_REQUEST) {

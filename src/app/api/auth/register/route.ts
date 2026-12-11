@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -11,20 +13,22 @@ import { isValidEmail, isValidPassword } from '@/lib/validation'
 
 const CONSENT_VERSION = '1.0'
 
-type RegisterBody = {
-  email?: string
-  password?: string
-  passwordConfirm?: string
-  fullName?: string
+/** The form's shape — types and lengths; what the values must be is `validate` below. */
+const registerBodySchema = z.object({
+  email: z.string().max(254).optional(),
+  password: z.string().max(1024).optional(),
+  passwordConfirm: z.string().max(1024).optional(),
+  fullName: z.string().max(200).optional(),
   /** Picked on the map; omitted/null together with `noMunicipality: true` ("bez obce"). */
-  municipality?: string | null
-  noMunicipality?: boolean
-  consentAccepted?: boolean
+  municipality: z.union([z.string().max(20), z.number()]).nullish(),
+  noMunicipality: z.boolean().optional(),
+  consentAccepted: z.boolean().optional(),
   /** "Je mi alespoň 15 let" — required, recorded as an `age_15_plus` row in Consents. */
-  ageConfirmed?: boolean
-  marketingConsent?: boolean
-  turnstileToken?: string
-}
+  ageConfirmed: z.boolean().optional(),
+  marketingConsent: z.boolean().optional(),
+  turnstileToken: z.string().max(4096).nullish(),
+})
+type RegisterBody = z.infer<typeof registerBodySchema>
 
 const validate = (body: RegisterBody): string | null => {
   if (!isValidEmail(body.email)) {
@@ -52,7 +56,9 @@ const validate = (body: RegisterBody): string | null => {
 }
 
 export async function POST(request: Request) {
-  const body = (await request.json().catch(() => ({}))) as RegisterBody
+  const parsed = await parseJsonBody(request, registerBodySchema, { message: 'Please fill in the registration form.' })
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
   const validationError = validate(body)
   if (validationError) {
     logger.info('Registration rejected', {

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { commitTransaction, createLocalReq, getPayload, initTransaction, killTransaction, type CollectionSlug } from 'payload'
 
 import config from '@payload-config'
@@ -59,9 +61,12 @@ export async function POST(request: Request) {
   const { user } = await authUser(payload, request.headers)
   if (!user || user.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-  const body = (await request.json().catch(() => null)) as { collection?: unknown; id?: unknown } | null
-  const collection = body?.collection
-  const id = Number(body?.id)
+  const parsed = await parseJsonBody(request, z.object({ collection: z.unknown(), id: z.unknown() }), {
+    message: 'Tohle natrvalo smazat nejde.',
+  })
+  if (!parsed.ok) return parsed.response
+  const { collection } = parsed.data
+  const id = Number(parsed.data.id)
   if (!isForceDeletable(collection)) return NextResponse.json({ error: 'Tohle natrvalo smazat nejde.' }, { status: 400 })
   if (!(id > 0)) return NextResponse.json({ error: 'Chybí platné ID.' }, { status: 400 })
   if (collection === 'users' && id === Number(user.id)) {

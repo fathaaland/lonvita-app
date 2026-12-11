@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -53,8 +55,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const admin = await superadmin(request)
   if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const body = (await request.json().catch(() => null)) as { queue?: unknown } | null
-  const name = typeof body?.queue === 'string' ? body.queue : ''
+  const parsed = await parseJsonBody(request, z.object({ queue: z.string().catch('') }).catch({ queue: '' }), { allowEmpty: true })
+  const name = parsed.ok ? parsed.data.queue : ''
   if (!Object.hasOwn(QUEUES, name)) {
     return NextResponse.json(
       { error: `Neznámá fronta. Povolené: ${Object.keys(QUEUES).join(', ')}` },

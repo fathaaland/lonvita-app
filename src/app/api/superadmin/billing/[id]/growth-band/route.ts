@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
@@ -21,11 +23,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!Number.isInteger(municipalityId) || municipalityId <= 0) {
     return NextResponse.json({ error: 'Neplatná obec.' }, { status: 400 })
   }
-  const body = (await request.json().catch(() => null)) as { decision?: unknown } | null
-  const decision = body?.decision
-  if (decision !== 'approve' && decision !== 'reject') {
-    return NextResponse.json({ error: 'Rozhodnutí musí být approve nebo reject.' }, { status: 400 })
-  }
+  const parsed = await parseJsonBody(request, z.object({ decision: z.enum(['approve', 'reject']) }), {
+    message: 'Rozhodnutí musí být approve nebo reject.',
+  })
+  if (!parsed.ok) return parsed.response
+  const { decision } = parsed.data
 
   try {
     const result = await decideGrowthBand(payload, municipalityId, decision, Number(user.id))

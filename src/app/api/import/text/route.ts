@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { z } from 'zod'
+import { parseJsonBody } from '@/lib/api/body'
 import { NextResponse } from 'next/server'
 import { withIdempotency } from '@/lib/idempotency'
 import { getPayload } from 'payload'
@@ -28,12 +30,15 @@ async function queueText(request: Request) {
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as {
-    municipalityId?: unknown
-    text?: unknown
-  } | null
-  const municipalityId = String(body?.municipalityId ?? '')
-  const text = typeof body?.text === 'string' ? body.text.trim() : ''
+  const parsed = await parseJsonBody(
+    request,
+    z.object({ municipalityId: z.union([z.string(), z.number()]).catch(''), text: z.string().catch('') }),
+    // The text's own limit is checked below, with its message; this only bounds the bytes (UTF-8).
+    { message: 'Vložte text programu s akcemi.', maxBytes: IMPORT_LIMITS.textMaxChars * 4 + 4096 },
+  )
+  if (!parsed.ok) return parsed.response
+  const municipalityId = String(parsed.data.municipalityId)
+  const text = parsed.data.text.trim()
   if (text.length < MIN_TEXT_LENGTH)
     return NextResponse.json({ error: 'Vložte text programu s akcemi.' }, { status: 400 })
   if (text.length > IMPORT_LIMITS.textMaxChars) {
