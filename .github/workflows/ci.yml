@@ -40,6 +40,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      # Prettier on the files the pull request touches (.prettierrc.json) — the pre-commit hook formats
+      # them already; this catches a commit made without it. The checkout is the merge with the base
+      # branch, so the diff against the base's tip is exactly the pull request's change.
+      - name: Changed files are formatted
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          git diff --name-only --diff-filter=ACMR -z "origin/$BASE_REF" HEAD \
+            | xargs -0 --no-run-if-empty pnpm exec prettier --check --ignore-unknown --no-error-on-unmatched-pattern
       # A migration that deletes data (DROP TABLE/COLUMN, TRUNCATE, DELETE FROM in up()) needs the
       # `destructive-ok` label on the pull request — see the script for the two-step rule behind it.
       - name: Migrations that delete data are labelled
@@ -139,6 +150,66 @@ jobs:
             git status --porcelain src/migrations
             exit 1
           fi
+
+  # The app as a browser sees it: built, started against a migrated and seeded database, and driven by
+  # Playwright through sign-in (tests/e2e/smoke.e2e.spec.ts). Catches what the integration tests can't — a page
+  # that doesn't hydrate, a redirect loop, a broken client bundle. Turnstile stays off (no keys).
+  e2e-smoke:
+    name: E2E smoke
+    # Pinned: Playwright 1.58 has no browser build for Ubuntu 26.04, which ubuntu-latest became. Move it on
+    # together with a Playwright that supports the newer image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: payload
+          POSTGRES_PASSWORD: payload
+          POSTGRES_DB: lonvita_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U payload -d lonvita_e2e"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      valkey:
+        image: valkey/valkey:9.0-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URI: postgresql://payload:payload@localhost:5432/lonvita_e2e
+      PAYLOAD_SECRET: ci-only-secret-not-used-anywhere-else
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      REDIS_URL: redis://localhost:6379
+      RESEND_API_KEY: re_ci_not_a_real_key
+      RESEND_FROM_EMAIL: noreply@lonvita.test
+      S3_BUCKET: lonvita-media
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: ci
+      S3_SECRET_ACCESS_KEY: ci
+      E2E_SERVER: start
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The version comes from package.json's packageManager — giving it here too fails the action.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm payload migrate
+      - run: pnpm db:seed
+      - run: pnpm run build
+      - run: pnpm test:e2e tests/e2e/smoke.e2e.spec.ts
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
 
   # The files run one after another inside a job (vitest.config.mts: fileParallelism off, they share a
   # database), so the suite is split across parallel jobs instead — each with its own Postgres, Valkey

@@ -19,7 +19,7 @@ export default defineConfig({
      parallel workers race for that compile time and produce flaky timing, not real bugs. */
   workers: 1,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
-  reporter: 'html',
+  reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'html',
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('/')`. */
@@ -34,9 +34,11 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], channel: 'chromium' },
     },
   ],
+  // CI (E2E_SERVER=start) runs the production build it just made; locally the dev server, reused if up.
   webServer: {
-    command: 'pnpm dev',
-    reuseExistingServer: true,
+    command: process.env.E2E_SERVER === 'start' ? 'pnpm start' : 'pnpm dev',
+    reuseExistingServer: !process.env.CI,
     url: 'http://localhost:3000',
+    timeout: 180_000,
   },
 })

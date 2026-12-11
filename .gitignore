@@ -69,3 +69,4 @@ node_modules/
 
 # graphify
 graphify-out/
+/loadtest/e2e/data.json
