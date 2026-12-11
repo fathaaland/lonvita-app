@@ -47,27 +47,22 @@ export const emptyTotals = (): UsageTotals => ({
 })
 
 /** The start of the calendar month `now` falls in, in Prague. */
-export const pragueMonthStart = (now: Date): Date =>
-  new Date(pragueWallTimeToIso(`${pragueToday(now).slice(0, 7)}-01`, null))
+export const pragueMonthStart = (now: Date): Date => new Date(pragueWallTimeToIso(`${pragueToday(now).slice(0, 7)}-01`, null))
 
 /** Whether the platform's admins switched AI reads off for everybody (ImportSettings). */
 export async function isAiSwitchedOff(payload: Payload): Promise<boolean> {
-  const settings = await payload
-    .findGlobal({ slug: 'import-settings', depth: 0, overrideAccess: true })
-    .catch(() => null)
+  const settings = await payload.findGlobal({ slug: 'import-settings', depth: 0, overrideAccess: true }).catch(() => null)
   return settings?.aiEnabled === false
 }
 
 const REFUSALS = {
   token_cap: TOKEN_CAP_MESSAGE,
-  suspended:
-    'Služby obce jsou pozastavené — čtou se jen kalendáře iCal a strukturovaná data.',
-  disabled:
-    'Zpracování pomocí AI je dočasně vypnuté — zatím se čtou jen kalendáře iCal a strukturovaná data.',
-  unpriced:
-    'Zpracování pomocí AI je dočasně mimo provoz — zatím se čtou jen kalendáře iCal a strukturovaná data.',
-  not_subscribed:
-    'Obec nemá objednané zpracování pomocí AI — čtou se jen kalendáře iCal a strukturovaná data.',
+  suspended: 'Služby obce jsou pozastavené — čtou se jen kalendáře iCal a strukturovaná data.',
+  disabled: 'Zpracování pomocí AI je dočasně vypnuté — zatím se čtou jen kalendáře iCal a strukturovaná data.',
+  unpriced: 'Zpracování pomocí AI je dočasně mimo provoz — zatím se čtou jen kalendáře iCal a strukturovaná data.',
+  not_subscribed: 'Obec nemá objednané zpracování pomocí AI — čtou se jen kalendáře iCal a strukturovaná data.',
+  runs_used_up:
+    'Obec vyčerpala roční počet načtení akcí pomocí AI — čtou se jen kalendáře iCal a strukturovaná data. Další načtení objedná admin obce v Nastavení → Služby a náklady.',
 } as const
 
 /** Why the AI isn't asked — the obec not paying for it, its limit, the platform's switch, a model with no price — not the
@@ -78,6 +73,7 @@ export const isAiHeldBack = (error: unknown): boolean =>
     error.code === 'disabled' ||
     error.code === 'unpriced' ||
     error.code === 'not_subscribed' ||
+    error.code === 'runs_used_up' ||
     error.code === 'not_configured' ||
     // Our API key or model, not the web (lib/import/ai isConfigurationError).
     error.code === 'misconfigured')
@@ -89,10 +85,12 @@ export type AiRefusal = keyof typeof REFUSALS
  * hide what the imports cost us — so it isn't called at all. */
 export async function aiRefusalFor(
   payload: Payload,
-  municipality: { aiEnabled: boolean; suspended: boolean },
+  municipality: { aiEnabled: boolean; suspended: boolean; runsLeft: number },
 ): Promise<AiRefusal | null> {
   if (municipality.suspended) return 'suspended'
   if (!municipality.aiEnabled) return 'not_subscribed'
+  // The year's reads used up (lib/billing/scraping-runs) — until a bigger package or a top-up.
+  if (municipality.runsLeft <= 0) return 'runs_used_up'
   if (await isAiSwitchedOff(payload)) return 'disabled'
   // Both the page model and the PDF/image one — a run may call either.
   const unpriced = importModels().filter((model) => !getUsagePricing('anthropic', model))
@@ -149,8 +147,7 @@ export function meterAi<D extends MeteredAi>(
     totals.aiCalls++
     totals.inputTokens += call.inputTokens
     totals.outputTokens += call.outputTokens
-    totals.costUsd +=
-      computeUsageCost(usage, getUsagePricing('anthropic', call.model))?.costUsd ?? 0
+    totals.costUsd += computeUsageCost(usage, getUsagePricing('anthropic', call.model))?.costUsd ?? 0
     await recordUsageEvent(payload, {
       municipalityId: attribution.municipality,
       organizationId: attribution.organization,
@@ -184,9 +181,7 @@ export function meterAi<D extends MeteredAi>(
     },
     ...(deps.extractPosterWithAi
       ? {
-          extractPosterWithAi: async (
-            ...[image, event, context]: Parameters<typeof extractPosterDetailsWithAi>
-          ) => {
+          extractPosterWithAi: async (...[image, event, context]: Parameters<typeof extractPosterDetailsWithAi>) => {
             check()
             const left = maxInputTokens - spentBefore - totals.inputTokens
             return deps.extractPosterWithAi!(image, event, {
@@ -202,11 +197,7 @@ export function meterAi<D extends MeteredAi>(
 
 /** What the AI has cost reading `sourceId` since the month began (Prague), in USD — every call on the
  * ledger, the failed ones' zero included. */
-export async function sourceSpendThisMonthUsd(
-  payload: Payload,
-  sourceId: number,
-  now: Date,
-): Promise<number> {
+export async function sourceSpendThisMonthUsd(payload: Payload, sourceId: number, now: Date): Promise<number> {
   const monthStart = pragueWallTimeToIso(`${pragueToday(now).slice(0, 7)}-01`, '00:00')
   const { docs } = await payload.find({
     collection: 'usage-events',

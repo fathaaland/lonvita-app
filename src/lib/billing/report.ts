@@ -2,10 +2,7 @@ import { sql } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 
 import { relationNumber } from '@/lib/relations'
-import {
-  getMunicipalityServices,
-  type MunicipalityServices,
-} from '@/lib/services/municipality-services'
+import { getMunicipalityServices, type MunicipalityServices } from '@/lib/services/municipality-services'
 
 import { listActiveUserSnapshots, type ActiveUserSnapshot } from './active-users'
 import { PACKAGE_LABELS } from './catalog'
@@ -109,6 +106,7 @@ export type BillingSettingsOfObec = {
   importAiEnabled: boolean
   scrapingPackage: string
   scrapingMaxSourcesOverride: number | null
+  scrapingRunsOverride: number | null
   scrapingMaxInputTokensOverride: number | null
 }
 
@@ -123,11 +121,7 @@ export type BillingDetail = {
   audit: BillingAuditEntry[]
 }
 
-export async function billingDetailOf(
-  payload: Payload,
-  municipalityId: number,
-  now: Date,
-): Promise<BillingDetail> {
+export async function billingDetailOf(payload: Payload, municipalityId: number, now: Date): Promise<BillingDetail> {
   const m = await payload.findByID({
     collection: 'municipalities',
     id: municipalityId,
@@ -172,10 +166,9 @@ export async function billingDetailOf(
 
   const people = await namesOf(payload, [
     ...new Set(
-      [
-        ...sources.docs.map((s) => relationNumber(s.createdBy)),
-        ...audit.docs.map((a) => relationNumber(a.actor)),
-      ].filter((id): id is number => id !== null),
+      [...sources.docs.map((s) => relationNumber(s.createdBy)), ...audit.docs.map((a) => relationNumber(a.actor))].filter(
+        (id): id is number => id !== null,
+      ),
     ),
   ])
   const sourceLabel = new Map(sources.docs.map((s) => [s.id, s.label || s.url]))
@@ -207,6 +200,7 @@ export async function billingDetailOf(
       importAiEnabled: m.importAiEnabled === true,
       scrapingPackage: m.scrapingPackage ?? 's',
       scrapingMaxSourcesOverride: m.scrapingMaxSourcesOverride ?? null,
+      scrapingRunsOverride: m.scrapingRunsOverride ?? null,
       scrapingMaxInputTokensOverride: m.scrapingMaxInputTokensOverride ?? null,
     },
     services,
@@ -324,11 +318,7 @@ export async function sourcesSetUpIn(payload: Payload, from: Date, to: Date): Pr
 }
 
 /** Every obec for one month — the overview in the superadmin panel and its CSV export. */
-export async function billingRowsFor(
-  payload: Payload,
-  month: string,
-  now: Date,
-): Promise<BillingRow[]> {
+export async function billingRowsFor(payload: Payload, month: string, now: Date): Promise<BillingRow[]> {
   const { from, to } = monthRange(month)
   // A past month is priced as it stood at its end — its licence, packages and prices — not as today.
   const asOf = new Date(Math.min(now.getTime(), to.getTime() - 1))
@@ -354,10 +344,7 @@ export async function billingRowsFor(
     payload.find({
       collection: 'import-runs',
       where: {
-        and: [
-          { startedAt: { greater_than_equal: from.toISOString() } },
-          { startedAt: { less_than: to.toISOString() } },
-        ],
+        and: [{ startedAt: { greater_than_equal: from.toISOString() } }, { startedAt: { less_than: to.toISOString() } }],
       },
       select: { municipality: true, inputTokens: true, outputTokens: true },
       depth: 0,
@@ -367,9 +354,7 @@ export async function billingRowsFor(
     sourcesSetUpIn(payload, from, to),
     importAiCostUsd(payload, from, to),
   ])
-  const snapshotBy = new Map(
-    snapshots.docs.map((s) => [relationNumber(s.municipality), s.activeUsers]),
-  )
+  const snapshotBy = new Map(snapshots.docs.map((s) => [relationNumber(s.municipality), s.activeUsers]))
   const runsBy = new Map<number, { runs: number; input: number; output: number }>()
   for (const r of runs.docs) {
     const id = relationNumber(r.municipality)
@@ -463,7 +448,7 @@ const CSV_COLUMNS: [keyof BillingRow, string][] = [
   ['yearlyTotalCzk', 'Celkem Kč/rok bez DPH'],
 ]
 
-const csvCell = (value: unknown): string => {
+export const csvCell = (value: unknown): string => {
   if (value === null || value === undefined) return ''
   if (typeof value === 'boolean') return value ? 'ano' : 'ne'
   // Czech Excel reads "12.5" as a date or text — the decimal separator is a comma.

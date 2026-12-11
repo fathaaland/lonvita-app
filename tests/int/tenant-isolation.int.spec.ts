@@ -39,8 +39,10 @@ const RULES: Record<string, Rule> = {
   'active-user-snapshots': { kind: 'platform' },
   'audit-log': { kind: 'platform' },
   'auth-identities': { kind: 'platform' },
+  'email-usage': { kind: 'platform' },
   'legal-requirements': { kind: 'platform' },
   outbox: { kind: 'platform' },
+  'package-orders': { kind: 'platform' },
   'security-events': { kind: 'platform' },
   'sms-messages': { kind: 'platform' },
   'system-logs': { kind: 'platform' },
@@ -108,22 +110,40 @@ describe('Tenant isolation — every collection, every operation', () => {
       overrideAccess: true,
     })) as TestUser
     userIds.push(u.id)
-    await payload.create({ collection: 'profiles', data: { user: u.id, fullName: `Tenancy ${name}` } as never, overrideAccess: true })
+    await payload.create({
+      collection: 'profiles',
+      data: { user: u.id, fullName: `Tenancy ${name}` } as never,
+      overrideAccess: true,
+    })
     return u
   }
 
   const makeWorld = async (label: string): Promise<World> => {
     const obec = await payload.create({
       collection: 'municipalities',
-      data: { name: `Tenancy ${label} ${STAMP}`, lat: 49.4, lng: 15.2, eventRadiusKm: 15, rulesForCreation: 'approved_organizers' },
+      data: {
+        name: `Tenancy ${label} ${STAMP}`,
+        lat: 49.4,
+        lng: 15.2,
+        eventRadiusKm: 15,
+        rulesForCreation: 'approved_organizers',
+      },
       overrideAccess: true,
     })
     obecIds.push(obec.id)
     const admin = await makeUser(`${label}-admin`)
     const organizer = await makeUser(`${label}-organizer`)
     const resident = await makeUser(`${label}-resident`)
-    await payload.create({ collection: 'user-roles', data: { user: admin.id, municipality: obec.id, role: 'municipality_admin' }, overrideAccess: true })
-    await payload.create({ collection: 'user-roles', data: { user: organizer.id, municipality: obec.id, role: 'organizer' }, overrideAccess: true })
+    await payload.create({
+      collection: 'user-roles',
+      data: { user: admin.id, municipality: obec.id, role: 'municipality_admin' },
+      overrideAccess: true,
+    })
+    await payload.create({
+      collection: 'user-roles',
+      data: { user: organizer.id, municipality: obec.id, role: 'organizer' },
+      overrideAccess: true,
+    })
     const event = await payload.create({
       collection: 'events',
       data: {
@@ -165,8 +185,22 @@ describe('Tenant isolation — every collection, every operation', () => {
       attendanceStatus: 'not_marked',
     })
     const feedback = await db('event-feedback', { registration: registration.id, satisfactionRating: 5 })
-    await db('volunteer-ratings', { registration: registration.id, event: event.id, eventTitle: title, volunteer: resident.id, ratedBy: admin.id, rating: 5 })
-    await db('volunteer-invitations', { event: event.id, eventTitle: title, volunteer: resident.id, invitedBy: admin.id, status: 'pending', kind: 'invitation' })
+    await db('volunteer-ratings', {
+      registration: registration.id,
+      event: event.id,
+      eventTitle: title,
+      volunteer: resident.id,
+      ratedBy: admin.id,
+      rating: 5,
+    })
+    await db('volunteer-invitations', {
+      event: event.id,
+      eventTitle: title,
+      volunteer: resident.id,
+      invitedBy: admin.id,
+      status: 'pending',
+      kind: 'invitation',
+    })
     await db('review-complaints', {
       reviewType: 'event-feedback',
       eventFeedback: feedback.id,
@@ -263,7 +297,9 @@ describe('Tenant isolation — every collection, every operation', () => {
 
   beforeAll(async () => {
     payload = await getPayload({ config: await config })
-    categoryId = (await payload.create({ collection: 'event-categories', data: { name: `Tenancy category ${STAMP}` }, overrideAccess: true })).id
+    categoryId = (
+      await payload.create({ collection: 'event-categories', data: { name: `Tenancy category ${STAMP}` }, overrideAccess: true })
+    ).id
     victim = await makeWorld('victim')
     attacker = await makeWorld('attacker')
     outsider = await makeUser('outsider')
@@ -305,7 +341,10 @@ describe('Tenant isolation — every collection, every operation', () => {
     const slugs: string[] = payload.config.collections.map((c) => c.slug).filter((slug) => !slug.startsWith('payload-'))
     const unclassified = slugs.filter((slug) => !(slug in RULES))
     expect(unclassified, 'classify the new collection in RULES (tests/int/tenant-isolation.int.spec.ts)').toEqual([])
-    expect(Object.keys(RULES).filter((slug) => !slugs.includes(slug)), 'RULES names a collection that no longer exists').toEqual([])
+    expect(
+      Object.keys(RULES).filter((slug) => !slugs.includes(slug)),
+      'RULES names a collection that no longer exists',
+    ).toEqual([])
   })
 
   it("obec A has a row of every obec's and person's collection — nothing is checked against an empty table", async () => {
@@ -350,7 +389,7 @@ describe('Tenant isolation — every collection, every operation', () => {
     expect(leaks).toEqual([])
   })
 
-  it("obec collections: a user of obec B never reads, changes or deletes a row of obec A — except where a reason is given", async () => {
+  it('obec collections: a user of obec B never reads, changes or deletes a row of obec A — except where a reason is given', async () => {
     const leaks: string[] = []
     for (const [slug, rule] of Object.entries(RULES)) {
       if (rule.kind !== 'obec') continue
@@ -396,7 +435,7 @@ describe('Tenant isolation — every collection, every operation', () => {
     expect(leaks).toEqual([])
   })
 
-  it("nobody of obec B files a row under obec A — a role, an import source, a pool invitation", async () => {
+  it('nobody of obec B files a row under obec A — a role, an import source, a pool invitation', async () => {
     const attempts: [string, Record<string, unknown>][] = [
       ['user-roles', { user: attacker.admin.id, municipality: victim.obec.id, role: 'municipality_admin' }],
       ['user-roles', { user: attacker.organizer.id, municipality: victim.obec.id, role: 'organizer' }],

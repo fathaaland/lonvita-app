@@ -73,6 +73,7 @@ import * as migration_20261206_170814_favorites from './20261206_170814_favorite
 import * as migration_20261207_160000_profile_photo_alt_without_name from './20261207_160000_profile_photo_alt_without_name';
 import * as migration_20261207_170000_admin_totp from './20261207_170000_admin_totp';
 import * as migration_20261207_213718_notification_about_users from './20261207_213718_notification_about_users';
+import * as migration_20261211_150535_package_orders_email_usage from './20261211_150535_package_orders_email_usage';
 
 export const migrations = [
   {
@@ -448,6 +449,11 @@ export const migrations = [
   {
     up: migration_20261207_213718_notification_about_users.up,
     down: migration_20261207_213718_notification_about_users.down,
-    name: '20261207_213718_notification_about_users'
+    name: '20261207_213718_notification_about_users',
+  },
+  {
+    up: migration_20261211_150535_package_orders_email_usage.up,
+    down: migration_20261211_150535_package_orders_email_usage.down,
+    name: '20261211_150535_package_orders_email_usage'
   },
 ];

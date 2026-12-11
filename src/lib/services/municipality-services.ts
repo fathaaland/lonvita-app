@@ -14,6 +14,7 @@ import { licenceQuote } from '@/lib/billing/licence-price'
 import { licencePeriodOf } from '@/lib/billing/period'
 import { billingStatusOf, nextBillingStepAt, type BillingStatus } from '@/lib/billing/status'
 import { scrapingLimitsOf } from '@/lib/billing/scraping'
+import { scrapingRunsUsageOf } from '@/lib/billing/scraping-runs'
 import { countSmsParts, smsHardLimitOf, smsQuotaOf } from '@/lib/billing/sms'
 
 /**
@@ -89,6 +90,10 @@ export type MunicipalityServices = {
     enabledSources: number
     totalSources: number
     maxInputTokensPerRun: number
+    /** Reads with the AI this licence year (lib/billing/scraping-runs): the package's plus top-ups. */
+    runsQuota: number
+    runsUsed: number
+    runsTopup: number
     /** What the package itself allows (the platform may allow more, at no extra price). */
     packageMaxSources: number
     yearlyPriceCzk: number | null
@@ -145,10 +150,11 @@ export async function getMunicipalityServices(
     overrideAccess: true,
   })) as BillingDoc
   const period = licencePeriodOf(m, now)
-  const [activeUsers, smsUsed, scraping, sources] = await Promise.all([
+  const [activeUsers, smsUsed, scraping, runs, sources] = await Promise.all([
     countActiveUsers(payload, municipalityId, now),
     countSmsParts(payload, municipalityId, period.start, period.end),
     scrapingLimitsOf(payload, municipalityId, { catalog }),
+    scrapingRunsUsageOf(payload, municipalityId, now, { catalog }),
     payload.find({
       collection: 'event-sources',
       // The obec's and its organizers' — all on its package.
@@ -226,6 +232,9 @@ export async function getMunicipalityServices(
       enabledSources,
       totalSources: sources.docs.length,
       maxInputTokensPerRun: scraping.maxInputTokensPerRun,
+      runsQuota: runs.quota,
+      runsUsed: runs.used,
+      runsTopup: runs.topupRuns,
       packageMaxSources: catalog.scrapingPackages[scraping.package].maxSources,
       yearlyPriceCzk: scrapingPrice,
       freeThisYear: scrapingFree,
@@ -233,9 +242,7 @@ export async function getMunicipalityServices(
       cheaperPackage: cheaperScrapingPackage(catalog, scraping.package, enabledSources),
     },
     yearlyTotalCzk:
-      quote.priceCzk === null
-        ? null
-        : quote.priceCzk + (smsEnabled ? smsPrice : 0) + (scraping.enabled ? scrapingPrice : 0),
+      quote.priceCzk === null ? null : quote.priceCzk + (smsEnabled ? smsPrice : 0) + (scraping.enabled ? scrapingPrice : 0),
   }
 }
 

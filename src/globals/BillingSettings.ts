@@ -3,8 +3,7 @@ import type { Field, GlobalAfterChangeHook, GlobalConfig } from 'payload'
 import { writeAuditLog } from '@/collections/shared/auditLog'
 import { DEFAULT_CATALOG, PACKAGE_KEYS } from '@/lib/billing/catalog'
 
-const platformAdmin = ({ req }: { req: { user?: { role?: string | null } | null } }) =>
-  req.user?.role === 'admin'
+const platformAdmin = ({ req }: { req: { user?: { role?: string | null } | null } }) => req.user?.role === 'admin'
 
 const amount = (name: string, defaultValue: number, max?: number): Field => ({
   name,
@@ -90,9 +89,19 @@ export const BillingSettings: GlobalConfig = {
     amount('smsOverageCapPercent', DEFAULT_CATALOG.smsOverageCapPercent, 200),
     packageGroup('scrapingPackages', (key) => [
       amount('maxSources', DEFAULT_CATALOG.scrapingPackages[key].maxSources),
+      amount('runsPerYear', DEFAULT_CATALOG.scrapingPackages[key].runsPerYear),
       amount('yearlyPriceCzk', DEFAULT_CATALOG.scrapingPackages[key].yearlyPriceCzk),
     ]),
     amount('sourceSetupFeeCzk', DEFAULT_CATALOG.sourceSetupFeeCzk),
+    {
+      // Extra reads an obec may buy for the rest of its licence year (lib/billing/package-orders).
+      name: 'scrapingRunsTopup',
+      type: 'group',
+      fields: [
+        amount('runs', DEFAULT_CATALOG.scrapingRunsTopup.runs),
+        amount('priceCzk', DEFAULT_CATALOG.scrapingRunsTopup.priceCzk),
+      ],
+    },
     amount('maxInputTokensPerRun', DEFAULT_CATALOG.maxInputTokensPerRun),
     amount('scrapingCostAlertUsdPerSource', DEFAULT_CATALOG.scrapingCostAlertUsdPerSource),
     // No longer sold (Ceník 2027) — unused; dropped by a later migration (code first, migration second).

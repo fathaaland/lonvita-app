@@ -20,12 +20,7 @@ import {
   type BillingRow,
 } from '@/integrations/payload/billing-queries'
 import { PayloadApiError } from '@/integrations/payload/client'
-import {
-  catalogFrom,
-  PACKAGE_KEYS,
-  PACKAGE_LABELS,
-  type BillingCatalog,
-} from '@/lib/billing/catalog'
+import { catalogFrom, PACKAGE_KEYS, PACKAGE_LABELS, type BillingCatalog } from '@/lib/billing/catalog'
 import { pragueMonthKey } from '@/lib/billing/period'
 import { BILLING_STATUS_LABELS } from '@/lib/billing/status'
 
@@ -65,8 +60,7 @@ function Amount({
           setText(e.target.value)
           const raw = e.target.value.replace(',', '.').replace(/\s/g, '')
           if (raw === '' && allowEmpty) onChange(null)
-          else if (raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0)
-            onChange(Number(raw))
+          else if (raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0) onChange(Number(raw))
         }}
         className="h-10"
       />
@@ -106,27 +100,17 @@ function CatalogEditor() {
       await saveBillingCatalog(catalog)
       toast.success('Ceník uložen.')
     } catch (error) {
-      toast.error(
-        error instanceof PayloadApiError && error.status < 500
-          ? error.message
-          : 'Ceník se nepodařilo uložit.',
-      )
+      toast.error(error instanceof PayloadApiError && error.status < 500 ? error.message : 'Ceník se nepodařilo uložit.')
     } finally {
       setSaving(false)
     }
   }
 
-  const setSms = (
-    k: (typeof PACKAGE_KEYS)[number],
-    patch: Partial<BillingCatalog['smsPackages']['s']>,
-  ) =>
+  const setSms = (k: (typeof PACKAGE_KEYS)[number], patch: Partial<BillingCatalog['smsPackages']['s']>) =>
     update({
       smsPackages: { ...catalog.smsPackages, [k]: { ...catalog.smsPackages[k], ...patch } },
     })
-  const setScraping = (
-    k: (typeof PACKAGE_KEYS)[number],
-    patch: Partial<BillingCatalog['scrapingPackages']['s']>,
-  ) =>
+  const setScraping = (k: (typeof PACKAGE_KEYS)[number], patch: Partial<BillingCatalog['scrapingPackages']['s']>) =>
     update({
       scrapingPackages: {
         ...catalog.scrapingPackages,
@@ -134,7 +118,8 @@ function CatalogEditor() {
       },
     })
 
-  const setTier = (i: number, patch: Partial<BillingCatalog['licenceTiers'][number]>) => update({ licenceTiers: tiers.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
+  const setTier = (i: number, patch: Partial<BillingCatalog['licenceTiers'][number]>) =>
+    update({ licenceTiers: tiers.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
 
   return (
     <Card>
@@ -142,16 +127,16 @@ function CatalogEditor() {
         <div>
           <p className="font-bold">Ceník balíčků</p>
           <p className="text-sm text-muted-foreground">
-            Interní — obcím se ceny neukazují. Všechny ceny jsou bez DPH. Změna platí hned pro všechny
-            obce bez individuální ceny a zapíše se do auditu.
+            Interní — obcím se ceny neukazují. Všechny ceny jsou bez DPH. Změna platí hned pro všechny obce bez individuální ceny
+            a zapíše se do auditu.
           </p>
         </div>
 
         <div className="space-y-2">
           <p className="font-semibold text-sm">Licence podle počtu obyvatel (Kč/rok, bez DPH)</p>
           <p className="text-xs text-muted-foreground">
-            Cena prázdná = individuálně (platí individuální cena obce). Spodní hranice je interní — pod ni jen s
-            vyplněnou výjimkou u obce.
+            Cena prázdná = individuálně (platí individuální cena obce). Spodní hranice je interní — pod ni jen s vyplněnou
+            výjimkou u obce.
           </p>
           {/* Six columns of numbers don't fit a phone — the table scrolls, not the page. */}
           <div className="-mx-1 overflow-x-auto p-1">
@@ -283,15 +268,21 @@ function CatalogEditor() {
         </div>
 
         <div className="space-y-2">
-          <p className="font-semibold text-sm">Scraping balíčky (max. zdrojů, Kč/rok bez DPH)</p>
+          <p className="font-semibold text-sm">Scraping balíčky (max. zdrojů, načtení za rok, Kč/rok bez DPH)</p>
           {PACKAGE_KEYS.map((k) => (
-            <div key={k} className="grid grid-cols-[3rem_1fr_1fr] gap-2 items-end">
+            <div key={k} className="grid grid-cols-[3rem_1fr_1fr_1fr] gap-2 items-end">
               <span className="text-sm font-semibold pb-2.5">{PACKAGE_LABELS[k]}</span>
               <Amount
                 id={`scr-max-${k}`}
                 label={k === 's' ? 'Zdrojů' : undefined}
                 value={catalog.scrapingPackages[k].maxSources}
                 onChange={(v) => setScraping(k, { maxSources: v ?? 0 })}
+              />
+              <Amount
+                id={`scr-runs-${k}`}
+                label={k === 's' ? 'Načtení/rok' : undefined}
+                value={catalog.scrapingPackages[k].runsPerYear}
+                onChange={(v) => setScraping(k, { runsPerYear: v ?? 0 })}
               />
               <Amount
                 id={`scr-price-${k}`}
@@ -301,6 +292,20 @@ function CatalogEditor() {
               />
             </div>
           ))}
+          <div className="grid grid-cols-2 gap-3">
+            <Amount
+              id="topup-runs"
+              label="Doplněk — načtení navíc"
+              value={catalog.scrapingRunsTopup.runs}
+              onChange={(v) => update({ scrapingRunsTopup: { ...catalog.scrapingRunsTopup, runs: v ?? 0 } })}
+            />
+            <Amount
+              id="topup-price"
+              label="Doplněk — cena (Kč bez DPH)"
+              value={catalog.scrapingRunsTopup.priceCzk}
+              onChange={(v) => update({ scrapingRunsTopup: { ...catalog.scrapingRunsTopup, priceCzk: v ?? 0 } })}
+            />
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <Amount
               id="max-tokens"
@@ -344,9 +349,7 @@ function Overview() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="font-bold">Přehled obcí</p>
-            <p className="text-sm text-muted-foreground">
-              Podklad k ruční fakturaci — SMS a scraping za vybraný měsíc.
-            </p>
+            <p className="text-sm text-muted-foreground">Podklad k ruční fakturaci — SMS a scraping za vybraný měsíc.</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
@@ -394,10 +397,7 @@ function Overview() {
                 {rows.map((r) => (
                   <tr key={r.municipalityId}>
                     <td className="py-2 pr-3">
-                      <Link
-                        href={`/superadmin/obce/${r.municipalityId}`}
-                        className="font-semibold hover:underline"
-                      >
+                      <Link href={`/superadmin/obce/${r.municipalityId}`} className="font-semibold hover:underline">
                         {r.name}
                       </Link>
                       {r.billingStatus !== 'active' && (
@@ -413,7 +413,8 @@ function Overview() {
                       {num(r.snapshotUsers ?? r.activeUsers)}
                       {r.includedUsers != null && (
                         <span className={r.activeUsers > r.includedUsers ? 'text-warning' : 'text-muted-foreground'}>
-                          {' '}/ {num(r.includedUsers)}
+                          {' '}
+                          / {num(r.includedUsers)}
                         </span>
                       )}
                     </td>
@@ -428,29 +429,30 @@ function Overview() {
                           návrh {r.nextTierPending + 1} — schválit
                         </Badge>
                       )}
-                      {r.inTrial && <Badge variant="outline" className="ml-1">zkouška</Badge>}
-                      {r.belowFloor && <Badge variant="destructive" className="ml-1">pod hranicí</Badge>}
+                      {r.inTrial && (
+                        <Badge variant="outline" className="ml-1">
+                          zkouška
+                        </Badge>
+                      )}
+                      {r.belowFloor && (
+                        <Badge variant="destructive" className="ml-1">
+                          pod hranicí
+                        </Badge>
+                      )}
                     </td>
                     <td className="py-2 pr-3">{r.smsPackage ?? '—'}</td>
                     <td className="py-2 pr-3 text-right tabular-nums whitespace-nowrap">
                       {num(r.smsPartsMonth)} / {num(r.smsPartsPeriod)}
-                      {r.smsQuota != null && (
-                        <span className="text-muted-foreground"> z {num(r.smsQuota)}</span>
-                      )}
+                      {r.smsQuota != null && <span className="text-muted-foreground"> z {num(r.smsQuota)}</span>}
                       {r.smsOveragePartsMonth > 0 && (
-                        <span className="block text-xs text-warning">
-                          přečerpání {num(r.smsOveragePartsMonth)}
-                        </span>
+                        <span className="block text-xs text-warning">přečerpání {num(r.smsOveragePartsMonth)}</span>
                       )}
                     </td>
                     <td className="py-2 pr-3 whitespace-nowrap">
                       {r.scrapingPackage ? (
                         <>
                           {r.scrapingPackage} · {r.enabledSources}/{r.maxSources}
-
-                          <span className="block text-xs text-muted-foreground">
-                            {num(r.scrapingYearlyCzk)} Kč/rok
-                          </span>
+                          <span className="block text-xs text-muted-foreground">{num(r.scrapingYearlyCzk)} Kč/rok</span>
                         </>
                       ) : (
                         '—'
@@ -496,8 +498,7 @@ export default function BillingPage() {
             <PageHeader title="Balíčky a fakturace" back />
             <div className="px-4 py-5 space-y-4 max-w-6xl">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Receipt className="h-4 w-4" /> Balíček konkrétní obce nastavíte kliknutím na její
-                název.
+                <Receipt className="h-4 w-4" /> Balíček konkrétní obce nastavíte kliknutím na její název.
               </div>
               <Overview />
               <div className="max-w-2xl">

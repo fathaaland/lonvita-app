@@ -53,7 +53,11 @@ const NEXT: Record<Exclude<Stage, 'terminated'>, BillingStatus> = { suspended: '
  * run them. Through the usual cancellation (the registrants are told, by e-mail and in the app); one
  * starting within the cancellation cut-off can't be, and is counted as left.
  */
-async function cancelEventsFrom(payload: Payload, municipalityId: number, after: Date): Promise<{ cancelled: number; left: number }> {
+async function cancelEventsFrom(
+  payload: Payload,
+  municipalityId: number,
+  after: Date,
+): Promise<{ cancelled: number; left: number }> {
   const events = await payload.find({
     collection: 'events',
     where: {
@@ -88,8 +92,8 @@ async function cancelEventsFrom(payload: Payload, municipalityId: number, after:
 }
 
 /**
- * What deleting an obec alone would leave behind (their rows outlive it, the obec emptied): its SMS
- * and AI usage records, and the files its admins exported (expired now — the nightly cleanup-exports
+ * What deleting an obec alone would leave behind (their rows outlive it, the obec emptied): its SMS,
+ * AI and e-mail usage records and its package orders, and the files its admins exported (expired now — the nightly cleanup-exports
  * drops each from S3, then its row). When the contract ends, nothing of the obec stays. The audit log
  * does — kept by law (vyhláška č. 409/2025 Sb.), and the erasure itself is in it.
  */
@@ -102,6 +106,8 @@ export async function eraseObecLeftovers(payload: Payload, municipalityId: numbe
   const ofObec = { municipality: { equals: municipalityId } }
   await payload.delete({ collection: 'sms-messages', where: ofObec, overrideAccess: true })
   await payload.delete({ collection: 'usage-events', where: ofObec, overrideAccess: true })
+  await payload.delete({ collection: 'email-usage', where: ofObec, overrideAccess: true })
+  await payload.delete({ collection: 'package-orders', where: ofObec, overrideAccess: true })
   const exports = await payload.find({
     collection: 'exports',
     where: { kind: { in: ['community-report', 'municipality-events', 'municipality-archive'] } },
@@ -174,7 +180,12 @@ async function checkLicences(payload: Payload, now: Date, result: BillingStatusJ
       const suspendAt = new Date(paidUntil.getTime() + LICENCE_GRACE_DAYS * DAY_MS)
       const key = paidUntil.toISOString()
       if (now >= suspendAt) {
-        await payload.update({ collection: 'municipalities', id: m.id, data: { billingStatus: 'suspended' }, overrideAccess: true })
+        await payload.update({
+          collection: 'municipalities',
+          id: m.id,
+          data: { billingStatus: 'suspended' },
+          overrideAccess: true,
+        })
         result.licenceSuspended++
         logger.warn('Obec suspended — its licence ran out and was not renewed', {
           event: 'billing.licence_auto_suspended',
@@ -184,7 +195,12 @@ async function checkLicences(payload: Payload, now: Date, result: BillingStatusJ
       }
       const stage = now >= paidUntil ? 'expired' : 'expiring'
       if (m.licenceReminderState === `${key}|${stage}`) continue
-      await payload.update({ collection: 'municipalities', id: m.id, data: { licenceReminderState: `${key}|${stage}` }, overrideAccess: true })
+      await payload.update({
+        collection: 'municipalities',
+        id: m.id,
+        data: { licenceReminderState: `${key}|${stage}` },
+        overrideAccess: true,
+      })
       // The last paid day — paidUntil is the first moment after it.
       const lastDay = pragueDate(new Date(paidUntil.getTime() - 1))
       const { title, message } =
@@ -216,7 +232,11 @@ async function checkLicences(payload: Payload, now: Date, result: BillingStatusJ
       result.licenceReminded++
     } catch (error) {
       result.failed++
-      logger.error('Licence check failed', { event: 'billing.licence_check_failed', municipalityId: m.id, ...serializeError(error) })
+      logger.error('Licence check failed', {
+        event: 'billing.licence_check_failed',
+        municipalityId: m.id,
+        ...serializeError(error),
+      })
     }
   }
 }
@@ -250,7 +270,12 @@ async function checkTrials(payload: Payload, now: Date, result: BillingStatusJob
       const stage = now >= end ? 'ended' : 'reminded'
       const state = m.trialReminderState ?? ''
       if (state === `${key}|${stage}` || (stage === 'reminded' && state === `${key}|ended`)) continue
-      await payload.update({ collection: 'municipalities', id: m.id, data: { trialReminderState: `${key}|${stage}` }, overrideAccess: true })
+      await payload.update({
+        collection: 'municipalities',
+        id: m.id,
+        data: { trialReminderState: `${key}|${stage}` },
+        overrideAccess: true,
+      })
       if (stage === 'ended') {
         logger.warn('Trial ended — the contract goes on paid unless the obec said no: invoice the licence', {
           event: 'billing.trial_ended',
@@ -314,7 +339,14 @@ export async function advanceBillingStatuses(payload: Payload, now: Date = new D
   const obce = await payload.find({
     collection: 'municipalities',
     where: { billingStatus: { in: ['suspended', 'read_only', 'terminated'] } },
-    select: { name: true, billingStatus: true, billingStatusChangedAt: true, billingWarnedAt: true, erasureConfirmedStage: true, trialEndsAt: true },
+    select: {
+      name: true,
+      billingStatus: true,
+      billingStatusChangedAt: true,
+      billingWarnedAt: true,
+      erasureConfirmedStage: true,
+      trialEndsAt: true,
+    },
     depth: 0,
     pagination: false,
     overrideAccess: true,
@@ -324,7 +356,12 @@ export async function advanceBillingStatuses(payload: Payload, now: Date = new D
     const stage = billingStatusOf(m.billingStatus) as Stage
     try {
       if (!m.billingStatusChangedAt) {
-        await payload.update({ collection: 'municipalities', id: m.id, data: { billingStatusChangedAt: now.toISOString() }, overrideAccess: true })
+        await payload.update({
+          collection: 'municipalities',
+          id: m.id,
+          data: { billingStatusChangedAt: now.toISOString() },
+          overrideAccess: true,
+        })
         result.clockStarted++
         continue
       }
@@ -348,14 +385,24 @@ export async function advanceBillingStatuses(payload: Payload, now: Date = new D
           }
           continue
         }
-        await payload.update({ collection: 'municipalities', id: m.id, data: { billingStatus: NEXT[stage] }, overrideAccess: true })
+        await payload.update({
+          collection: 'municipalities',
+          id: m.id,
+          data: { billingStatus: NEXT[stage] },
+          overrideAccess: true,
+        })
         if (NEXT[stage] === 'read_only') result.madeReadOnly++
         else result.terminated++
         continue
       }
       const warnedThisStage = m.billingWarnedAt && new Date(m.billingWarnedAt) >= new Date(m.billingStatusChangedAt)
       if (!warnedThisStage && stepAt.getTime() - now.getTime() <= WARN_DAYS_BEFORE * DAY_MS) {
-        await payload.update({ collection: 'municipalities', id: m.id, data: { billingWarnedAt: now.toISOString() }, overrideAccess: true })
+        await payload.update({
+          collection: 'municipalities',
+          id: m.id,
+          data: { billingWarnedAt: now.toISOString() },
+          overrideAccess: true,
+        })
         if (stage === 'terminated') {
           result.eventsCancelled += (await cancelEventsFrom(payload, m.id, stepAt)).cancelled
           logger.warn('Obec is to be erased in a week — confirm it, or set it active again', {
@@ -376,7 +423,11 @@ export async function advanceBillingStatuses(payload: Payload, now: Date = new D
       }
     } catch (error) {
       result.failed++
-      logger.error('Billing status step failed', { event: 'billing.status_step_failed', municipalityId: m.id, ...serializeError(error) })
+      logger.error('Billing status step failed', {
+        event: 'billing.status_step_failed',
+        municipalityId: m.id,
+        ...serializeError(error),
+      })
     }
   }
   logger.info('Billing statuses advanced', { event: 'billing.status_stepped', ...result })

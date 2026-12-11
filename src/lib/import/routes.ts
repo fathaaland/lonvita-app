@@ -3,6 +3,7 @@ import { APIError, type Payload } from 'payload'
 
 import { logger, serializeError } from '@/lib/logger'
 import { servicesHeld } from '@/lib/billing/status'
+import { scrapingRunsUsageOf } from '@/lib/billing/scraping-runs'
 import { readOperationalSwitches } from '@/lib/operational-switches'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
 
@@ -55,16 +56,25 @@ export async function aiImportNotSubscribed(payload: Payload, municipalityId: st
   if (servicesHeld(municipality.billingStatus)) {
     return NextResponse.json({ error: 'Služby obce jsou pozastavené.' }, { status: 403 })
   }
-  if (municipality.importAiEnabled) return null
-  return NextResponse.json({ error: 'Obec nemá objednaný import akcí pomocí AI.' }, { status: 403 })
+  if (!municipality.importAiEnabled) {
+    return NextResponse.json({ error: 'Obec nemá objednaný import akcí pomocí AI.' }, { status: 403 })
+  }
+  // The year's reads used up (lib/billing/scraping-runs) — told now rather than after the read.
+  if ((await scrapingRunsUsageOf(payload, Number(municipalityId), new Date())).remaining <= 0) {
+    return NextResponse.json(
+      {
+        error:
+          'Obec vyčerpala roční počet načtení akcí pomocí AI. Další načtení objedná admin obce v Nastavení → Služby a náklady.',
+        code: 'runs_used_up',
+      },
+      { status: 403 },
+    )
+  }
+  return null
 }
 
 /** A refusal from lib/import/approve or the Events hooks as the response it means; anything else 500. */
-export function decisionErrorResponse(
-  error: unknown,
-  logEvent: string,
-  context: Record<string, unknown>,
-): NextResponse {
+export function decisionErrorResponse(error: unknown, logEvent: string, context: Record<string, unknown>): NextResponse {
   if (error instanceof APIError && error.status < 500) {
     return NextResponse.json({ error: error.message }, { status: error.status })
   }

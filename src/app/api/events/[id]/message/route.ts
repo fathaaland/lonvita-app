@@ -13,6 +13,7 @@ import { getEventTeamUserIds, sendNotificationToMany } from '@/collections/share
 import { hasEventEnded } from '@/lib/eventEnded'
 import { EVENT_MESSAGE_MAX_LENGTH } from '@/lib/eventMessage'
 import { logger } from '@/lib/logger'
+import { emailUsageOfEvent } from '@/lib/usage/email-usage'
 import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
 import { relationKey } from '@/lib/relations'
@@ -69,7 +70,11 @@ export const POST = idempotent(async (request: Request, context: { params: Promi
     return NextResponse.json({ error: 'Akce už proběhla.' }, { status: 409 })
   }
 
-  const limit = await consumeRateLimit({ namespace: `event-message:${event.id}`, identifier: String(user.id), ...MESSAGE_RATE_LIMIT })
+  const limit = await consumeRateLimit({
+    namespace: `event-message:${event.id}`,
+    identifier: String(user.id),
+    ...MESSAGE_RATE_LIMIT,
+  })
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Přihlášeným jste psali už několikrát za poslední hodinu. Zkuste to prosím později.' },
@@ -79,7 +84,9 @@ export const POST = idempotent(async (request: Request, context: { params: Promi
 
   const registrations = await payload.find({
     collection: 'registrations',
-    where: { and: [{ event: { equals: event.id } }, { status: { in: ['pending', 'approved'] } }, { deletedAt: { exists: false } }] },
+    where: {
+      and: [{ event: { equals: event.id } }, { status: { in: ['pending', 'approved'] } }, { deletedAt: { exists: false } }],
+    },
     select: { user: true },
     depth: 0,
     pagination: false,
@@ -100,6 +107,7 @@ export const POST = idempotent(async (request: Request, context: { params: Promi
       message,
       about: [user.id],
       link: `/akce/${event.id}`,
+      emailUsage: emailUsageOfEvent(event, 'message'),
       email: composeEmail(title, {
         preheader: message.slice(0, 90),
         footer: { kind: 'critical' },

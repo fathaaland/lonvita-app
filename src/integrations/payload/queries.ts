@@ -5,23 +5,15 @@
  */
 import { takenPlaces } from '@/lib/capacity'
 import { ORGANIZER_ROLE_KIND, VOLUNTEER_ACCESS_KIND, type OrganizerRequestKind } from '@/lib/organizer-request-kinds'
-import {
-  buildQuery,
-  buildWhereParams,
-  del,
-  get,
-  patch,
-  post,
-  uploadFile,
-  PayloadApiError,
-} from './client'
+import { buildQuery, buildWhereParams, del, get, patch, post, uploadFile, PayloadApiError } from './client'
 
 import type { PayloadListResponse } from './client'
 import type { AnyOrganizationType, OrganizationType } from '@/lib/organizations'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
 import type { OrganizationFeedbackSummary } from '@/lib/organization-stats'
 import type { MunicipalityServices } from '@/lib/services/municipality-services'
-import type { PackageUsage } from '@/lib/services/package-usage'
+import type { PackageUsage, UsagePeriodChoice } from '@/lib/services/package-usage'
+import type { OrderOffer, PackageOrderView } from '@/lib/billing/package-orders'
 import {
   ACCOUNT_DELETION_CONFIRMATION,
   type AccountDeletionBlockingEvent,
@@ -36,7 +28,11 @@ import type { ReferenceData } from '@/lib/reference-data'
 
 /** "display.webp 960w, original.jpg 2560w" — the browser picks the smallest that fills the slot.
  * A photo uploaded before the downscaled copy existed has the original alone. */
-function imageSrcSet(media: { url?: string | null; width?: number | null; sizes?: { display?: { url?: string | null; width?: number | null } | null } | null }): string | null {
+function imageSrcSet(media: {
+  url?: string | null
+  width?: number | null
+  sizes?: { display?: { url?: string | null; width?: number | null } | null } | null
+}): string | null {
   const candidates = [media.sizes?.display, media]
     .filter((c): c is { url: string; width: number } => Boolean(c?.url && c?.width))
     .map((c) => `${c.url} ${c.width}w`)
@@ -91,15 +87,33 @@ export async function getMunicipalityServices(municipalityId: string): Promise<M
   return get(`/municipalities/${municipalityId}/services`)
 }
 
-/** Who of the obec used how much of its packages this licence year (lib/services/package-usage). */
-export async function getPackageUsage(municipalityId: string): Promise<PackageUsage> {
-  return get(`/municipalities/${municipalityId}/package-usage`)
+/** Who of the obec used how much of its packages in a licence year (lib/services/package-usage). */
+export async function getPackageUsage(municipalityId: string, period: UsagePeriodChoice = 'current'): Promise<PackageUsage> {
+  return get(`/municipalities/${municipalityId}/package-usage${period === 'previous' ? '?period=previous' : ''}`)
 }
 
-export async function setMunicipalityRulesForCreation(
+/** What the obec may order on top of its packages, and its orders (lib/billing/package-orders). */
+export async function getPackageOrders(municipalityId: string): Promise<{ offers: OrderOffer[]; orders: PackageOrderView[] }> {
+  return get(`/municipalities/${municipalityId}/package-orders`)
+}
+
+export async function requestPackageOrder(
   municipalityId: string,
-  rules: RulesForCreation,
+  order: Pick<OrderOffer, 'service' | 'kind' | 'toPackage'>,
 ): Promise<void> {
+  await post(`/municipalities/${municipalityId}/package-orders`, order)
+}
+
+export async function cancelPackageOrder(municipalityId: string, orderId: number): Promise<void> {
+  await post(`/municipalities/${municipalityId}/package-orders/${orderId}/cancel`)
+}
+
+/** The platform confirms (applies at once) or rejects an obec's order. */
+export async function decidePackageOrder(orderId: number, decision: 'confirm' | 'reject', note?: string): Promise<void> {
+  await post(`/superadmin/package-orders/${orderId}/decide`, { decision, note })
+}
+
+export async function setMunicipalityRulesForCreation(municipalityId: string, rules: RulesForCreation): Promise<void> {
   await patch(`/municipalities/${municipalityId}`, { rulesForCreation: rules })
 }
 
@@ -131,9 +145,7 @@ function getReferenceData(): Promise<ReferenceData> {
 
 export type FreshOption = { fresh?: boolean }
 
-export async function listMunicipalities(
-  options?: FreshOption,
-): Promise<Pick<MunicipalityRow, 'id' | 'name' | 'lat' | 'lng'>[]> {
+export async function listMunicipalities(options?: FreshOption): Promise<Pick<MunicipalityRow, 'id' | 'name' | 'lat' | 'lng'>[]> {
   if (!options?.fresh) {
     const { municipalities } = await getReferenceData()
     return municipalities.map((m) => ({ id: String(m.id), name: m.name, lat: m.lat, lng: m.lng }))
@@ -168,10 +180,7 @@ export async function getEventCategories(options?: FreshOption): Promise<Categor
 
 /** Uploads the event cover image (brief §4 — crop to a fixed aspect ratio happens server-side
  * via Media.ts's `imageSizes`). Returns the media doc id to store on Events.image. */
-export async function uploadEventImage(
-  file: File,
-  alt: string,
-): Promise<{ id: string; url: string | null }> {
+export async function uploadEventImage(file: File, alt: string): Promise<{ id: string; url: string | null }> {
   const uploaded = await uploadFile<{ id: number; url?: string | null }>('media', file, { alt })
   return { id: String(uploaded.id), url: uploaded.url ?? null }
 }
@@ -286,9 +295,7 @@ type PayloadEvent = {
 }
 
 /** Only populated (depth ≥ 1) organizations — a bare id is one that's since been deleted. */
-const mapOrganization = (
-  o: number | PayloadOrganization | null | undefined,
-): OrganizationRef | null =>
+const mapOrganization = (o: number | PayloadOrganization | null | undefined): OrganizationRef | null =>
   o && typeof o === 'object'
     ? {
         id: String(o.id),
@@ -319,9 +326,7 @@ const mapEvent = (e: PayloadEvent): EventRow => ({
   organizer_id: relationId(e.organizer) ?? undefined,
   organization: mapOrganization(e.organization),
   co_organizer_ids: (e.coOrganizers ?? []).map(relationId).filter((v): v is string => Boolean(v)),
-  co_organizations: (e.coOrganizations ?? [])
-    .map(mapOrganization)
-    .filter((o): o is OrganizationRef => Boolean(o)),
+  co_organizations: (e.coOrganizations ?? []).map(mapOrganization).filter((o): o is OrganizationRef => Boolean(o)),
   municipality_id: relationId(e.municipality) ?? undefined,
   status: e.status,
   is_draft: Boolean(e.isDraft),
@@ -354,9 +359,7 @@ export type MunicipalityRegion = {
 }
 
 /** The mikroregion `municipalityId` belongs to, with its obce's names — null when it stands alone. */
-export async function getMunicipalityRegion(
-  municipalityId: string,
-): Promise<MunicipalityRegion | null> {
+export async function getMunicipalityRegion(municipalityId: string): Promise<MunicipalityRegion | null> {
   const { microregions, municipalities: allMunicipalities } = await getReferenceData()
   const region = microregions.find((r) => r.municipalities.some((id) => String(id) === municipalityId))
   if (!region) return null
@@ -365,9 +368,7 @@ export async function getMunicipalityRegion(
   const municipalities = region.municipalities
     .filter((id) => nameOf.has(id))
     .map((id) => ({ id: String(id), name: nameOf.get(id)! }))
-    .sort((a, b) =>
-      a.id === mainId ? -1 : b.id === mainId ? 1 : a.name.localeCompare(b.name, 'cs'),
-    )
+    .sort((a, b) => (a.id === mainId ? -1 : b.id === mainId ? 1 : a.name.localeCompare(b.name, 'cs')))
   return { id: String(region.id), name: region.name, main_municipality_id: mainId, municipalities }
 }
 
@@ -395,10 +396,7 @@ export async function getUpcomingEvents(
  * registrations, since creating an event doesn't register the organizer as an attendee. */
 /** Events the user runs or co-organizes — and, for an obec's admin, every event the obec runs or
  * co-organizes: once the obec agrees to co-organize, the event is the obec's as much as the pořadatel's. */
-export async function getMyOrganizedEvents(
-  userId: string,
-  administeredMunicipalityIds: string[] = [],
-): Promise<EventRow[]> {
+export async function getMyOrganizedEvents(userId: string, administeredMunicipalityIds: string[] = []): Promise<EventRow[]> {
   const params = new URLSearchParams({
     'where[or][0][organizer][equals]': userId,
     'where[or][1][coOrganizers][contains]': userId,
@@ -408,9 +406,7 @@ export async function getMyOrganizedEvents(
       type: { equals: MUNICIPALITY_ORGANIZATION_TYPE },
       municipality: { in: administeredMunicipalityIds },
     })
-    const obecOrganizations = await get<PayloadListResponse<{ id: number }>>(
-      `/organizations?${obecWhere}&depth=0&limit=100`,
-    )
+    const obecOrganizations = await get<PayloadListResponse<{ id: number }>>(`/organizations?${obecWhere}&depth=0&limit=100`)
     for (const o of obecOrganizations.docs) {
       params.append('where[or][2][organization][in][]', String(o.id))
       params.append('where[or][3][coOrganizations][in][]', String(o.id))
@@ -460,39 +456,38 @@ type CreateEventInput = {
 }
 
 export async function createEvent(input: CreateEventInput): Promise<EventRow> {
-  const doc = await post<PayloadEvent>('/events', {
-    title: input.title,
-    description: input.description,
-    dateTime: input.dateTimeIso,
-    endDateTime: input.endDateTimeIso || undefined,
-    locationText: input.locationText,
-    lat: input.lat,
-    lng: input.lng,
-    accessibilityTags: input.accessibilityTags ?? [],
-    capacity: input.capacity,
-    registrationApprovalMode: input.registrationApprovalMode ?? 'manual',
-    organizer: Number(input.organizerUserId),
-    municipality: Number(input.municipalityId),
-    coOrganizations: input.coOrganizationIds?.length
-      ? input.coOrganizationIds.map(Number)
-      : undefined,
-    categories: input.categoryIds.map(Number),
-    image: input.imageId ? Number(input.imageId) : undefined,
-    imagePositionX: input.imagePositionX ?? 50,
-    imagePositionY: input.imagePositionY ?? 50,
-    status: 'active',
-    isPaid: input.isPaid ?? false,
-    priceCents: input.isPaid ? input.priceCents : undefined,
-    isVolunteering: input.isVolunteering ?? false,
-    isDraft: input.isDraft ?? false,
-  }, { idempotent: true })
+  const doc = await post<PayloadEvent>(
+    '/events',
+    {
+      title: input.title,
+      description: input.description,
+      dateTime: input.dateTimeIso,
+      endDateTime: input.endDateTimeIso || undefined,
+      locationText: input.locationText,
+      lat: input.lat,
+      lng: input.lng,
+      accessibilityTags: input.accessibilityTags ?? [],
+      capacity: input.capacity,
+      registrationApprovalMode: input.registrationApprovalMode ?? 'manual',
+      organizer: Number(input.organizerUserId),
+      municipality: Number(input.municipalityId),
+      coOrganizations: input.coOrganizationIds?.length ? input.coOrganizationIds.map(Number) : undefined,
+      categories: input.categoryIds.map(Number),
+      image: input.imageId ? Number(input.imageId) : undefined,
+      imagePositionX: input.imagePositionX ?? 50,
+      imagePositionY: input.imagePositionY ?? 50,
+      status: 'active',
+      isPaid: input.isPaid ?? false,
+      priceCents: input.isPaid ? input.priceCents : undefined,
+      isVolunteering: input.isVolunteering ?? false,
+      isDraft: input.isDraft ?? false,
+    },
+    { idempotent: true },
+  )
   return mapEvent(doc)
 }
 
-export async function updateEvent(
-  eventId: string,
-  data: Record<string, unknown>,
-): Promise<EventRow> {
+export async function updateEvent(eventId: string, data: Record<string, unknown>): Promise<EventRow> {
   const doc = await patch<PayloadEvent>(`/events/${eventId}`, data)
   return mapEvent(doc)
 }
@@ -534,16 +529,12 @@ export type RegistrationCountRow = { approved: number; pending: number }
 
 /** Approved/pending counts per event from the public counts route — registrations themselves are
  * only readable by the organizer and the obec's admin, so counts can't be derived from them here. */
-export async function getRegistrationCounts(
-  eventIds: string[],
-): Promise<Map<string, RegistrationCountRow>> {
+export async function getRegistrationCounts(eventIds: string[]): Promise<Map<string, RegistrationCountRow>> {
   const counts = new Map<string, RegistrationCountRow>()
   if (eventIds.length === 0) return counts
   const params = new URLSearchParams()
   eventIds.forEach((id) => params.append('event', id))
-  const result = await get<{ counts: Record<string, RegistrationCountRow> }>(
-    `/events/registration-counts?${params}`,
-  )
+  const result = await get<{ counts: Record<string, RegistrationCountRow> }>(`/events/registration-counts?${params}`)
   for (const [eventId, row] of Object.entries(result.counts)) counts.set(eventId, row)
   return counts
 }
@@ -557,10 +548,7 @@ export async function getTakenPlacesByEvent(
   return new Map(Array.from(counts, ([eventId, row]) => [eventId, takenPlaces(row, modes.get(eventId))]))
 }
 
-export async function createRegistration(
-  eventId: string,
-  userId: string,
-): Promise<RegistrationRow> {
+export async function createRegistration(eventId: string, userId: string): Promise<RegistrationRow> {
   // The status is the server's to decide (Registrations) — pending, or approved without approval.
   // depth=0: only the ids are read back (mapRegistration), and populating the event, obec and user
   // happens inside the sign-up's transaction — while the event's row lock is held.
@@ -573,10 +561,7 @@ export async function createRegistration(
 
 /** Cancels the viewer's own registration — with an excuse to the organizer while there's still
  * time for one (Registrations guardOwnCancellation, REGISTRATION_CUTOFF_HOURS before the start). */
-export async function cancelRegistration(
-  registrationId: string,
-  excuseMessage?: string,
-): Promise<void> {
+export async function cancelRegistration(registrationId: string, excuseMessage?: string): Promise<void> {
   const excuse = excuseMessage?.trim()
   await patch(
     `/registrations/${registrationId}`,
@@ -591,10 +576,7 @@ export async function getOrganizerContact(eventId: string): Promise<OrganizerCon
   return get<OrganizerContact>(`/events/${eventId}/organizer-contact`)
 }
 
-export async function updateRegistrationStatus(
-  registrationId: string,
-  status: RegistrationRow['status'],
-): Promise<void> {
+export async function updateRegistrationStatus(registrationId: string, status: RegistrationRow['status']): Promise<void> {
   await patch(`/registrations/${registrationId}`, { status })
 }
 
@@ -624,14 +606,10 @@ export type RegistrationWithEventRow = {
 }
 
 /** For MyEvents.tsx — this user's registrations, with the event (and its categories) populated. */
-export async function getMyRegistrationsWithEvents(
-  userId: string,
-): Promise<RegistrationWithEventRow[]> {
+export async function getMyRegistrationsWithEvents(userId: string): Promise<RegistrationWithEventRow[]> {
   const where = buildWhereParams({ user: { equals: userId } })
   const query = buildQuery({ depth: 2, limit: 200 })
-  const result = await get<PayloadListResponse<PayloadRegistrationWithEvent>>(
-    `/registrations?${where}&${query}`,
-  )
+  const result = await get<PayloadListResponse<PayloadRegistrationWithEvent>>(`/registrations?${where}&${query}`)
 
   return result.docs.map((r) => {
     const attendance_status = r.attendanceStatus ?? 'not_marked'
@@ -727,15 +705,11 @@ const mapEventFeedback = (f: PayloadEventFeedback): EventFeedbackRow => ({
 
 /** Feedback already left for any of the given registrations, keyed by registration id — for
  * deciding which past attended events still need a feedback prompt. */
-export async function getMyFeedbackForRegistrations(
-  registrationIds: string[],
-): Promise<Map<string, EventFeedbackRow>> {
+export async function getMyFeedbackForRegistrations(registrationIds: string[]): Promise<Map<string, EventFeedbackRow>> {
   const byRegistration = new Map<string, EventFeedbackRow>()
   if (registrationIds.length === 0) return byRegistration
   const where = buildWhereParams({ registration: { in: registrationIds } })
-  const result = await get<PayloadListResponse<PayloadEventFeedback>>(
-    `/event-feedback?${where}&depth=0&limit=500`,
-  )
+  const result = await get<PayloadListResponse<PayloadEventFeedback>>(`/event-feedback?${where}&depth=0&limit=500`)
   for (const doc of result.docs) {
     const row = mapEventFeedback(doc)
     byRegistration.set(row.registration_id, row)
@@ -751,21 +725,23 @@ export async function submitEventFeedback(input: {
   cameAlone?: boolean
   comment?: string
 }): Promise<EventFeedbackRow> {
-  const doc = await post<PayloadEventFeedback>('/event-feedback', {
-    registration: Number(input.registrationId),
-    satisfactionRating: input.satisfactionRating,
-    feltWelcomeRating: input.feltWelcomeRating,
-    metSomeoneNew: input.metSomeoneNew ?? false,
-    cameAlone: input.cameAlone ?? false,
-    comment: input.comment || undefined,
-  }, { idempotent: true })
+  const doc = await post<PayloadEventFeedback>(
+    '/event-feedback',
+    {
+      registration: Number(input.registrationId),
+      satisfactionRating: input.satisfactionRating,
+      feltWelcomeRating: input.feltWelcomeRating,
+      metSomeoneNew: input.metSomeoneNew ?? false,
+      cameAlone: input.cameAlone ?? false,
+      comment: input.comment || undefined,
+    },
+    { idempotent: true },
+  )
   return mapEventFeedback(doc)
 }
 
 /** For EventDetail.tsx — pending+approved registrations for one event, with each participant's name. */
-export async function getEventRegistrationsWithNames(
-  eventId: string,
-): Promise<
+export async function getEventRegistrationsWithNames(eventId: string): Promise<
   {
     id: string
     user_id: string
@@ -779,20 +755,14 @@ export async function getEventRegistrationsWithNames(
     event: { equals: eventId },
     status: { in: ['pending', 'approved'] },
   })
-  const result = await get<PayloadListResponse<PayloadRegistration>>(
-    `/registrations?${where}&depth=0&limit=500`,
-  )
+  const result = await get<PayloadListResponse<PayloadRegistration>>(`/registrations?${where}&depth=0&limit=500`)
 
-  const userIds = Array.from(
-    new Set(result.docs.map((r) => relationId(r.user)).filter((v): v is string => Boolean(v))),
-  )
+  const userIds = Array.from(new Set(result.docs.map((r) => relationId(r.user)).filter((v): v is string => Boolean(v))))
   const nameById = new Map<string, string>()
   let avatarByUser = new Map<string, string>()
   if (userIds.length) {
     const profileWhere = buildWhereParams({ user: { in: userIds } })
-    const profiles = await get<PayloadListResponse<PayloadProfile>>(
-      `/profiles?${profileWhere}&depth=0&limit=500`,
-    )
+    const profiles = await get<PayloadListResponse<PayloadProfile>>(`/profiles?${profileWhere}&depth=0&limit=500`)
     for (const p of profiles.docs) {
       const uid = relationId(p.user)
       if (uid) nameById.set(uid, p.fullName)
@@ -818,17 +788,13 @@ export async function wasTurnedAwayFromEvent(eventId: string, userId: string): P
     user: { equals: userId },
     status: { equals: 'rejected' },
   })
-  const result = await get<PayloadListResponse<PayloadRegistration>>(
-    `/registrations?${where}&depth=0&limit=1`,
-  )
+  const result = await get<PayloadListResponse<PayloadRegistration>>(`/registrations?${where}&depth=0&limit=1`)
   return result.docs.length > 0
 }
 
 export async function getOrganizerName(userId: string): Promise<string | null> {
   const where = buildWhereParams({ user: { equals: userId } })
-  const result = await get<PayloadListResponse<PayloadProfile>>(
-    `/profiles?${where}&limit=1&depth=0`,
-  )
+  const result = await get<PayloadListResponse<PayloadProfile>>(`/profiles?${where}&limit=1&depth=0`)
   return result.docs[0]?.fullName ?? null
 }
 
@@ -846,24 +812,16 @@ export type ManageRegistrationRow = {
 }
 
 /** For ManageEvent.tsx — every registration for one event (any status), with name+phone. */
-export async function getEventRegistrationsForManage(
-  eventId: string,
-): Promise<ManageRegistrationRow[]> {
+export async function getEventRegistrationsForManage(eventId: string): Promise<ManageRegistrationRow[]> {
   const where = buildWhereParams({ event: { equals: eventId } })
-  const result = await get<PayloadListResponse<PayloadRegistration>>(
-    `/registrations?${where}&depth=0&limit=500&sort=createdAt`,
-  )
+  const result = await get<PayloadListResponse<PayloadRegistration>>(`/registrations?${where}&depth=0&limit=500&sort=createdAt`)
 
-  const userIds = Array.from(
-    new Set(result.docs.map((r) => relationId(r.user)).filter((v): v is string => Boolean(v))),
-  )
+  const userIds = Array.from(new Set(result.docs.map((r) => relationId(r.user)).filter((v): v is string => Boolean(v))))
   const infoById = new Map<string, { fullName: string; phone: string | null }>()
   let avatarByUser = new Map<string, string>()
   if (userIds.length) {
     const profileWhere = buildWhereParams({ user: { in: userIds } })
-    const profiles = await get<PayloadListResponse<PayloadProfile>>(
-      `/profiles?${profileWhere}&depth=0&limit=500`,
-    )
+    const profiles = await get<PayloadListResponse<PayloadProfile>>(`/profiles?${profileWhere}&depth=0&limit=500`)
     for (const p of profiles.docs) {
       const uid = relationId(p.user)
       if (uid) infoById.set(uid, { fullName: p.fullName, phone: p.phone ?? null })
@@ -891,18 +849,13 @@ export async function getEventRegistrationsForManage(
 /** The event's pořadatel marks what actually happened, on the manage-event page — once, for good;
  * an admin of the obec may correct a participant's later. Who marked it and when the server sets
  * itself (Registrations lockAttendanceOnceMarked). */
-export async function updateAttendance(
-  registrationId: string,
-  attendanceStatus: AttendanceStatus,
-): Promise<void> {
+export async function updateAttendance(registrationId: string, attendanceStatus: AttendanceStatus): Promise<void> {
   await patch(`/registrations/${registrationId}`, { attendanceStatus })
 }
 
 /** For the manage-event page — how reliably each participant signed up turns up, by user id
  * (/api/events/:id/reliability, only for whoever runs the event). */
-export async function getEventReliability(
-  eventId: string,
-): Promise<Map<string, ReliabilityRecord>> {
+export async function getEventReliability(eventId: string): Promise<Map<string, ReliabilityRecord>> {
   const records = await get<Record<string, ReliabilityRecord>>(`/events/${eventId}/reliability`)
   return new Map(Object.entries(records))
 }
@@ -987,9 +940,7 @@ const avatarUrlOf = (media: number | PayloadMedia | null | undefined): string | 
  * populating each profile's relations (which would also drag their user docs along). */
 async function getAvatarUrlsByUser(profiles: PayloadProfile[]): Promise<Map<string, string>> {
   const urls = new Map<string, string>()
-  const mediaIds = profiles
-    .map((p) => relationId(p.avatar as number | null))
-    .filter((v): v is string => Boolean(v))
+  const mediaIds = profiles.map((p) => relationId(p.avatar as number | null)).filter((v): v is string => Boolean(v))
   if (mediaIds.length === 0) return urls
   const where = buildWhereParams({ id: { in: mediaIds } })
   const media = await get<PayloadListResponse<PayloadMedia>>(`/media?${where}&depth=0&limit=500`)
@@ -1093,9 +1044,7 @@ export type VolunteerRatingRow = {
 }
 
 /** The ratings the pořadatel gave this event's volunteers, by registration. */
-export async function getVolunteerRatingsForEvent(
-  eventId: string,
-): Promise<Map<string, VolunteerRatingRow>> {
+export async function getVolunteerRatingsForEvent(eventId: string): Promise<Map<string, VolunteerRatingRow>> {
   const where = buildWhereParams({ event: { equals: eventId } })
   const result = await get<
     PayloadListResponse<{
@@ -1119,11 +1068,7 @@ export async function getVolunteerRatingsForEvent(
 }
 
 /** Rates a volunteer who helped on the event — once, for good. */
-export async function rateVolunteer(
-  registrationId: string,
-  rating: number,
-  comment: string,
-): Promise<void> {
+export async function rateVolunteer(registrationId: string, rating: number, comment: string): Promise<void> {
   await post('/volunteer-ratings', {
     registration: Number(registrationId),
     rating,
@@ -1167,11 +1112,7 @@ export async function getPoolInvitationsForAdmin(
   return get(`/admin/pool-invitations?${params}`)
 }
 
-export async function inviteIntoPool(
-  userId: string,
-  municipalityId: string,
-  message: string,
-): Promise<void> {
+export async function inviteIntoPool(userId: string, municipalityId: string, message: string): Promise<void> {
   await post('/pool-invitations', {
     user: Number(userId),
     municipality: Number(municipalityId),
@@ -1199,9 +1140,7 @@ type PayloadPoolInvitation = {
 /** Invitations into the pool still waiting for this user's answer. */
 export async function getMyPoolInvitations(userId: string): Promise<MyPoolInvitationRow[]> {
   const where = buildWhereParams({ user: { equals: userId }, status: { equals: 'pending' } })
-  const result = await get<PayloadListResponse<PayloadPoolInvitation>>(
-    `/pool-invitations?${where}&depth=1&limit=20`,
-  )
+  const result = await get<PayloadListResponse<PayloadPoolInvitation>>(`/pool-invitations?${where}&depth=1&limit=20`)
   return result.docs.map((i) => ({
     id: String(i.id),
     municipality_id: relationId(i.municipality) ?? '',
@@ -1218,11 +1157,7 @@ export async function declinePoolInvitation(id: string): Promise<void> {
 // --- Volunteer invitations --------------------------------------------------------------------
 
 /** Asks a volunteer from the pool to help run the event — they're on it once they accept. */
-export async function inviteVolunteer(
-  eventId: string,
-  volunteerUserId: string,
-  message: string,
-): Promise<void> {
+export async function inviteVolunteer(eventId: string, volunteerUserId: string, message: string): Promise<void> {
   await post('/volunteer-invitations', {
     event: Number(eventId),
     volunteer: Number(volunteerUserId),
@@ -1256,13 +1191,9 @@ export async function getMyVolunteerInvitations(userId: string): Promise<Volunte
     status: { equals: 'pending' },
     kind: { equals: 'invitation' },
   })
-  const result = await get<PayloadListResponse<PayloadVolunteerInvitation>>(
-    `/volunteer-invitations?${where}&depth=1&limit=100`,
-  )
+  const result = await get<PayloadListResponse<PayloadVolunteerInvitation>>(`/volunteer-invitations?${where}&depth=1&limit=100`)
   const names = await getFullNamesByUserIds([
-    ...new Set(
-      result.docs.map((r) => relationId(r.invitedBy)).filter((v): v is string => Boolean(v)),
-    ),
+    ...new Set(result.docs.map((r) => relationId(r.invitedBy)).filter((v): v is string => Boolean(v))),
   ])
   return result.docs
     .map((r) => {
@@ -1282,10 +1213,7 @@ export async function getMyVolunteerInvitations(userId: string): Promise<Volunte
 }
 
 /** Accepting puts the volunteer on the event (VolunteerInvitations applyDecision). */
-export async function decideVolunteerInvitation(
-  invitationId: string,
-  accept: boolean,
-): Promise<void> {
+export async function decideVolunteerInvitation(invitationId: string, accept: boolean): Promise<void> {
   await patch(`/volunteer-invitations/${invitationId}`, {
     status: accept ? 'accepted' : 'declined',
   })
@@ -1317,10 +1245,7 @@ export type MyVolunteerRequest = {
 
 /** What stands between the viewer and helping on the event — a pending invitation or offer, or (so
  * they aren't left guessing) the creator having turned their last offer down. Null when nothing. */
-export async function getMyVolunteerRequestForEvent(
-  eventId: string,
-  userId: string,
-): Promise<MyVolunteerRequest | null> {
+export async function getMyVolunteerRequestForEvent(eventId: string, userId: string): Promise<MyVolunteerRequest | null> {
   const where = buildWhereParams({ event: { equals: eventId }, volunteer: { equals: userId } })
   const result = await get<
     PayloadListResponse<{
@@ -1363,27 +1288,21 @@ export type PendingVolunteerInvitationRow = {
 
 /** Invitations the event's creator sent that are still waiting on the volunteer — they may take one
  * back (sent by mistake, or no longer needed). */
-export async function getPendingVolunteerInvitationsForEvent(
-  eventId: string,
-): Promise<PendingVolunteerInvitationRow[]> {
+export async function getPendingVolunteerInvitationsForEvent(eventId: string): Promise<PendingVolunteerInvitationRow[]> {
   const where = buildWhereParams({
     event: { equals: eventId },
     kind: { equals: 'invitation' },
     status: { equals: 'pending' },
   })
-  const result = await get<
-    PayloadListResponse<{ id: number; volunteer: number | { id: number }; createdAt: string }>
-  >(`/volunteer-invitations?${where}&depth=0&sort=createdAt&limit=100`)
-  const userIds = [
-    ...new Set(
-      result.docs.map((r) => relationId(r.volunteer)).filter((v): v is string => Boolean(v)),
-    ),
-  ]
+  const result = await get<PayloadListResponse<{ id: number; volunteer: number | { id: number }; createdAt: string }>>(
+    `/volunteer-invitations?${where}&depth=0&sort=createdAt&limit=100`,
+  )
+  const userIds = [...new Set(result.docs.map((r) => relationId(r.volunteer)).filter((v): v is string => Boolean(v)))]
   const names = new Map<string, string>()
   if (userIds.length > 0) {
-    const profiles = await get<
-      PayloadListResponse<{ user: number | { id: number }; fullName: string }>
-    >(`/profiles?${buildWhereParams({ user: { in: userIds } })}&depth=0&limit=100`)
+    const profiles = await get<PayloadListResponse<{ user: number | { id: number }; fullName: string }>>(
+      `/profiles?${buildWhereParams({ user: { in: userIds } })}&depth=0&limit=100`,
+    )
     for (const p of profiles.docs) names.set(relationId(p.user) ?? '', p.fullName)
   }
   return result.docs.map((r) => ({
@@ -1434,28 +1353,20 @@ export async function getVolunteerOffersForEvent(eventId: string): Promise<Volun
 
 /** Which of these events the volunteer is already on — registered (as a volunteer or participant,
  * approved or waiting) — so the pool's "Pozvat" doesn't offer them. */
-export async function getEventIdsUserIsOn(
-  userId: string,
-  eventIds: string[],
-): Promise<Set<string>> {
+export async function getEventIdsUserIsOn(userId: string, eventIds: string[]): Promise<Set<string>> {
   if (eventIds.length === 0) return new Set()
   const where = buildWhereParams({
     user: { equals: userId },
     status: { in: ['pending', 'approved'] },
     event: { in: eventIds },
   })
-  const result = await get<PayloadListResponse<{ event: number | { id: number } }>>(
-    `/registrations?${where}&depth=0&limit=200`,
-  )
+  const result = await get<PayloadListResponse<{ event: number | { id: number } }>>(`/registrations?${where}&depth=0&limit=200`)
   return new Set(result.docs.map((r) => relationId(r.event)!).filter(Boolean))
 }
 
 /** Which of these events the volunteer already has a pending invitation or offer to help for — so
  * the pool's "Pozvat" doesn't offer them twice. */
-export async function getPendingVolunteerInvitationEventIds(
-  volunteerUserId: string,
-  eventIds: string[],
-): Promise<Set<string>> {
+export async function getPendingVolunteerInvitationEventIds(volunteerUserId: string, eventIds: string[]): Promise<Set<string>> {
   if (eventIds.length === 0) return new Set()
   const where = buildWhereParams({
     volunteer: { equals: volunteerUserId },
@@ -1485,9 +1396,9 @@ export async function getMyVolunteerShifts(userId: string): Promise<VolunteerShi
     role: { equals: 'volunteer' },
     status: { in: ['pending', 'approved'] },
   })
-  const result = await get<
-    PayloadListResponse<PayloadRegistration & { event: number | PayloadEvent }>
-  >(`/registrations?${where}&depth=1&limit=100`)
+  const result = await get<PayloadListResponse<PayloadRegistration & { event: number | PayloadEvent }>>(
+    `/registrations?${where}&depth=1&limit=100`,
+  )
   const upcoming = result.docs
     .flatMap((r) =>
       typeof r.event === 'object' && r.event && r.event.status !== 'cancelled'
@@ -1522,9 +1433,7 @@ export async function listCoOrganizerCandidates(
   eventId?: string,
 ): Promise<CoOrganizerCandidate[]> {
   const params = new URLSearchParams({ municipalityId, ...(eventId ? { eventId } : {}) })
-  const result = await get<{ docs: CoOrganizerCandidate[] }>(
-    `/events/co-organizer-candidates?${params}`,
-  )
+  const result = await get<{ docs: CoOrganizerCandidate[] }>(`/events/co-organizer-candidates?${params}`)
   return result.docs
 }
 
@@ -1559,16 +1468,11 @@ export async function setOnboardingMunicipality(municipalityId: string): Promise
 export async function getMyProfile(userId: string): Promise<ProfileRow | null> {
   const where = buildWhereParams({ user: { equals: userId } })
   // depth=1 for the avatar's URL; every other relation is read through relationId, object or not.
-  const result = await get<PayloadListResponse<PayloadProfile>>(
-    `/profiles?${where}&limit=1&depth=1`,
-  )
+  const result = await get<PayloadListResponse<PayloadProfile>>(`/profiles?${where}&limit=1&depth=1`)
   return result.docs[0] ? mapProfile(result.docs[0]) : null
 }
 
-export async function updateProfile(
-  profileId: string,
-  data: Record<string, unknown>,
-): Promise<ProfileRow> {
+export async function updateProfile(profileId: string, data: Record<string, unknown>): Promise<ProfileRow> {
   const doc = await patch<PayloadProfile>(`/profiles/${profileId}`, data)
   return mapProfile(doc)
 }
@@ -1594,20 +1498,14 @@ type PayloadUserRole = { id: number; role: AppRole; municipality: number | { id:
 
 export async function getMyRoles(userId: string): Promise<AppRole[]> {
   const where = buildWhereParams({ user: { equals: userId } })
-  const result = await get<PayloadListResponse<PayloadUserRole>>(
-    `/user-roles?${where}&limit=100&depth=0`,
-  )
+  const result = await get<PayloadListResponse<PayloadUserRole>>(`/user-roles?${where}&limit=100&depth=0`)
   return result.docs.map((r) => r.role)
 }
 
 async function getMyRoleMunicipalityIds(userId: string, role: AppRole): Promise<string[]> {
   const where = buildWhereParams({ user: { equals: userId }, role: { equals: role } })
-  const result = await get<PayloadListResponse<PayloadUserRole>>(
-    `/user-roles?${where}&limit=100&depth=0`,
-  )
-  return result.docs.map((r) =>
-    String(typeof r.municipality === 'object' ? r.municipality.id : r.municipality),
-  )
+  const result = await get<PayloadListResponse<PayloadUserRole>>(`/user-roles?${where}&limit=100&depth=0`)
+  return result.docs.map((r) => String(typeof r.municipality === 'object' ? r.municipality.id : r.municipality))
 }
 
 /** Every municipality this user administers (all of their "municipality_admin" user-roles). */
@@ -1622,17 +1520,13 @@ export function getMyOrganizerMunicipalityIds(userId: string): Promise<string[]>
 
 /** Of `municipalityIds`, the ones that let their organizers found events — not "municipality_only"
  * (Events canCreateEvent). */
-export async function getMunicipalityIdsOpenToOrganizers(
-  municipalityIds: string[],
-): Promise<string[]> {
+export async function getMunicipalityIdsOpenToOrganizers(municipalityIds: string[]): Promise<string[]> {
   if (municipalityIds.length === 0) return []
   const where = buildWhereParams({
     id: { in: municipalityIds },
     rulesForCreation: { not_equals: 'municipality_only' },
   })
-  const result = await get<PayloadListResponse<PayloadMunicipality>>(
-    `/municipalities?${where}&limit=200&depth=0`,
-  )
+  const result = await get<PayloadListResponse<PayloadMunicipality>>(`/municipalities?${where}&limit=200&depth=0`)
   return result.docs.map((m) => String(m.id))
 }
 
@@ -1654,9 +1548,7 @@ export async function getMyOrganizerRequests(
 ): Promise<{ id: string; status: RequestStatus; municipality_id: string; kind: OrganizerRequestKind }[]> {
   const where = buildWhereParams({ user: { equals: userId } })
   const query = buildQuery({ sort: '-createdAt', depth: 0, limit: 50 })
-  const result = await get<PayloadListResponse<PayloadOrganizerRequest>>(
-    `/organizer-requests?${where}&${query}`,
-  )
+  const result = await get<PayloadListResponse<PayloadOrganizerRequest>>(`/organizer-requests?${where}&${query}`)
   return result.docs.map((r) => ({
     id: String(r.id),
     status: r.status,
@@ -1668,10 +1560,7 @@ export async function getMyOrganizerRequests(
 /** `reason` — the applicant's own words on why the obec should let them organize events there;
  * `organization` — who they'll organize as, created for them once the obec approves. */
 /** A message from the event's team to everyone signed up (POST /api/events/:id/message). */
-export async function sendEventMessage(
-  eventId: string,
-  message: string,
-): Promise<{ recipients: number }> {
+export async function sendEventMessage(eventId: string, message: string): Promise<{ recipients: number }> {
   return post<{ recipients: number }>(`/events/${eventId}/message`, { message }, { idempotent: true })
 }
 
@@ -1688,25 +1577,33 @@ export async function requestOrganizerRole(
   /** Ask for the obec's (and its mikroregion's) volunteer pool too — the obec decides separately. */
   volunteerAccess = false,
 ): Promise<string> {
-  const created = await post<{ id: number }>('/organizer-requests', {
-    user: Number(userId),
-    municipality: Number(municipalityId),
-    reason,
-    organizationName: organization.name,
-    organizationType: organization.type,
-    volunteerAccessRequested: volunteerAccess,
-  }, { idempotent: true })
+  const created = await post<{ id: number }>(
+    '/organizer-requests',
+    {
+      user: Number(userId),
+      municipality: Number(municipalityId),
+      reason,
+      organizationName: organization.name,
+      organizationType: organization.type,
+      volunteerAccessRequested: volunteerAccess,
+    },
+    { idempotent: true },
+  )
   return String(created.id)
 }
 
 /** An organizer asks the obec for its volunteer pool — they already hold the role there. */
 export async function requestVolunteerAccess(userId: string, municipalityId: string, reason: string): Promise<string> {
-  const created = await post<{ id: number }>('/organizer-requests', {
-    user: Number(userId),
-    municipality: Number(municipalityId),
-    kind: VOLUNTEER_ACCESS_KIND,
-    reason: reason || undefined,
-  }, { idempotent: true })
+  const created = await post<{ id: number }>(
+    '/organizer-requests',
+    {
+      user: Number(userId),
+      municipality: Number(municipalityId),
+      kind: VOLUNTEER_ACCESS_KIND,
+      reason: reason || undefined,
+    },
+    { idempotent: true },
+  )
   return String(created.id)
 }
 
@@ -1721,13 +1618,7 @@ export async function getMyVolunteerAccessMunicipalityIds(userId: string): Promi
 // --- Consented deletion of a co-organized event ---------------------------------------------
 
 export type EventDeletionRequestStatus =
-  | 'pending'
-  | 'approved'
-  | 'rejected'
-  | 'expired'
-  | 'requester-removed'
-  | 'escalated'
-  | 'escalation-rejected'
+  'pending' | 'approved' | 'rejected' | 'expired' | 'requester-removed' | 'escalated' | 'escalation-rejected'
 
 export type EventDeletionRequestRow = {
   id: string
@@ -1770,17 +1661,14 @@ type PayloadEventDeletionRequest = {
 
 /** The event's latest request to delete it, whatever became of it — still open, refused (its
  * requester may turn to the obec), with the obec, or settled. Lapsed ones read back "expired". */
-export async function getLatestEventDeletionRequest(
-  eventId: string,
-): Promise<EventDeletionRequestRow | null> {
+export async function getLatestEventDeletionRequest(eventId: string): Promise<EventDeletionRequestRow | null> {
   const where = buildWhereParams({ event: { equals: eventId } })
   const result = await get<PayloadListResponse<PayloadEventDeletionRequest>>(
     `/event-deletion-requests?${where}&depth=0&limit=1&sort=-createdAt`,
   )
   const r = result.docs[0]
   if (!r) return null
-  const ids = (v: PayloadEventDeletionRequest['approvers']) =>
-    (v ?? []).map(relationId).filter((x): x is string => Boolean(x))
+  const ids = (v: PayloadEventDeletionRequest['approvers']) => (v ?? []).map(relationId).filter((x): x is string => Boolean(x))
   return {
     id: String(r.id),
     status: r.status,
@@ -1857,14 +1745,10 @@ export async function getMyOrganizations(
   const params = new URLSearchParams({ 'where[or][0][owner][equals]': userId })
   if (administeredMunicipalityIds.length > 0) {
     params.set('where[or][1][and][0][type][equals]', MUNICIPALITY_ORGANIZATION_TYPE)
-    administeredMunicipalityIds.forEach((id) =>
-      params.append('where[or][1][and][1][municipality][in][]', id),
-    )
+    administeredMunicipalityIds.forEach((id) => params.append('where[or][1][and][1][municipality][in][]', id))
   }
   const query = buildQuery({ sort: 'name', depth: 1, limit: 100 })
-  const result = await get<PayloadListResponse<PayloadOrganizationWithMunicipality>>(
-    `/organizations?${params}&${query}`,
-  )
+  const result = await get<PayloadListResponse<PayloadOrganizationWithMunicipality>>(`/organizations?${params}&${query}`)
   return result.docs
     .map((o) => ({
       id: String(o.id),
@@ -1876,11 +1760,7 @@ export async function getMyOrganizations(
       avatar_url: o.avatarUrl ?? null,
       description: o.description ?? null,
     }))
-    .sort(
-      (a, b) =>
-        Number(b.type === MUNICIPALITY_ORGANIZATION_TYPE) -
-        Number(a.type === MUNICIPALITY_ORGANIZATION_TYPE),
-    )
+    .sort((a, b) => Number(b.type === MUNICIPALITY_ORGANIZATION_TYPE) - Number(a.type === MUNICIPALITY_ORGANIZATION_TYPE))
 }
 
 /** Every event the organization runs or co-organizes — any status or date, newest first. */
@@ -1928,12 +1808,8 @@ export type OrganizerProfileRow = {
 }
 
 /** Every organization organizing in the obec or its mikroregion, with the numbers of its Organizace page (no ratings). */
-export async function getMunicipalityOrganizers(
-  municipalityId: string,
-): Promise<OrganizerProfileRow[]> {
-  return (
-    await get<{ docs: OrganizerProfileRow[] }>(`/municipalities/${municipalityId}/organizers`)
-  ).docs
+export async function getMunicipalityOrganizers(municipalityId: string): Promise<OrganizerProfileRow[]> {
+  return (await get<{ docs: OrganizerProfileRow[] }>(`/municipalities/${municipalityId}/organizers`)).docs
 }
 
 /** Uploads a new photo/logo for the organization and puts it on it — every event it runs or
@@ -1949,9 +1825,7 @@ export async function removeOrganizationAvatar(id: string): Promise<void> {
 
 export type { OrganizationFeedbackSummary }
 
-export async function getOrganizationFeedbackSummary(
-  organizationId: string,
-): Promise<OrganizationFeedbackSummary> {
+export async function getOrganizationFeedbackSummary(organizationId: string): Promise<OrganizationFeedbackSummary> {
   return get<OrganizationFeedbackSummary>(`/organizations/${organizationId}/feedback-summary`)
 }
 
@@ -1975,21 +1849,13 @@ export type OrganizationReviewRow = {
   decided_by_platform: boolean
 }
 
-export async function getOrganizationReviews(
-  organizationId: string,
-): Promise<OrganizationReviewRow[]> {
-  const result = await get<{ docs: OrganizationReviewRow[] }>(
-    `/organizations/${organizationId}/reviews`,
-  )
+export async function getOrganizationReviews(organizationId: string): Promise<OrganizationReviewRow[]> {
+  const result = await get<{ docs: OrganizationReviewRow[] }>(`/organizations/${organizationId}/reviews`)
   return result.docs
 }
 
 /** Reports a review to the obec the event belongs to — it decides whether to remove it. */
-export async function reportReview(
-  type: 'event-feedback' | 'volunteer-rating',
-  reviewId: string,
-  reason: string,
-): Promise<void> {
+export async function reportReview(type: 'event-feedback' | 'volunteer-rating', reviewId: string, reason: string): Promise<void> {
   await post('/review-complaints', {
     reviewType: type,
     [type === 'event-feedback' ? 'eventFeedback' : 'volunteerRating']: Number(reviewId),
@@ -2002,14 +1868,15 @@ export async function reportReview(
 /** Invites an organization to co-organize the event — it joins once its owner (for the obec, one of
  * its admins) accepts. "approved" when the inviter answers for it themselves (the obec's admin
  * inviting the obec). */
-export async function inviteCoOrganizer(
-  eventId: string,
-  organizationId: string,
-): Promise<{ status: RequestStatus }> {
-  const doc = await post<{ status: RequestStatus }>('/co-organizing-requests', {
-    event: Number(eventId),
-    organization: Number(organizationId),
-  }, { idempotent: true })
+export async function inviteCoOrganizer(eventId: string, organizationId: string): Promise<{ status: RequestStatus }> {
+  const doc = await post<{ status: RequestStatus }>(
+    '/co-organizing-requests',
+    {
+      event: Number(eventId),
+      organization: Number(organizationId),
+    },
+    { idempotent: true },
+  )
   return { status: doc.status }
 }
 
@@ -2025,9 +1892,7 @@ export async function getPendingCoOrganizers(eventId: string): Promise<Organizat
   const result = await get<PayloadListResponse<PayloadCoOrganizingInvitation>>(
     `/co-organizing-requests?${where}&depth=1&limit=100`,
   )
-  return result.docs
-    .map((r) => mapOrganization(r.organization))
-    .filter((o): o is OrganizationRef => Boolean(o))
+  return result.docs.map((r) => mapOrganization(r.organization)).filter((o): o is OrganizationRef => Boolean(o))
 }
 
 // --- Consents / notification preferences ------------------------------------------------
@@ -2147,9 +2012,7 @@ type PayloadNotification = {
 export async function getMyNotifications(userId: string): Promise<NotificationRow[]> {
   const where = buildWhereParams({ user: { equals: userId } })
   const query = buildQuery({ sort: '-createdAt', depth: 0, limit: 100 })
-  const result = await get<PayloadListResponse<PayloadNotification>>(
-    `/notifications?${where}&${query}`,
-  )
+  const result = await get<PayloadListResponse<PayloadNotification>>(`/notifications?${where}&${query}`)
   return result.docs.map((n) => ({
     id: String(n.id),
     title: n.title,
@@ -2162,9 +2025,7 @@ export async function getMyNotifications(userId: string): Promise<NotificationRo
 
 export async function getUnreadNotificationCount(userId: string): Promise<number> {
   const where = buildWhereParams({ user: { equals: userId }, readAt: { exists: false } })
-  const result = await get<PayloadListResponse<{ id: number }>>(
-    `/notifications?${where}&depth=0&limit=0`,
-  )
+  const result = await get<PayloadListResponse<{ id: number }>>(`/notifications?${where}&depth=0&limit=0`)
   return result.totalDocs
 }
 

@@ -6,7 +6,7 @@ import { getClientIp } from '@/lib/security/rate-limit'
 
 /** A Payload `req` (hooks) or a route's `Request` — the headers are all that's read from either.
  * On the Local API Payload hands over a plain object instead of `Headers`, so both shapes. */
-type AuditSource = { headers?: unknown } | null | undefined
+export type AuditSource = { headers?: unknown } | null | undefined
 
 export type AuditOutcome = 'success' | 'failure'
 
@@ -29,7 +29,8 @@ const USER_AGENT_MAX_LENGTH = 512
 const readHeader = (headers: unknown, name: string): string | null => {
   if (!headers) return null
   const getter = (headers as { get?: unknown }).get
-  if (typeof getter === 'function') return ((getter as (n: string) => string | null | undefined).call(headers, name) ?? null) || null
+  if (typeof getter === 'function')
+    return ((getter as (n: string) => string | null | undefined).call(headers, name) ?? null) || null
   const value = (headers as Record<string, unknown>)[name]
   return typeof value === 'string' && value ? value : null
 }
@@ -108,17 +109,17 @@ type DeletedRecord = { municipality?: number | null; metadata: Record<string, un
  */
 export const auditDeletion =
   <Doc>(describe: (doc: Doc) => DeletedRecord, skip?: (context: RequestContext) => boolean): CollectionAfterDeleteHook =>
-    ({ collection, context, doc, id, req }) => {
-      if (!req.user || skip?.(context)) return doc
-      const { municipality, metadata } = describe(doc)
-      writeAuditLog(req.payload, {
-        action: `${collection.slug}.delete`,
-        actor: Number(req.user.id),
-        targetCollection: collection.slug,
-        targetId: id,
-        municipality,
-        metadata,
-        source: req,
-      })
-      return doc
-    }
+  ({ collection, context, doc, id, req }) => {
+    if (!req.user || skip?.(context)) return doc
+    const { municipality, metadata } = describe(doc)
+    writeAuditLog(req.payload, {
+      action: `${collection.slug}.delete`,
+      actor: Number(req.user.id),
+      targetCollection: collection.slug,
+      targetId: id,
+      municipality,
+      metadata,
+      source: req,
+    })
+    return doc
+  }
