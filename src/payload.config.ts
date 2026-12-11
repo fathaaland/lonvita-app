@@ -55,10 +55,11 @@ import { MfaRequiredError } from '@/lib/auth/admin-mfa'
 import { createDatabaseLogSink } from './lib/logger/db-sink'
 import { databaseConnectionString } from './lib/db/connection-string'
 import { handleIdlePoolErrors } from './lib/db/pool-errors'
+import { installTransactionTimeouts } from './lib/db/transaction-timeouts'
 import { correlationIdFromHeaders } from './lib/logger/correlation'
 import { withCrudLogging } from './lib/logger/collection-logger'
 import { runSeed } from './lib/seed/run'
-import { validateEnv } from './lib/env'
+import { validateEnv, weakProductionSecrets } from './lib/env'
 import { installAfterCommit } from './lib/after-commit'
 
 const filename = fileURLToPath(import.meta.url)
@@ -111,6 +112,8 @@ const config = buildConfig({
 
     // First: hooks may hand work to afterCommit from the very first request on.
     installAfterCommit(payload)
+    // Before any request opens a transaction: each one bounded (lib/db/transaction-timeouts).
+    installTransactionTimeouts(payload)
 
     // From here on, warnings, errors, notable events and sign-ins are kept in system-logs and
     // security-events — in every process that builds Payload (the app and the worker alike).
@@ -125,6 +128,10 @@ const config = buildConfig({
         required: env.missing.filter((v) => v.required).map((v) => v.key),
         optional: env.missing.filter((v) => !v.required).map((v) => v.key),
       })
+    }
+    const weak = weakProductionSecrets()
+    if (weak.length > 0) {
+      logger.error('Production secret shorter than 32 characters', { event: 'env.weak_secret', keys: weak })
     }
 
     // Every process that builds a Payload instance runs this — the Next app, `payload migrate`,

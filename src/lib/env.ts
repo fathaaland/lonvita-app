@@ -147,3 +147,20 @@ export const validateEnv = (): EnvValidationResult => {
   const missing = ENV_VARS.filter((envVar) => !isSet(envVar))
   return { missing, ok: missing.every((envVar) => !envVar.required) }
 }
+
+/** At least 32 characters — the key behind every session token and, through HKDF, behind the
+ * encrypted TOTP secrets (lib/auth/totp). */
+export const MIN_PAYLOAD_SECRET_LENGTH = 32
+
+/** A deployed production — Vercel's runtime (VERCEL_REGION is set only there, not by `vercel env pull`)
+ * or the worker's Railway environment. Not a production build on a laptop or in docker-compose. */
+export const isDeployedProduction = (env: Record<string, string | undefined> = process.env): boolean =>
+  (Boolean(env.VERCEL_REGION) && env.VERCEL_ENV === 'production') || env.RAILWAY_ENVIRONMENT_NAME === 'production'
+
+/**
+ * Secrets too weak for production. Payload itself refuses to start without PAYLOAD_SECRET; a short one
+ * it accepts. Reported, not thrown: replacing the secret signs everybody out and makes every admin's
+ * TOTP secret undecryptable (they re-enrol), so it is a planned change, not something a deploy forces.
+ */
+export const weakProductionSecrets = (env: Record<string, string | undefined> = process.env): string[] =>
+  isDeployedProduction(env) && (env.PAYLOAD_SECRET?.length ?? 0) < MIN_PAYLOAD_SECRET_LENGTH ? ['PAYLOAD_SECRET'] : []

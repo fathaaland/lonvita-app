@@ -297,6 +297,11 @@ export const Users: CollectionConfig = {
     defaultColumns: ['email', 'role', 'updatedAt'],
   },
   access: {
+    // The Payload admin panel (/admin) is the platform team's alone — obec admins and organizers work
+    // in the app. Payload's default lets any signed-in account open it; the data stays guarded by each
+    // collection's access, but the panel itself has no business answering them. An admin without a
+    // second factor is no admin here either (strategies/payload-token-jwt).
+    admin: ({ req: { user } }) => user?.role === 'admin',
     // Real account creation always goes through /api/auth/register (overrideAccess: true).
     // No client should ever be able to hit Payload's built-in REST create directly.
     create: () => false,

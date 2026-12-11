@@ -55,6 +55,19 @@ export const workerOptions = {
   maxStalledCount: 2,
 }
 
+/**
+ * The heavy queue (imports, exports): an AI call held for minutes, a PDF rendered on the event loop.
+ * A loop blocked past the 60 s lock lets the stalled check hand the job to another worker mid-run —
+ * the import runs twice and its AI calls are paid twice. Five minutes by default; a crashed heavy
+ * worker's job is then picked up that much later, which an import or an export can wait.
+ * WORKER_HEAVY_LOCK_MS sets another (at least the 60 s of the other queues).
+ */
+export const heavyWorkerOptions = () => {
+  const parsed = Number(process.env.WORKER_HEAVY_LOCK_MS)
+  const lockDuration = Number.isInteger(parsed) && parsed >= workerOptions.lockDuration ? parsed : 300_000
+  return { ...workerOptions, lockDuration }
+}
+
 /** E-mails waiting in the queue past which /api/health turns 503 and the worker reports to Sentry —
  * at the default 2 a second, a thousand is a backlog of about eight minutes (a cancellation of a
  * full event is a few hundred). EMAIL_BACKLOG_ALERT sets another. */

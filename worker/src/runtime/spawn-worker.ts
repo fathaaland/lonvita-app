@@ -33,9 +33,11 @@ export type SpawnQueueWorkerOptions = {
   concurrency?: number
   /** At most `max` jobs per `duration` ms across every replica — the provider's own rate limit. */
   limiter?: { max: number; duration: number }
+  /** Lock and stall settings; the shared workerOptions when unset (heavyWorkerOptions for the heavy queue). */
+  lock?: typeof workerOptions
 }
 
-export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), limiter }: SpawnQueueWorkerOptions): QueueWorker => {
+export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), limiter, lock = workerOptions }: SpawnQueueWorkerOptions): QueueWorker => {
   const worker: Worker<QueueJobEnvelope, unknown, JobName> = new Worker<QueueJobEnvelope, unknown, JobName>(
     queueName,
     async (job, token) => {
@@ -108,7 +110,7 @@ export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), li
       connection: queueConnectionOptions,
       concurrency,
       ...(limiter ? { limiter } : {}),
-      ...workerOptions,
+      ...lock,
     },
   )
 
@@ -160,7 +162,7 @@ export const spawnQueueWorker = ({ queueName, concurrency = getConcurrency(), li
     queue: queueName,
     concurrency,
     limiter: limiter ?? null,
-    ...workerOptions,
+    ...lock,
   })
 
   return {

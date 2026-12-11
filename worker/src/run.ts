@@ -6,7 +6,7 @@ import { APP_TIME_ZONE } from '@/lib/date'
 import { noteSchedulesRegistered } from '@/lib/health/schedule-runs'
 import { logger, serializeError } from '@/lib/logger'
 import { JOB_NAMES, JOB_VERSION } from '@/lib/queue/contracts'
-import { emailRatePerSecond, smsRatePerSecond } from '@/lib/queue/options'
+import { emailRatePerSecond, heavyWorkerOptions, smsRatePerSecond } from '@/lib/queue/options'
 import { getHeavyQueue, getQueue } from '@/lib/queue/queues'
 import { retentionMode } from '@/lib/retention/policy'
 
@@ -76,7 +76,7 @@ const WORKER_OPTIONS: Record<WorkerQueueKey, () => Omit<SpawnQueueWorkerOptions,
   main: () => ({}),
   // Few at once: an import holds an AI call for up to minutes and an export renders a PDF on the
   // event loop. WORKER_HEAVY_CONCURRENCY sets another.
-  heavy: () => ({ concurrency: Number(process.env.WORKER_HEAVY_CONCURRENCY) || 2 }),
+  heavy: () => ({ concurrency: Number(process.env.WORKER_HEAVY_CONCURRENCY) || 2, lock: heavyWorkerOptions() }),
   // Each provider at the rate it takes; a few in flight are enough to keep up with that.
   email: () => ({
     concurrency: emailRatePerSecond() * 2,

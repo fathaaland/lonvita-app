@@ -3,6 +3,7 @@ import config from '@payload-config'
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 
+import { readDatabasePressure, type PressureReason } from '@/lib/health/db-pressure'
 import { HEARTBEAT_STALE_MS, pingRedis, readWorkerHeartbeats } from '@/lib/health/heartbeat'
 import { overdueSchedules, readScheduleRuns } from '@/lib/health/schedule-runs'
 import { logger, serializeError } from '@/lib/logger'
@@ -47,17 +48,29 @@ const check = async (name: string, run: () => Promise<unknown>): Promise<boolean
   }
 }
 
+/**
+ * The database answers, and isn't about to stop (lib/health/db-pressure): `pressure` names what is
+ * running out — connections, this instance's pool, a held lock, an abandoned transaction — or is
+ * empty. The counters themselves go to the log, not to whoever polls a public endpoint.
+ */
+async function databaseHealth(): Promise<{ database: boolean; pressure: PressureReason[] | null }> {
+  let pressure: PressureReason[] | null = null
+  const database = await check('database', async () => {
+    const payload = await getPayload({ config })
+    const result = await readDatabasePressure((payload.db as unknown as PostgresAdapter).pool)
+    pressure = result.reasons
+    if (result.reasons.length > 0) {
+      logger.warn('Database under pressure', { event: 'health.db_pressure', ...result })
+    }
+  })
+  return { database, pressure: pressure as PressureReason[] | null }
+}
+
 async function coreHealth() {
-  const [database, redis] = await Promise.all([
-    check('database', async () => {
-      const payload = await getPayload({ config })
-      await (payload.db as unknown as PostgresAdapter).drizzle.execute(sql`SELECT 1`)
-    }),
-    check('redis', pingRedis),
-  ])
-  const ok = database && redis
+  const [{ database, pressure }, redis] = await Promise.all([databaseHealth(), check('redis', pingRedis)])
+  const ok = database && redis && pressure?.length === 0
   return NextResponse.json(
-    { status: ok ? 'ok' : 'down', database, redis },
+    { status: ok ? 'ok' : 'down', database, databasePressure: pressure, redis },
     { status: ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
   )
 }
@@ -85,7 +98,8 @@ async function jobsHealth() {
  * announcement is stuck in the outbox; 503 otherwise — the worker by its heartbeat, since it has no
  * public address of its own. Says which part is down and how many e-mails wait, nothing else.
  *
- * `?scope=core` answers only "can people use the app": the database and Redis, nothing the worker
+ * `?scope=core` answers only "can people use the app": the database (reachable and not running out of
+ * connections or stuck on a lock) and Redis, nothing the worker
  * does. For the monitor that wakes someone up — the full check also turns 503 while a big
  * announcement drains (e-mail backlog) or the worker redeploys, which is worth a message, not a call.
  */
@@ -94,10 +108,7 @@ export async function GET(request: Request) {
   if (scope === 'core') return coreHealth()
   if (scope === 'jobs') return jobsHealth()
 
-  const database = await check('database', async () => {
-    const payload = await getPayload({ config })
-    await (payload.db as unknown as PostgresAdapter).drizzle.execute(sql`SELECT 1`)
-  })
+  const { database, pressure } = await databaseHealth()
 
   // One heartbeat per queue — the queues may be consumed by different worker services (WORKER_QUEUES).
   let heartbeats: Record<string, number | null> = {}
@@ -154,11 +165,12 @@ export async function GET(request: Request) {
     })
   }
 
-  const ok = database && redis && worker && !emailBacklog && !outboxStuck
+  const ok = database && pressure?.length === 0 && redis && worker && !emailBacklog && !outboxStuck
   return NextResponse.json(
     {
       status: ok ? 'ok' : 'degraded',
       database,
+      databasePressure: pressure,
       redis,
       worker,
       workerQueues,

@@ -27,5 +27,8 @@ export const queueConnectionOptions = {
   // ioredis otherwise runs INFO on every connect to learn the server is loaded; an ACL user without
   // the right to run it (managed Redis) failed there with NOPERM and took the connection down with it.
   enableReadyCheck: false,
+  // TCP keepalive after 10 s idle: a proxy in between (Railway's, a managed Redis's load balancer)
+  // drops connections it sees as dead, and BullMQ's blocking reads sit idle for long stretches.
+  keepAlive: 10_000,
   lazyConnect: true,
 }
