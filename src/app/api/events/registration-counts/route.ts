@@ -5,6 +5,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 
 import { reportDb } from '@/lib/db/report-db'
+import { refuseExcessReads } from '@/lib/security/read-limit'
 
 export type RegistrationCounts = Record<string, { approved: number; pending: number }>
 
@@ -24,6 +25,9 @@ export async function GET(request: Request) {
     .slice(0, 500)
 
   if (eventIds.length === 0) return NextResponse.json({ counts: {} })
+
+  const refused = await refuseExcessReads(request)
+  if (refused) return refused
 
   const payload = await getPayload({ config })
   // Counted in the database (the rows themselves used to be fetched and summed here) — a popular

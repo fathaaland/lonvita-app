@@ -5,10 +5,13 @@ import { acceptCorrelationId } from '@/lib/logger/correlation'
 import { isCrossSiteWrite } from '@/lib/security/cross-site'
 import {
   consumeRateLimit,
+  consumeReadLimit,
   getClientIp,
+  isMeteredRead,
   isMeteredWrite,
   normalizeRateLimitPath,
   PROXY_RATE_LIMITS,
+  READ_RATE_LIMITS,
   sessionTokenFromCookies,
   WRITE_RATE_LIMITS,
 } from '@/lib/security/rate-limit'
@@ -20,10 +23,7 @@ const applySecurityHeaders = (response: NextResponse) => {
   response.headers.set('X-Content-Type-Options', 'nosniff')
   response.headers.set('X-XSS-Protection', '1; mode=block')
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
-  response.headers.set(
-    'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), interest-cohort=()',
-  )
+  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()')
   if (process.env.NODE_ENV === 'production') {
     response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload')
   }
@@ -51,6 +51,11 @@ const rateLimited = async (request: NextRequest, correlationId: string): Promise
       windowSeconds: limit.windowSeconds,
     })
     if (!result.allowed) return tooMany(limit.message, result.retryAfter, correlationId)
+  }
+
+  if (isMeteredRead(request.method, pathname)) {
+    const result = await consumeReadLimit(request.headers)
+    return result.allowed ? null : tooMany(READ_RATE_LIMITS.message, result.retryAfter, correlationId)
   }
 
   // Every write, on top of any limit of its own path: what one session and one address may make

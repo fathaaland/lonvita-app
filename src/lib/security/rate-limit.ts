@@ -108,6 +108,31 @@ const WRITE_LIMIT_EXEMPT = new Set(['/api/log'])
 export const isMeteredWrite = (method: string, pathname: string): boolean =>
   WRITE_METHODS.has(method.toUpperCase()) && pathname.startsWith('/api/') && !WRITE_LIMIT_EXEMPT.has(pathname)
 
+/**
+ * Reads of the API that reach our code, not the CDN's copy: a cap on a script walking the tables or
+ * asking for the same heavy list over and over. Well above what people do — an obec admin's statistics
+ * load in dozens of requests at once, and a whole hall may sit behind one Wi-Fi address. How much one
+ * read may return is bounded separately (lib/api/read-bounds).
+ */
+export const READ_RATE_LIMITS = {
+  session: { max: 600, windowSeconds: 60 },
+  ip: { max: 2000, windowSeconds: 60 },
+  message: 'Příliš mnoho požadavků najednou. Zkuste to prosím za minutu znovu.',
+} as const
+
+/**
+ * Reads the proxy doesn't count: the uptime monitors, files, and the answers the CDN caches — the
+ * proxy runs before the CDN, so counting them there would cost a Redis call on every cached answer.
+ * The ones that cost the database something count themselves on a cache miss (lib/security/read-limit;
+ * share-image has a limit of its own).
+ */
+const READ_LIMIT_EXEMPT =
+  /^\/api\/(?:health|reference|media\/file\/.+|events\/(?:upcoming|registration-counts|[^/]+\/(?:public|share-image)))$/
+
+/** Whether the proxy counts a request against READ_RATE_LIMITS — `pathname` as normalizeRateLimitPath gives it. */
+export const isMeteredRead = (method: string, pathname: string): boolean =>
+  ['GET', 'HEAD'].includes(method.toUpperCase()) && pathname.startsWith('/api/') && !READ_LIMIT_EXEMPT.test(pathname)
+
 /** The sign-in token from a Cookie header, if any (`<cookiePrefix>-token`, Payload's default prefix). */
 export const sessionTokenFromCookies = (cookieHeader: string | null): string | null => {
   const match = /(?:^|;\s*)payload-token=([^;]+)/.exec(cookieHeader ?? '')
@@ -185,10 +210,7 @@ export const getClientIp = (requestHeaders: { get: (name: string) => string | nu
   // front later would hand the client control over its own rate-limit key.
   const vercel = requestHeaders.get('x-vercel-forwarded-for')?.split(',')[0]?.trim()
   const forwardedFor = requestHeaders.get('x-forwarded-for')?.split(',')[0]?.trim()
-  return (vercel || forwardedFor || requestHeaders.get('x-real-ip')?.trim() || 'unknown').slice(
-    0,
-    MAX_CLIENT_IP_LENGTH,
-  )
+  return (vercel || forwardedFor || requestHeaders.get('x-real-ip')?.trim() || 'unknown').slice(0, MAX_CLIENT_IP_LENGTH)
 }
 
 /** Load tests only: multiplies every limit. Honoured on Vercel PREVIEW deployments and outside
@@ -258,6 +280,40 @@ export const consumeRateLimit = async ({
     })
     return unavailableResult
   }
+}
+
+/** How long reads go uncounted after the backend failed to answer. */
+const READ_METERING_PAUSE_MS = 30_000
+let readMeteringPausedUntil = 0
+
+/**
+ * Counts one read against READ_RATE_LIMITS, per session and per address. Fails open like the other
+ * limits, and then stops asking for a while: a Redis that hangs takes a second to time out, which a
+ * sign-in can bear and every read of every page can't.
+ */
+export const consumeReadLimit = async (
+  requestHeaders: { get: (name: string) => string | null },
+  store?: RateLimitStore | null,
+): Promise<RateLimitResult> => {
+  const open: RateLimitResult = { allowed: true, retryAfter: READ_RATE_LIMITS.ip.windowSeconds }
+  if (Date.now() < readMeteringPausedUntil) return open
+
+  const token = sessionTokenFromCookies(requestHeaders.get('cookie'))
+  // `deny` only to tell "couldn't answer" from "allowed" — it is let through below.
+  const shared = { failureMode: 'deny', store } as const
+  const results = await Promise.all([
+    consumeRateLimit({ namespace: 'reads:ip', identifier: getClientIp(requestHeaders), ...READ_RATE_LIMITS.ip, ...shared }),
+    ...(token
+      ? [consumeRateLimit({ namespace: 'reads:session', identifier: token, ...READ_RATE_LIMITS.session, ...shared })]
+      : []),
+  ])
+  if (results.some((r) => r.unavailable)) {
+    readMeteringPausedUntil = Date.now() + READ_METERING_PAUSE_MS
+    return open
+  }
+  const blocked = results.filter((r) => !r.allowed)
+  if (blocked.length === 0) return open
+  return { allowed: false, retryAfter: Math.max(...blocked.map((r) => r.retryAfter)) }
 }
 
 export const enforcePasswordResetRateLimit = async ({

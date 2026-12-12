@@ -59,6 +59,7 @@ import { databaseConnectionString } from './lib/db/connection-string'
 import { handleIdlePoolErrors } from './lib/db/pool-errors'
 import { installTransactionTimeouts } from './lib/db/transaction-timeouts'
 import { correlationIdFromHeaders } from './lib/logger/correlation'
+import { withReadBounds } from './lib/api/read-bounds'
 import { withCrudLogging } from './lib/logger/collection-logger'
 import { runSeed } from './lib/seed/run'
 import { validateEnv, weakProductionSecrets } from './lib/env'
@@ -200,7 +201,9 @@ const config = buildConfig({
     .map(withCrudLogging)
     // Not logged CRUD by CRUD: a row per announcement, written and marked by the app itself — the
     // outbox's own log lines (outbox.*) say what matters.
-    .concat(Outbox),
+    .concat(Outbox)
+    // How much one REST read may return, whatever the URL asks for (lib/api/read-bounds).
+    .map(withReadBounds),
   globals: [ImportSettings, BillingSettings, RetentionSettings, OperationalSwitches],
   hooks: {
     afterError: [

@@ -3,6 +3,7 @@ import { getPayload } from 'payload'
 
 import config from '@payload-config'
 import { logger, serializeError } from '@/lib/logger'
+import { refuseExcessReads } from '@/lib/security/read-limit'
 
 /**
  * An event as a signed-out visitor sees it (published, not deleted; Events.access.read with no user)
@@ -12,9 +13,12 @@ import { logger, serializeError } from '@/lib/logger'
  *
  * GET /api/events/:id/public
  */
-export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   if (!/^\d+$/.test(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+
+  const refused = await refuseExcessReads(request)
+  if (refused) return refused
 
   const payload = await getPayload({ config })
   // No `user`, access enforced: exactly what an anonymous request to /api/events/:id would get.
@@ -25,7 +29,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     event = await payload.findByID({ collection: 'events', id, depth: 1, overrideAccess: false, disableErrors: true })
   } catch (error) {
     logger.error('Public event unreadable', { event: 'events.public_read_failed', eventId: id, ...serializeError(error) })
-    return NextResponse.json({ error: 'Akci se teď nepodařilo načíst. Zkuste to prosím za chvíli.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json(
+      { error: 'Akci se teď nepodařilo načíst. Zkuste to prosím za chvíli.' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    )
   }
 
   if (!event) {
