@@ -215,6 +215,10 @@ export interface User {
    */
   emailCodeSentAt?: string | null;
   /**
+   * Od kdy na adresu nejdou doručit e-maily (neexistuje, nebo je příjemce označil za spam). Zmizí po opravě adresy nebo po odebrání ze seznamu Suppressions v Resendu.
+   */
+  emailUndeliverableAt?: string | null;
+  /**
    * When the account was deleted. Its personal data is gone; the row stays so the registrations, attendance and ratings hanging off it keep counting in the overviews.
    */
   anonymizedAt?: string | null;
@@ -1662,6 +1666,7 @@ export interface UsersSelect<T extends boolean = true> {
   lastSeenAt?: T;
   emailVerifiedAt?: T;
   emailCodeSentAt?: T;
+  emailUndeliverableAt?: T;
   anonymizedAt?: T;
   totpEnabledAt?: T;
   totpSecret?: T;

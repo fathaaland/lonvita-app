@@ -52,6 +52,11 @@ const ENV_VARS: EnvVar[] = [
   },
   { key: 'RESEND_FROM_NAME', description: 'Sender name shown with the address', required: false },
   {
+    key: 'RESEND_WEBHOOK_SECRET',
+    description: 'Resend — signing secret of the webhook that reports undeliverable addresses (/api/webhooks/resend)',
+    required: false,
+  },
+  {
     key: 'BULKGATE_APPLICATION_ID',
     description: 'BulkGate — SMS (cancellations, changes, reminders); none go out without it',
     required: false,
@@ -75,7 +80,7 @@ const ENV_VARS: EnvVar[] = [
   },
   {
     key: 'NEXT_PUBLIC_TURNSTILE_SITE_KEY',
-    description: 'Cloudflare Turnstile — the widget\'s site key, together with TURNSTILE_SECRET_KEY',
+    description: "Cloudflare Turnstile — the widget's site key, together with TURNSTILE_SECRET_KEY",
     required: false,
   },
   {
@@ -109,14 +114,12 @@ const ENV_VARS: EnvVar[] = [
   },
   {
     key: 'DATABASE_URI_READ',
-    description:
-      'Read replica for overviews (usage dashboard, an obec\'s package usage) — unset, they read the main database',
+    description: "Read replica for overviews (usage dashboard, an obec's package usage) — unset, they read the main database",
     required: false,
   },
   {
     key: 'DATA_RETENTION_MODE',
-    description:
-      'Worker data retention — "enforce" deletes what is due; unset, it only reports (dry run)',
+    description: 'Worker data retention — "enforce" deletes what is due; unset, it only reports (dry run)',
     required: false,
   },
   {
@@ -138,8 +141,7 @@ export type EnvValidationResult = {
   ok: boolean
 }
 
-const isSet = ({ key, aliases = [] }: EnvVar) =>
-  [key, ...aliases].some((name) => process.env[name]?.trim())
+const isSet = ({ key, aliases = [] }: EnvVar) => [key, ...aliases].some((name) => process.env[name]?.trim())
 
 /** Which variables are missing — reported, not thrown: a half-configured preview should still
  * boot far enough to show what it lacks. */
