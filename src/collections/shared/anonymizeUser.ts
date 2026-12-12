@@ -63,7 +63,9 @@ export async function findMunicipalitiesSolelyAdministeredBy(
     overrideAccess: true,
     req,
   })
-  const municipalityIds = [...new Set(own.docs.map((r) => relationNumber(r.municipality)).filter((id): id is number => id !== null))]
+  const municipalityIds = [
+    ...new Set(own.docs.map((r) => relationNumber(r.municipality)).filter((id): id is number => id !== null)),
+  ]
   if (municipalityIds.length === 0) return []
 
   const all = await payload.find({
@@ -206,7 +208,12 @@ export async function anonymizeUser(req: PayloadRequest, userId: number): Promis
     data: { message: null },
     req,
   })
-  await payload.db.updateMany({ collection: 'pool-invitations', where: { invitedBy: { equals: userId } }, data: { message: null }, req })
+  await payload.db.updateMany({
+    collection: 'pool-invitations',
+    where: { invitedBy: { equals: userId } },
+    data: { message: null },
+    req,
+  })
   // `reason` is required — the obec's decision on the complaint stays, the complainant's words don't.
   // One still undecided has nobody left to answer, so it goes below.
   await payload.db.updateMany({
@@ -323,6 +330,7 @@ export async function anonymizeUser(req: PayloadRequest, userId: number): Promis
       loginAttempts: 0,
       lockUntil: null,
       lastSeenAt: null,
+      emailUndeliverableAt: null,
       anonymizedAt: nowIso,
     },
     req,
@@ -376,7 +384,12 @@ export async function deleteAccount(
   } catch (error) {
     if (shouldCommit) await killTransaction(req)
     if (error instanceof APIError && error.status < 500) return { status: error.status, error: error.message }
-    logger.error('Account deletion failed', { event: 'users.anonymize_failed', userId, actorId: actor.id, ...serializeError(error) })
+    logger.error('Account deletion failed', {
+      event: 'users.anonymize_failed',
+      userId,
+      actorId: actor.id,
+      ...serializeError(error),
+    })
     return { status: 500, error: 'Účet se nepodařilo smazat.' }
   }
 
