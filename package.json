@@ -1,6 +1,6 @@
 {
   "name": "lonvita-app",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "A blank template to get started with Payload 3.0",
   "license": "MIT",
   "packageManager": "pnpm@10.33.2",
