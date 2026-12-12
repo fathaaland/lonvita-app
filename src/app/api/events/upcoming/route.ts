@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
+import { refuseExcessReads } from '@/lib/security/read-limit'
 
 import type { PopulateType, Where } from 'payload'
 
@@ -54,6 +55,9 @@ const wantsFresh = (request: Request, params: URLSearchParams) =>
  * the same mikroregion hits the same cache entry.
  */
 export async function GET(request: Request) {
+  const refused = await refuseExcessReads(request)
+  if (refused) return refused
+
   const search = new URL(request.url).searchParams
   const headers = wantsFresh(request, search) ? freshHeaders : cacheHeaders
   const params = search.getAll('municipality')

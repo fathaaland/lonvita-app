@@ -2025,7 +2025,7 @@ export async function getMyNotifications(userId: string): Promise<NotificationRo
 
 export async function getUnreadNotificationCount(userId: string): Promise<number> {
   const where = buildWhereParams({ user: { equals: userId }, readAt: { exists: false } })
-  const result = await get<PayloadListResponse<{ id: number }>>(`/notifications?${where}&depth=0&limit=0`)
+  const result = await get<PayloadListResponse<{ id: number }>>(`/notifications?${where}&depth=0&limit=1`)
   return result.totalDocs
 }
 
