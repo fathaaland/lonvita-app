@@ -5,7 +5,15 @@ import { getMunicipalityAdminUserIds, getPlatformDeciders, sendNotificationToMan
 import { lockRow } from '@/lib/db-lock'
 import { relationNumber } from '@/lib/relations'
 
-import { getBillingCatalog, isPackageKey, PACKAGE_KEYS, PACKAGE_LABELS, type BillingCatalog, type PackageKey } from './catalog'
+import {
+  creditUsdForPrice,
+  getBillingCatalog,
+  isPackageKey,
+  PACKAGE_KEYS,
+  PACKAGE_LABELS,
+  type BillingCatalog,
+  type PackageKey,
+} from './catalog'
 import { licencePeriodOf } from './period'
 import { isReadOnly, servicesHeld } from './status'
 
@@ -17,9 +25,10 @@ import { isReadOnly, servicesHeld } from './status'
  * - A bigger package (`upgrade`), SMS or scraping: the difference of the two yearly prices, the bigger
  *   package's quota for the whole licence year. Not prorated: the quota is yearly, so an obec that used
  *   up S in five months gets the whole of M. The obec then keeps the bigger package into the next year
- *   unless the platform changes it.
- * - More reads (`runs_topup`, scraping only): BillingSettings.scrapingRunsTopup, for this licence year
- *   alone — like the quota itself, nothing carries over.
+ *   unless the platform changes it. One whose quota or credit the platform set by hand keeps that and
+ *   gets what the bigger package has over the old one on top — never pays for nothing.
+ * - More AI credit (`runs_topup`, scraping only): BillingSettings.scrapingRunsTopup, for this licence
+ *   year alone — like the package's credit itself, nothing carries over.
  *
  * No SMS top-up: past its quota an obec's cancellation SMS are billed as overage (lib/billing/sms).
  */
@@ -31,8 +40,6 @@ export type OrderOffer = {
   service: OrderService
   kind: OrderKind
   toPackage: PackageKey | null
-  /** Reads it adds (a top-up), or the bigger package's quota (SMS) / reads (scraping) for the year. */
-  adds: number
   priceCzk: number
   label: string
 }
@@ -69,7 +76,6 @@ export function orderOffersFor(obec: ObecPackages, catalog: BillingCatalog): Ord
         service: 'sms',
         kind: 'upgrade',
         toPackage: to,
-        adds: catalog.smsPackages[to].quota,
         priceCzk: catalog.smsPackages[to].yearlyPriceCzk - catalog.smsPackages[from].yearlyPriceCzk,
         label: `SMS balíček ${PACKAGE_LABELS[to]} (${catalog.smsPackages[to].quota.toLocaleString('cs-CZ')} SMS za rok)`,
       })
@@ -79,33 +85,62 @@ export function orderOffersFor(obec: ObecPackages, catalog: BillingCatalog): Ord
     const from = pkgOf(obec.scrapingPackage)
     for (const to of bigger(from)) {
       const p = catalog.scrapingPackages[to]
+      // The credit is a share of the price — told as a multiple: the amount in dollars stays with us.
+      const times =
+        catalog.scrapingPackages[from].yearlyPriceCzk > 0 ? p.yearlyPriceCzk / catalog.scrapingPackages[from].yearlyPriceCzk : 0
+      const credit = times > 1 ? ` (${times.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })}× větší kredit na AI)` : ''
       offers.push({
         service: 'scraping',
         kind: 'upgrade',
         toPackage: to,
-        adds: p.runsPerYear,
         priceCzk: p.yearlyPriceCzk - catalog.scrapingPackages[from].yearlyPriceCzk,
-        label: `Načítání akcí ${PACKAGE_LABELS[to]} (${p.maxSources} zdrojů, ${p.runsPerYear.toLocaleString('cs-CZ')} načtení za rok)`,
+        label: `Načítání akcí ${PACKAGE_LABELS[to]}${credit}`,
       })
     }
     const topup = catalog.scrapingRunsTopup
-    if (topup.runs > 0) {
+    const packagePrice = catalog.scrapingPackages[from].yearlyPriceCzk
+    if (topup.priceCzk > 0) {
       offers.push({
         service: 'scraping',
         kind: 'runs_topup',
         toPackage: null,
-        adds: topup.runs,
         priceCzk: topup.priceCzk,
-        label: `${topup.runs.toLocaleString('cs-CZ')} načtení navíc do konce licenčního roku`,
+        label: `Kredit navíc na AI do konce licenčního roku${
+          packagePrice > 0
+            ? ` (+${Math.round((topup.priceCzk / packagePrice) * 100)} % kreditu balíčku ${PACKAGE_LABELS[from]})`
+            : ''
+        }`,
       })
     }
   }
   return offers
 }
 
-const describe = (o: { service: string; kind: string; toPackage?: string | null; runs?: number | null }) =>
+/** The amount set by hand for the obec, raised by the difference of the two packages — it's used instead
+ * of the package's own, so without this an upgrade would change nothing. */
+function raisedOverride(
+  service: OrderService,
+  obec: ObecPackages & { smsQuotaOverride?: number | null; scrapingCreditUsdOverride?: number | null },
+  toPackage: unknown,
+  catalog: BillingCatalog,
+): { smsQuotaOverride?: number; scrapingCreditUsdOverride?: number } {
+  const to = pkgOf(toPackage)
+  if (service === 'sms') {
+    if (obec.smsQuotaOverride == null) return {}
+    const more = catalog.smsPackages[to].quota - catalog.smsPackages[pkgOf(obec.smsPackage)].quota
+    return { smsQuotaOverride: obec.smsQuotaOverride + Math.max(0, more) }
+  }
+  if (obec.scrapingCreditUsdOverride == null) return {}
+  const more = catalog.scrapingPackages[to].yearlyPriceCzk - catalog.scrapingPackages[pkgOf(obec.scrapingPackage)].yearlyPriceCzk
+  // Whole dollars, rounded up — the panel takes no others (superadmin/obce/[id]).
+  return {
+    scrapingCreditUsdOverride: Math.ceil(obec.scrapingCreditUsdOverride + creditUsdForPrice(catalog, Math.max(0, more))),
+  }
+}
+
+const describe = (o: { service: string; kind: string; toPackage?: string | null }) =>
   o.kind === 'runs_topup'
-    ? `${(o.runs ?? 0).toLocaleString('cs-CZ')} načtení navíc`
+    ? 'kredit navíc na AI'
     : `${o.service === 'sms' ? 'SMS' : 'načítání akcí'} — balíček ${isPackageKey(o.toPackage) ? PACKAGE_LABELS[o.toPackage] : '?'}`
 
 const czk = (n: number) => `${n.toLocaleString('cs-CZ')} Kč bez DPH`
@@ -114,8 +149,10 @@ const OBEC_SELECT = {
   name: true,
   smsEnabled: true,
   smsPackage: true,
+  smsQuotaOverride: true,
   importAiEnabled: true,
   scrapingPackage: true,
+  scrapingCreditUsdOverride: true,
   billingStatus: true,
   licencePeriodStart: true,
   licencePeriodEnd: true,
@@ -186,7 +223,7 @@ export async function requestPackageOrder(
       kind,
       fromPackage: kind === 'upgrade' ? pkgOf(service === 'sms' ? obec.smsPackage : obec.scrapingPackage) : null,
       toPackage: offer.toPackage,
-      runs: kind === 'runs_topup' ? offer.adds : null,
+      creditUsd: kind === 'runs_topup' ? creditUsdForPrice(catalog, offer.priceCzk) : null,
       priceCzk: offer.priceCzk,
       periodKey: period.key,
       status: 'requested',
@@ -200,7 +237,7 @@ export async function requestPackageOrder(
     targetCollection: 'package-orders',
     targetId: order.id,
     municipality: municipalityId,
-    metadata: { service, kind, toPackage: offer.toPackage, runs: order.runs, priceCzk: offer.priceCzk },
+    metadata: { service, kind, toPackage: offer.toPackage, creditUsd: order.creditUsd, priceCzk: offer.priceCzk },
     source,
   })
   const { userIds } = await getPlatformDeciders(payload)
@@ -291,7 +328,10 @@ export async function decidePackageOrder(
         await payload.update({
           collection: 'municipalities',
           id: municipalityId,
-          data: { [field]: order.toPackage },
+          data: {
+            [field]: order.toPackage,
+            ...raisedOverride(order.service, obec, order.toPackage, await getBillingCatalog(payload, req)),
+          },
           overrideAccess: true,
           req,
         })
@@ -322,7 +362,7 @@ export async function decidePackageOrder(
           kind: order.kind,
           fromPackage: order.fromPackage,
           toPackage: order.toPackage,
-          runs: order.runs,
+          creditUsd: order.creditUsd,
           priceCzk: order.priceCzk,
         },
         source,
@@ -365,7 +405,6 @@ export async function listPackageOrders(payload: Payload, municipalityId: number
     kind: o.kind,
     fromPackage: o.fromPackage ?? null,
     toPackage: o.toPackage ?? null,
-    runs: o.runs ?? null,
     priceCzk: o.priceCzk,
     periodKey: o.periodKey,
     status: o.status,

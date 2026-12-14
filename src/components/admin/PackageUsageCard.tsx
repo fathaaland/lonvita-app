@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { useFontSize } from '@/contexts/FontSizeContext'
 import { getPackageUsage } from '@/integrations/payload/queries'
 import { FONT_SCALE } from '@/lib/accessibilityPrefs'
+import { creditPercentLabel } from '@/lib/billing/credit-label'
 import type { PackageUsage, PackageUsageRow, UsageForecast, UsagePeriodChoice } from '@/lib/services/package-usage'
 
 const num = (value: number) => value.toLocaleString('cs-CZ')
@@ -19,15 +20,15 @@ const monthLabel = (month: string) => {
   return `${Number(m)}/${y.slice(2)}`
 }
 
-type Series = 'sms' | 'aiRuns' | 'emails'
+type Series = 'sms' | 'aiCredit' | 'emails'
 const SERIES: { key: Series; label: string; unit: string }[] = [
   { key: 'sms', label: 'SMS', unit: 'SMS' },
-  { key: 'aiRuns', label: 'Načtení akcí', unit: 'načtení' },
+  { key: 'aiCredit', label: 'Kredit na AI', unit: '% ročního kreditu na AI' },
   { key: 'emails', label: 'E-maily', unit: 'e-mailů' },
 ]
 const ROW_VALUE: Record<Series, (r: PackageUsageRow) => number> = {
   sms: (r) => r.smsParts,
-  aiRuns: (r) => r.aiRuns,
+  aiCredit: (r) => r.aiCredit ?? 0,
   emails: (r) => r.emails,
 }
 
@@ -45,13 +46,14 @@ function Meter({ used, limit }: { used: number; limit: number }) {
   )
 }
 
-function ForecastNote({ forecast, unit }: { forecast: UsageForecast | null; unit: string }) {
+/** `runsOut` — "dojdou SMS", "dojde kredit". */
+function ForecastNote({ forecast, runsOut }: { forecast: UsageForecast | null; runsOut: string }) {
   if (!forecast) return null
   if (forecast.exhausted) return <p className="text-xs text-destructive">Roční objem je vyčerpaný.</p>
   if (forecast.exhaustsAt) {
     return (
       <p className="text-xs text-warning">
-        Při dosavadním tempu dojdou {unit} kolem {date(forecast.exhaustsAt)} — ještě před koncem licenčního roku.
+        Při dosavadním tempu {runsOut} kolem {date(forecast.exhaustsAt)} — ještě před koncem licenčního roku.
       </p>
     )
   }
@@ -78,33 +80,30 @@ function Summary({ usage }: { usage: PackageUsage }) {
         {totals.smsOverageParts > 0 && (
           <p className="text-xs text-muted-foreground">z toho přečerpání {num(totals.smsOverageParts)} SMS</p>
         )}
-        <ForecastNote forecast={forecast.sms} unit="SMS" />
+        <ForecastNote forecast={forecast.sms} runsOut="dojdou SMS" />
       </div>
       <div className="space-y-1">
         <div className="flex items-baseline justify-between text-sm">
-          <span className="text-muted-foreground">Načtení akcí pomocí AI</span>
-          <span className="font-semibold tabular-nums">
-            {num(totals.aiRuns)}
-            {quotas.aiRuns !== null && ` z ${num(quotas.aiRuns)}`}
-          </span>
+          <span className="text-muted-foreground">Roční kredit na AI</span>
+          {totals.aiCredit !== null && (
+            <span className="font-semibold tabular-nums">vyčerpáno {creditPercentLabel(totals.aiCredit)}</span>
+          )}
         </div>
-        {quotas.aiRuns !== null ? (
-          <Meter used={totals.aiRuns} limit={quotas.aiRuns} />
+        {totals.aiCredit !== null ? (
+          <>
+            <Meter used={totals.aiCredit} limit={100} />
+            <p className="text-xs text-muted-foreground">
+              Zbývá {creditPercentLabel(Math.max(0, 100 - totals.aiCredit))} · načtení akcí celkem: {num(totals.aiRuns)}
+            </p>
+          </>
         ) : (
           <p className="text-xs text-muted-foreground">Obec nemá načítání akcí objednané.</p>
         )}
-        <ForecastNote forecast={forecast.aiRuns} unit="načtení" />
+        <ForecastNote forecast={forecast.aiCredit} runsOut="dojde kredit na AI" />
       </div>
       <div className="flex items-baseline justify-between text-sm">
         <span className="text-muted-foreground">E-maily o akcích (v licenci, bez limitu)</span>
         <span className="font-semibold tabular-nums">{num(totals.emails)}</span>
-      </div>
-      <div className="flex items-baseline justify-between text-sm">
-        <span className="text-muted-foreground">Zapnuté zdroje akcí (nyní)</span>
-        <span className="font-semibold tabular-nums">
-          {num(totals.enabledSources)}
-          {quotas.maxSources !== null && ` z ${num(quotas.maxSources)}`}
-        </span>
       </div>
     </div>
   )
@@ -197,9 +196,8 @@ function WhoTable({ usage }: { usage: PackageUsage }) {
           <tr className="text-left text-xs text-muted-foreground">
             <th className="py-2 pr-2 font-medium">Kdo</th>
             <th className="py-2 px-2 font-medium text-right">SMS</th>
-            <th className="py-2 px-2 font-medium text-right">Načtení</th>
-            <th className="py-2 px-2 font-medium text-right">E-maily</th>
-            <th className="py-2 pl-2 font-medium text-right">Zdroje</th>
+            <th className="py-2 px-2 font-medium text-right">Kredit na AI</th>
+            <th className="py-2 pl-2 font-medium text-right">E-maily</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -215,9 +213,11 @@ function WhoTable({ usage }: { usage: PackageUsage }) {
                   <span className="block text-xs text-muted-foreground">přečerp. {num(row.smsOverageParts)}</span>
                 )}
               </td>
-              <td className="py-2 px-2 text-right tabular-nums">{num(row.aiRuns)}</td>
-              <td className="py-2 px-2 text-right tabular-nums">{num(row.emails)}</td>
-              <td className="py-2 pl-2 text-right tabular-nums">{num(row.enabledSources)}</td>
+              <td className="py-2 px-2 text-right tabular-nums">
+                {row.aiCredit === null ? '—' : creditPercentLabel(row.aiCredit)}
+                {row.aiRuns > 0 && <span className="block text-xs text-muted-foreground">načtení: {num(row.aiRuns)}</span>}
+              </td>
+              <td className="py-2 pl-2 text-right tabular-nums">{num(row.emails)}</td>
             </tr>
           ))}
         </tbody>
@@ -227,12 +227,10 @@ function WhoTable({ usage }: { usage: PackageUsage }) {
 }
 
 function Details({ usage }: { usage: PackageUsage }) {
-  if (usage.smsByEvent.length + usage.aiRunsBySource.length + usage.emailsByKind.length === 0) return null
+  if (usage.smsByEvent.length + usage.aiBySource.length + usage.emailsByKind.length === 0) return null
   return (
     <details className="text-sm">
-      <summary className="cursor-pointer font-semibold">
-        Podrobnosti — SMS po akcích, načtení po zdrojích, e-maily po druhu
-      </summary>
+      <summary className="cursor-pointer font-semibold">Podrobnosti — SMS po akcích, AI po zdrojích, e-maily po druhu</summary>
       <div className="mt-3 space-y-4">
         {usage.smsByEvent.length > 0 && (
           <div>
@@ -249,16 +247,19 @@ function Details({ usage }: { usage: PackageUsage }) {
             </ul>
           </div>
         )}
-        {usage.aiRunsBySource.length > 0 && (
+        {usage.aiBySource.length > 0 && (
           <div>
-            <p className="font-semibold mb-1">Načtení po zdrojích</p>
+            <p className="font-semibold mb-1">Kredit na AI po zdrojích</p>
             <ul className="divide-y divide-border">
-              {usage.aiRunsBySource.map((s) => (
+              {usage.aiBySource.map((s) => (
                 <li key={`${s.sourceId ?? 'manual'}-${s.organizationName}`} className="py-1.5 flex justify-between gap-3">
                   <span className="min-w-0 break-words">
                     {s.label} <span className="text-xs text-muted-foreground">· {s.organizationName}</span>
                   </span>
-                  <span className="tabular-nums shrink-0">{num(s.runs)}</span>
+                  <span className="tabular-nums shrink-0 text-right">
+                    {s.aiCredit === null ? '—' : creditPercentLabel(s.aiCredit)}
+                    <span className="block text-xs text-muted-foreground">načtení: {num(s.runs)}</span>
+                  </span>
                 </li>
               ))}
             </ul>
@@ -284,9 +285,9 @@ function Details({ usage }: { usage: PackageUsage }) {
 
 /**
  * Who of the obec used how much in a licence year (api/municipalities/:id/package-usage) — the obec
- * itself and each organizer: SMS and reads with the AI against the packages, e-mails about their events,
+ * itself and each organizer: SMS and the AI credit against the packages, e-mails about their events,
  * month by month, with the pace of the year and a CSV for re-billing the organizers. For the obec's
- * admins; what they do about someone's use is up to them.
+ * admins — what they do about someone's use is up to them — and the superadmin's page of the obec.
  */
 export function PackageUsageCard({ municipalityId }: { municipalityId: string }) {
   const [period, setPeriod] = useState<UsagePeriodChoice>('current')
@@ -335,7 +336,7 @@ export function PackageUsageCard({ municipalityId }: { municipalityId: string })
           <>
             <p className="text-sm text-muted-foreground">
               Licenční období {date(usage.periodStart)} – {lastDay(usage.periodEnd)}. SMS, načítání akcí a e-maily používají
-              admini obce i schválení pořadatelé — SMS a načtení čerpají všichni ze stejného balíčku obce.
+              admini obce i schválení pořadatelé — SMS a kredit na AI čerpají všichni ze stejného balíčku obce.
             </p>
             <Summary usage={usage} />
             <UsageChart usage={usage} />

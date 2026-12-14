@@ -60,7 +60,7 @@ export class ImportAiError extends Error {
       | 'disabled'
       | 'unpriced'
       | 'not_subscribed'
-      | 'runs_used_up',
+      | 'credit_used_up',
   ) {
     super(message)
     this.name = 'ImportAiError'

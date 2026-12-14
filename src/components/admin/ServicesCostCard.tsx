@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Bot, Mail, MessageSquare, ShieldCheck, Wallet } from 'lucide-react'
+import { creditPercentLabel } from '@/lib/billing/credit-label'
 import type { LucideIcon } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -206,27 +207,24 @@ export function ServicesCostCard({ municipalityId, refreshKey }: { municipalityI
             >
               {s.scraping.enabled ? (
                 <>
-                  <Meter used={s.scraping.runsUsed} limit={s.scraping.runsQuota} />
+                  <Meter used={s.scraping.creditUsedPercent} limit={100} />
                   <p className="text-sm text-muted-foreground">
-                    V licenčním roce využito {num(s.scraping.runsUsed)} z {num(s.scraping.runsQuota)} načtení akcí pomocí AI
-                    {s.scraping.runsTopup > 0 && ` (z toho ${num(s.scraping.runsTopup)} dokoupených)`}. Načtení je jedno přečtení
-                    zdroje, vloženého textu nebo souboru; kalendáře iCal se nepočítají.
-                    {s.scraping.runsUsed >= s.scraping.runsQuota &&
-                      ' Načtení došla — weby a vložené programy se do konce roku nečtou, kalendáře iCal ano.'}
+                    V licenčním roce vyčerpáno {creditPercentLabel(s.scraping.creditUsedPercent)} kreditu na AI
+                    {s.scraping.creditToppedUp && ' (včetně dokoupeného)'}. Každé načtení z něj ubere podle toho, kolik toho AI
+                    přečte — dlouhá stránka nebo plakát víc, krátký text míň; kalendáře iCal nic.
+                    {s.scraping.creditUsedUp &&
+                      ' Kredit došel — weby a vložené programy se do konce roku nečtou, kalendáře iCal ano.'}
                   </p>
-                  <Meter used={s.scraping.enabledSources} limit={s.scraping.maxSources} />
                   <p className="text-sm text-muted-foreground">
-                    Zapnuté zdroje {s.scraping.enabledSources} z {s.scraping.maxSources} · načítají se jen na pokyn správce
+                    Zdrojů může mít obec i její pořadatelé, kolik chtějí. Načtou se, jen když u nich někdo klikne na „Načíst
+                    akce“.
                   </p>
                   {s.scraping.freeThisYear && <p className="text-xs text-muted-foreground">Balíček S je první rok zdarma.</p>}
-                  {s.scraping.cheaperPackage && (
-                    <p className="text-xs text-warning">
-                      Balíček {PACKAGE_LABELS[s.scraping.cheaperPackage]} by obci se stejným počtem zdrojů vyšel levněji.
-                    </p>
-                  )}
                 </>
               ) : (
-                <p className="text-sm text-muted-foreground">Akce z webu obce se samy načtou k převzetí.</p>
+                <p className="text-sm text-muted-foreground">
+                  Akce z webu obce, spolků nebo plakátu načtete jedním kliknutím a jen je převezmete.
+                </p>
               )}
             </Row>
 
@@ -245,7 +243,7 @@ export function ServicesCostCard({ municipalityId, refreshKey }: { municipalityI
             ) : (
               (!s.sms.enabled || !s.scraping.enabled) && (
                 <p className="text-xs text-muted-foreground">
-                  Neobjednanou službu vám zapne provozovatel Lonvity. Vyšší balíček nebo načtení navíc objednáte níže.
+                  Neobjednanou službu vám zapne provozovatel Lonvity. Vyšší balíček nebo kredit navíc objednáte níže.
                 </p>
               )
             )}

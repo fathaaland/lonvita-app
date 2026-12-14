@@ -16,7 +16,8 @@ import { GET as packageUsage } from '@/app/api/municipalities/[id]/package-usage
 import { importOwnerFor } from '@/collections/access/import'
 import { claimSmsParts } from '@/lib/billing/sms-ledger'
 import { clearSmsReservations } from '@/lib/billing/sms-reservations'
-import { IMPORT_LIMITS } from '@/lib/import/contracts'
+import { aiCreditOf } from '@/lib/billing/ai-credit'
+import { getPackageUsage } from '@/lib/services/package-usage'
 import { recordUsageEvent } from '@/lib/usage/record-usage'
 import { relationNumber } from '@/lib/relations'
 import { markSecondFactorOn } from '../mfa'
@@ -91,7 +92,6 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
         smsEnabled: true,
         smsQuotaOverride: 50,
         importAiEnabled: true,
-        scrapingMaxSourcesOverride: 20,
         licencePaidUntil: new Date(Date.now() + 200 * 86_400_000).toISOString(),
       } as never,
       overrideAccess: true,
@@ -120,8 +120,15 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
     obecA = await municipality('A')
     obecB = await municipality('B')
     obecIds.push(obecA.id, obecB.id)
-    for (const [u, m] of [[adminA, obecA], [adminB, obecB]] as const) {
-      await payload.create({ collection: 'user-roles', data: { user: u.id, municipality: m.id, role: 'municipality_admin' }, overrideAccess: true })
+    for (const [u, m] of [
+      [adminA, obecA],
+      [adminB, obecB],
+    ] as const) {
+      await payload.create({
+        collection: 'user-roles',
+        data: { user: u.id, municipality: m.id, role: 'municipality_admin' },
+        overrideAccess: true,
+      })
     }
     cafeA = await organizerIn(organizerA, obecA, 'Kavárna A')
     spolekA2 = await organizerIn(organizerA2, obecA, 'Spolek A2')
@@ -131,7 +138,9 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
   afterAll(async () => {
     for (const id of obecIds) {
       await clearSmsReservations(id).catch(() => {})
-      await payload.delete({ collection: 'sms-messages', where: { municipality: { equals: id } }, overrideAccess: true }).catch(() => {})
+      await payload
+        .delete({ collection: 'sms-messages', where: { municipality: { equals: id } }, overrideAccess: true })
+        .catch(() => {})
       await payload.delete({ collection: 'municipalities', id, overrideAccess: true }).catch(() => {})
     }
     for (const id of userIds) await payload.delete({ collection: 'users', id, overrideAccess: true }).catch(() => {})
@@ -159,7 +168,8 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
       expect(refused(res.status), `source for obec B ${JSON.stringify(extra)}`).toBe(true)
     }
     expect(
-      (await payload.count({ collection: 'event-sources', where: { municipality: { equals: obecB.id } }, overrideAccess: true })).totalDocs,
+      (await payload.count({ collection: 'event-sources', where: { municipality: { equals: obecB.id } }, overrideAccess: true }))
+        .totalDocs,
     ).toBe(0)
 
     // The same for the pasted-text and file imports and every read they cause: the owner is worked out
@@ -191,11 +201,21 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
       ownerConsentAt: new Date(0).toISOString(),
     })
     const after = await payload.findByID({ collection: 'event-sources', id, depth: 0, overrideAccess: true })
-    for (const key of ['municipality', 'organization', 'createdBy', 'url', 'lastRunAt', 'consecutiveFailures', 'runningSince', 'lastContentHash', 'ownerConsentAt'] as const) {
+    for (const key of [
+      'municipality',
+      'organization',
+      'createdBy',
+      'url',
+      'lastRunAt',
+      'consecutiveFailures',
+      'runningSince',
+      'lastContentHash',
+      'ownerConsentAt',
+    ] as const) {
       expect(after[key], key).toEqual(before[key])
     }
-    // Several at once through a where — refused, each would be checked against the package alone.
-    const bulk = await call(PATCH, 'PATCH', `event-sources?where[municipality][equals]=${obecA.id}`, token, { enabled: false })
+    // Several at once through a where — refused.
+    const bulk = await call(PATCH, 'PATCH', `event-sources?where[municipality][equals]=${obecA.id}`, token, { label: 'hromadně' })
     expect(bulk.status).toBeGreaterThanOrEqual(400)
   })
 
@@ -220,11 +240,15 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
     ] as const) {
       const got = await call(GET, 'GET', `event-sources/${id}`, token)
       expect(got.status, `read: ${label}`).toBeGreaterThanOrEqual(400)
-      expect((await call(PATCH, 'PATCH', `event-sources/${id}`, token, { enabled: false })).status, `patch: ${label}`).toBeGreaterThanOrEqual(400)
+      expect(
+        (await call(PATCH, 'PATCH', `event-sources/${id}`, token, { label: 'cizí' })).status,
+        `patch: ${label}`,
+      ).toBeGreaterThanOrEqual(400)
       expect((await call(DELETE, 'DELETE', `event-sources/${id}`, token)).status, `delete: ${label}`).toBeGreaterThanOrEqual(400)
     }
-    expect((await payload.findByID({ collection: 'event-sources', id: mineId, depth: 0, overrideAccess: true })).enabled).toBe(true)
-    expect((await payload.findByID({ collection: 'event-sources', id: obecsId, depth: 0, overrideAccess: true })).enabled).toBe(true)
+    for (const id of [mineId, obecsId]) {
+      expect((await payload.findByID({ collection: 'event-sources', id, depth: 0, overrideAccess: true })).label).not.toBe('cizí')
+    }
 
     // Their own list holds only their own.
     const list = await call(GET, 'GET', 'event-sources?limit=100', t1)
@@ -232,33 +256,37 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
     expect(ids).toContain(mineId)
     expect(ids).not.toContain(obecsId)
     expect(ids.length).toBe(
-      (await payload.count({ collection: 'event-sources', where: { organization: { equals: cafeA.id } }, overrideAccess: true })).totalDocs,
+      (await payload.count({ collection: 'event-sources', where: { organization: { equals: cafeA.id } }, overrideAccess: true }))
+        .totalDocs,
     )
   })
 
   it('an obec that does not pay (read-only) takes no new source from an organizer — over REST too', async () => {
     const token = await tokenOf(organizerA)
-    await payload.update({ collection: 'municipalities', id: obecA.id, data: { billingStatus: 'read_only' }, overrideAccess: true })
+    await payload.update({
+      collection: 'municipalities',
+      id: obecA.id,
+      data: { billingStatus: 'read_only' },
+      overrideAccess: true,
+    })
     try {
       const res = await addSource(token, obecA.id, `https://readonly-${STAMP}.test/`)
       expect(refused(res.status)).toBe(true)
     } finally {
-      await payload.update({ collection: 'municipalities', id: obecA.id, data: { billingStatus: 'active' }, overrideAccess: true })
+      await payload.update({
+        collection: 'municipalities',
+        id: obecA.id,
+        data: { billingStatus: 'active' },
+        overrideAccess: true,
+      })
     }
   })
 
-  it("one organizer can't fill the obec's ceiling of sources", async () => {
+  it('an organizer has as many sources as they like', async () => {
     const token = await tokenOf(organizerA2)
-    let refusedAt = 0
-    const have = (await payload.count({ collection: 'event-sources', where: { organization: { equals: spolekA2.id } }, overrideAccess: true })).totalDocs
-    for (let i = have; i <= IMPORT_LIMITS.sourcesPerOrganization + 1; i++) {
-      const res = await addSource(token, obecA.id, `https://strop-${STAMP}-${i}.test/`, { enabled: false })
-      if (res.status >= 400) {
-        refusedAt = i
-        break
-      }
+    for (let i = 0; i < 12; i++) {
+      expect((await addSource(token, obecA.id, `https://strop-${STAMP}-${i}.test/`)).status).toBe(201)
     }
-    expect(refusedAt).toBe(IMPORT_LIMITS.sourcesPerOrganization)
   })
 
   it("nobody but the platform changes an obec's SMS or import limits — not its admin, not its organizer, over REST", async () => {
@@ -268,7 +296,8 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
       smsQuotaOverride: 1_000_000,
       importAiEnabled: false,
       scrapingPackage: 'xl',
-      scrapingMaxSourcesOverride: 1_000,
+      scrapingCreditUsdOverride: 1_000,
+      scrapingRunsAlertState: 'x',
       scrapingMaxInputTokensOverride: 99_999_999,
       scrapingFrequency: 'twice_weekly',
       scrapingSlotDay: 3,
@@ -293,7 +322,12 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
   })
 
   it("nobody writes what was used — the SMS and AI ledgers and the runs are the system's, read by the platform alone", async () => {
-    await claimSmsParts(payload, { municipalityId: obecA.id, organizationId: cafeA.id, requestId: `event-cancelled-orgsec-${STAMP}-1`, parts: 1 })
+    await claimSmsParts(payload, {
+      municipalityId: obecA.id,
+      organizationId: cafeA.id,
+      requestId: `event-cancelled-orgsec-${STAMP}-1`,
+      parts: 1,
+    })
     await recordUsageEvent(payload, {
       municipalityId: obecA.id,
       organizationId: cafeA.id,
@@ -306,25 +340,67 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
     })
     const run = await payload.create({
       collection: 'import-runs',
-      data: { municipality: obecA.id, organization: cafeA.id, trigger: 'text', status: 'success', startedAt: new Date().toISOString(), costUsd: 4.2, reviewNote: 'interní poznámka platformy', reviewStatus: 'problem' },
+      data: {
+        municipality: obecA.id,
+        organization: cafeA.id,
+        trigger: 'text',
+        status: 'success',
+        startedAt: new Date().toISOString(),
+        costUsd: 4.2,
+        reviewNote: 'interní poznámka platformy',
+        reviewStatus: 'problem',
+      },
       overrideAccess: true,
     })
-    const sms = await payload.find({ collection: 'sms-messages', where: { municipality: { equals: obecA.id } }, depth: 0, limit: 1, overrideAccess: true })
-    const usage = await payload.find({ collection: 'usage-events', where: { municipality: { equals: obecA.id } }, depth: 0, limit: 1, overrideAccess: true })
+    const sms = await payload.find({
+      collection: 'sms-messages',
+      where: { municipality: { equals: obecA.id } },
+      depth: 0,
+      limit: 1,
+      overrideAccess: true,
+    })
+    const usage = await payload.find({
+      collection: 'usage-events',
+      where: { municipality: { equals: obecA.id } },
+      depth: 0,
+      limit: 1,
+      overrideAccess: true,
+    })
 
     for (const who of [organizerA, adminA]) {
       const token = await tokenOf(who)
-      for (const [collection, id] of [['sms-messages', sms.docs[0].id], ['usage-events', usage.docs[0].id], ['import-runs', run.id]] as const) {
+      for (const [collection, id] of [
+        ['sms-messages', sms.docs[0].id],
+        ['usage-events', usage.docs[0].id],
+        ['import-runs', run.id],
+      ] as const) {
         const label = `${who.email} ${collection}`
-        expect(refused((await call(POST, 'POST', collection, token, { municipality: obecA.id, organization: cafeA.id })).status), `create ${label}`).toBe(true)
-        expect(refused((await call(PATCH, 'PATCH', `${collection}/${id}`, token, { organization: spolekA2.id, parts: 0, costUsd: 0, aiCalls: 0 })).status), `patch ${label}`).toBe(true)
+        expect(
+          refused((await call(POST, 'POST', collection, token, { municipality: obecA.id, organization: cafeA.id })).status),
+          `create ${label}`,
+        ).toBe(true)
+        expect(
+          refused(
+            (
+              await call(PATCH, 'PATCH', `${collection}/${id}`, token, {
+                organization: spolekA2.id,
+                parts: 0,
+                costUsd: 0,
+                aiCalls: 0,
+              })
+            ).status,
+          ),
+          `patch ${label}`,
+        ).toBe(true)
         expect(refused((await call(DELETE, 'DELETE', `${collection}/${id}`, token)).status), `delete ${label}`).toBe(true)
       }
       // The SMS and AI ledgers aren't even theirs to read.
       expect(refused((await call(GET, 'GET', 'sms-messages', token)).status)).toBe(true)
       expect(refused((await call(GET, 'GET', 'usage-events', token)).status)).toBe(true)
     }
-    expect((await payload.findByID({ collection: 'sms-messages', id: sms.docs[0].id, depth: 0, overrideAccess: true })).parts).toBe(1)
+    expect(
+      (await payload.findByID({ collection: 'sms-messages', id: sms.docs[0].id, depth: 0, overrideAccess: true })).parts,
+    ).toBe(1)
     expect((await payload.findByID({ collection: 'import-runs', id: run.id, depth: 0, overrideAccess: true })).costUsd).toBe(4.2)
 
     // The organizer reads their own run — without what it cost us or what the platform noted on it.
@@ -338,10 +414,114 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
     expect(full.json).toHaveProperty('reviewNote', 'interní poznámka platformy')
   })
 
-  it("the use goes on the obec of the event or source — an organization of another obec is never kept on a ledger row", async () => {
-    const claim = await claimSmsParts(payload, { municipalityId: obecA.id, organizationId: clubB.id, requestId: `event-cancelled-orgsec-${STAMP}-foreign`, parts: 1 })
+  it('the credit used cannot be moved through the API — not by the obec, its organizer, nor with the superadmin’s own token', async () => {
+    const token = await tokenOf(organizerA2)
+    const added = await addSource(token, obecA.id, `https://cerpani-${STAMP}.test/`)
+    expect(added.status).toBe(201)
+    const sourceId = (added.json.doc as { id: number }).id
+    await recordUsageEvent(payload, {
+      municipalityId: obecA.id,
+      organizationId: spolekA2.id,
+      eventSourceId: sourceId,
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5',
+      operationType: 'event_import',
+      source: 'worker',
+      usage: { kind: 'tokens', inputTokens: 1_000_000, outputTokens: 0 },
+    })
+    const topup = await payload.create({
+      collection: 'package-orders',
+      data: {
+        municipality: obecA.id,
+        service: 'scraping',
+        kind: 'runs_topup',
+        creditUsd: 5,
+        priceCzk: 1000,
+        periodKey: 'x',
+        status: 'requested',
+        requestedBy: adminA.id,
+      } as never,
+      overrideAccess: true,
+    })
+    const email = await payload.create({
+      collection: 'email-usage',
+      data: { municipality: obecA.id, kind: 'message', recipients: 7, dedupKey: `orgsec-${STAMP}` } as never,
+      overrideAccess: true,
+    })
+    const ledger = (
+      await payload.find({
+        collection: 'usage-events',
+        where: { eventSource: { equals: sourceId } },
+        depth: 0,
+        overrideAccess: true,
+      })
+    ).docs[0]
+    const state = async () => {
+      const { usedUsd, totalUsd } = await aiCreditOf(payload, obecA.id, new Date())
+      return { usedUsd, totalUsd, totals: (await getPackageUsage(payload, obecA.id, new Date())).totals }
+    }
+    const before = await state()
+    expect(before.usedUsd).toBeGreaterThanOrEqual(2)
+
+    for (const who of [organizerA2, adminA, adminB, platform]) {
+      const t = await tokenOf(who)
+      for (const [collection, id, change] of [
+        ['usage-events', ledger.id, { costUsd: 0, municipality: obecB.id, createdAt: '2020-01-01T00:00:00.000Z' }],
+        ['package-orders', topup.id, { status: 'confirmed', creditUsd: 1_000_000, decidedAt: new Date().toISOString() }],
+        ['email-usage', email.id, { recipients: 0 }],
+      ] as const) {
+        const label = `${who.email} ${collection}`
+        const where = `${collection}?where[municipality][equals]=${obecA.id}`
+        expect(refused((await call(PATCH, 'PATCH', `${collection}/${id}`, t, change)).status), `patch ${label}`).toBe(true)
+        expect(refused((await call(PATCH, 'PATCH', where, t, change)).status), `patch many ${label}`).toBe(true)
+        expect(refused((await call(DELETE, 'DELETE', `${collection}/${id}`, t)).status), `delete ${label}`).toBe(true)
+        expect(refused((await call(DELETE, 'DELETE', where, t)).status), `delete many ${label}`).toBe(true)
+        // A negative cost or a confirmed top-up of one's own making.
+        const made = {
+          municipality: obecA.id,
+          costUsd: -100,
+          recipients: -7,
+          kind: 'runs_topup',
+          service: 'scraping',
+          status: 'confirmed',
+          creditUsd: 1000,
+          priceCzk: 0,
+          periodKey: 'x',
+          provider: 'anthropic',
+          operationType: 'event_import',
+        }
+        expect(refused((await call(POST, 'POST', collection, t, made)).status), `create ${label}`).toBe(true)
+      }
+    }
+    // The price list is what the credit is computed from — the platform's alone.
+    for (const who of [organizerA2, adminA]) {
+      const res = await call(POST, 'POST', 'globals/billing-settings', await tokenOf(who), {
+        scrapingAiSharePercent: 100,
+        usdCzkRate: 1,
+      })
+      expect(refused(res.status), `price list ${who.email}`).toBe(true)
+    }
+    expect(await state()).toEqual(before)
+
+    // Deleting the source that spent it gives nothing back either.
+    expect((await call(DELETE, 'DELETE', `event-sources/${sourceId}`, token)).status).toBe(200)
+    expect(await state()).toEqual(before)
+  })
+
+  it('the use goes on the obec of the event or source — an organization of another obec is never kept on a ledger row', async () => {
+    const claim = await claimSmsParts(payload, {
+      municipalityId: obecA.id,
+      organizationId: clubB.id,
+      requestId: `event-cancelled-orgsec-${STAMP}-foreign`,
+      parts: 1,
+    })
     expect(claim.decision).toBe('send')
-    const row = await payload.find({ collection: 'sms-messages', where: { requestId: { equals: `event-cancelled-orgsec-${STAMP}-foreign` } }, depth: 0, overrideAccess: true })
+    const row = await payload.find({
+      collection: 'sms-messages',
+      where: { requestId: { equals: `event-cancelled-orgsec-${STAMP}-foreign` } },
+      depth: 0,
+      overrideAccess: true,
+    })
     expect(row.docs[0].organization ?? null).toBeNull()
     expect(relationNumber(row.docs[0].municipality)).toBe(obecA.id)
 
@@ -355,7 +535,12 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
       requestId: `orgsec-foreign-${STAMP}`,
       usage: { kind: 'tokens', inputTokens: 10, outputTokens: 1 },
     })
-    const ai = await payload.find({ collection: 'usage-events', where: { requestId: { equals: `orgsec-foreign-${STAMP}` } }, depth: 0, overrideAccess: true })
+    const ai = await payload.find({
+      collection: 'usage-events',
+      where: { requestId: { equals: `orgsec-foreign-${STAMP}` } },
+      depth: 0,
+      overrideAccess: true,
+    })
     expect(ai.docs[0].organization ?? null).toBeNull()
   })
 
@@ -365,7 +550,9 @@ describe("Organizer import — one obec's package, nobody else's, and nobody wri
       const strategies = payload.authStrategies
       payload.authStrategies = [{ name: 'test', authenticate: async () => ({ user: { ...who, collection: 'users' } as never }) }]
       try {
-        const response = await packageUsage(new Request('http://localhost/api/x'), { params: Promise.resolve({ id: String(obec.id) }) })
+        const response = await packageUsage(new Request('http://localhost/api/x'), {
+          params: Promise.resolve({ id: String(obec.id) }),
+        })
         return response.status
       } finally {
         payload.authStrategies = strategies

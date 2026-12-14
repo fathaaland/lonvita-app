@@ -48,7 +48,6 @@ import type {
   RegistrationDigestJobResult,
   ReminderSmsJobResult,
   RestoreRemindersJobResult,
-  ScanEventSourcesJobResult,
   SnapshotActiveUsersJobResult,
   BillingStatusJobResult,
   SyncStatusesJobResult,
@@ -77,7 +76,6 @@ type JobResult =
   | SyncStatusesJobResult
   | AttendanceReminderJobResult
   | DataRetentionJobResult
-  | ScanEventSourcesJobResult
   | ReminderSmsJobResult
   | SnapshotActiveUsersJobResult
   | BillingStatusJobResult
@@ -90,10 +88,7 @@ type JobResult =
   | EventTipsDigestJobResult
   | void
 
-export const dispatchJobByType = async (
-  job: QueueJobEnvelope,
-  context: DispatchContext,
-): Promise<JobResult> => {
+export const dispatchJobByType = async (job: QueueJobEnvelope, context: DispatchContext): Promise<JobResult> => {
   switch (job.jobType) {
     case JOB_NAMES.SEND_EMAIL:
       return processEmailJob(job.payload, context)
@@ -136,10 +131,6 @@ export const dispatchJobByType = async (
 
     case JOB_NAMES.DATA_RETENTION:
       return processDataRetentionJob()
-
-    case JOB_NAMES.SCAN_EVENT_SOURCES:
-      // Retired: sources are read only when somebody asks. One still queued from before is let go.
-      return { queued: 0 }
 
     case JOB_NAMES.IMPORT_EVENTS:
       return processImportEventsJob(job.payload, context)

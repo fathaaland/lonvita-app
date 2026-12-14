@@ -20,12 +20,7 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
 }))
 
 import { approveCandidate, rejectCandidate } from '@/lib/import/approve'
-import {
-  IMPORT_LIMITS,
-  IMPORT_USER_AGENT,
-  ROBOTS_ALLOW_LINES,
-  type ExtractedEvent,
-} from '@/lib/import/contracts'
+import { IMPORT_LIMITS, IMPORT_USER_AGENT, ROBOTS_ALLOW_LINES, type ExtractedEvent } from '@/lib/import/contracts'
 import {
   ImportFetchError,
   isAllowedByRobots,
@@ -38,13 +33,7 @@ import {
 } from '@/lib/import/fetch'
 import { computeUsageCost, getUsagePricing } from '@/lib/providers/usage-pricing'
 import sharp from 'sharp'
-import {
-  extractJsonLdEvents,
-  findCalendarFeeds,
-  findMainImage,
-  googleCalendarIcalUrl,
-  htmlToText,
-} from '@/lib/import/html'
+import { extractJsonLdEvents, findCalendarFeeds, findMainImage, googleCalendarIcalUrl, htmlToText } from '@/lib/import/html'
 import { parseIcal } from '@/lib/import/ical'
 import { similarTitles, withoutContacts } from '@/lib/import/normalize'
 import { sourceActivity, type ImportSourceRow } from '@/integrations/payload/import-queries'
@@ -60,7 +49,6 @@ import {
 import { addDays, pragueToday, pragueWallTimeToIso } from '@/lib/import/time'
 import { UNLIMITED_CAPACITY } from '@/lib/capacity'
 import { relationNumber } from '@/lib/relations'
-import { sourcesWithinPackage } from '@/lib/billing/scraping'
 import { applySourceChanges, dismissSyncNotices } from '@/lib/import/sync'
 import { enqueueEventUpdated, enqueueImportEvents } from '@/lib/queue/queues'
 import type { User } from '@/payload-types'
@@ -107,7 +95,14 @@ describe('Import — fetching only from the public internet', () => {
   })
 
   it('tells public addresses from private ones, IPv6-wrapped ones included', () => {
-    for (const address of ['8.8.8.8', '185.15.59.224', '2a00:1450:4001:82b::200e', '2606:4700::6810:84e5', '::ffff:8.8.8.8', '64:ff9b::808:808'])
+    for (const address of [
+      '8.8.8.8',
+      '185.15.59.224',
+      '2a00:1450:4001:82b::200e',
+      '2606:4700::6810:84e5',
+      '::ffff:8.8.8.8',
+      '64:ff9b::808:808',
+    ])
       expect(isPublicAddress(address)).toBe(true)
     for (const address of [
       '127.0.0.1',
@@ -165,17 +160,13 @@ describe('Import — fetching only from the public internet', () => {
   })
 
   it("respects robots.txt — our group if it names us, else '*', longest rule wins", () => {
-    const rules = parseRobots(
-      'User-agent: *\nDisallow: /admin\nAllow: /admin/akce\n\nUser-agent: SomeOtherBot\nDisallow: /',
-    )
+    const rules = parseRobots('User-agent: *\nDisallow: /admin\nAllow: /admin/akce\n\nUser-agent: SomeOtherBot\nDisallow: /')
     expect(isAllowedByRobots(rules, '/kalendar-akci')).toBe(true)
     expect(isAllowedByRobots(rules, '/admin/nastaveni')).toBe(false)
     expect(isAllowedByRobots(rules, '/admin/akce?mesic=11')).toBe(true)
     const ours = parseRobots('User-agent: *\nDisallow:\n\nUser-agent: LonvitaBot\nDisallow: /akce')
     expect(isAllowedByRobots(ours, '/akce/koncert')).toBe(false)
-    expect(isAllowedByRobots(parseRobots('User-agent: *\nDisallow: /*.pdf$'), '/program.pdf')).toBe(
-      false,
-    )
+    expect(isAllowedByRobots(parseRobots('User-agent: *\nDisallow: /*.pdf$'), '/program.pdf')).toBe(false)
   })
 
   it('a robots.txt group names us by our whole product token, not by a part of it', () => {
@@ -194,8 +185,7 @@ describe('Import — fetching only from the public internet', () => {
 
   it('the lines a webmaster is asked to add let us into a web that keeps all but search engines out', () => {
     // A web vendor's default (mestopelhrimov.cz): search engines in, everybody else out.
-    const vendorDefault =
-      'User-agent: googlebot\nUser-agent: seznambot\nDisallow: /aa/\n\nUser-agent: *\nDisallow: /'
+    const vendorDefault = 'User-agent: googlebot\nUser-agent: seznambot\nDisallow: /aa/\n\nUser-agent: *\nDisallow: /'
     expect(isAllowedByRobots(parseRobots(vendorDefault), '/vismo/kalendar.asp')).toBe(false)
     const withUs = `${vendorDefault}\n\n${ROBOTS_ALLOW_LINES}`
     expect(isAllowedByRobots(parseRobots(withUs), '/vismo/kalendar.asp')).toBe(true)
@@ -212,7 +202,7 @@ describe('Import — fetching only from the public internet', () => {
     } as unknown as ImportDeps
     const waived = waiveRobotsFor(base, 'https://www.mestopelhrimov.cz/vismo/kalendar.asp')
     await waived.fetchUrl('https://www.mestopelhrimov.cz/vismo/akce.asp?id=1')
-    await waived.fetchUrl('https://mestopelhrimov.cz/kalendar.ics', { validators: null })
+    await waived.fetchUrl('https://mestopelhrimov.cz/kalendar.ics')
     await waived.fetchUrl('https://kulturnidum.cz/program')
     expect(seen.map((s) => s.ignoreRobots)).toEqual([true, true, false])
   })
@@ -220,16 +210,12 @@ describe('Import — fetching only from the public internet', () => {
 
 describe('Import — personal data, links and limits', () => {
   it("keeps e-mail addresses and phone numbers out of an event's description", () => {
-    expect(
-      withoutContacts(
-        'Zájezd do Prahy. Přihlášky u paní Novákové, tel. 777 123 456, novakova@seznam.cz.',
-      ),
-    ).toBe('Zájezd do Prahy. Přihlášky u paní Novákové.')
+    expect(withoutContacts('Zájezd do Prahy. Přihlášky u paní Novákové, tel. 777 123 456, novakova@seznam.cz.')).toBe(
+      'Zájezd do Prahy. Přihlášky u paní Novákové.',
+    )
     expect(withoutContacts('Info a přihlášky: +420 602123456')).toBe('Info a přihlášky')
     // Times, prices and dates aren't phone numbers.
-    expect(withoutContacts('Koncert v 19:00, vstupné 150 Kč, 24. 10. 2026')).toBe(
-      'Koncert v 19:00, vstupné 150 Kč, 24. 10. 2026',
-    )
+    expect(withoutContacts('Koncert v 19:00, vstupné 150 Kč, 24. 10. 2026')).toBe('Koncert v 19:00, vstupné 150 Kč, 24. 10. 2026')
     expect(withoutContacts('tel. 777 123 456')).toBeNull()
     expect(withoutContacts(null)).toBeNull()
   })
@@ -241,7 +227,9 @@ describe('Import — personal data, links and limits', () => {
     const long = computeUsageCost({ kind: 'tokens', inputTokens: 100_001, outputTokens: 1_000 }, haiku)
     expect(long!.costUsd).toBeCloseTo((100_001 / 1e6) * 0.5 + 0.0025, 9)
     // A model without a price is priced as unknown — never as $0.
-    expect(computeUsageCost({ kind: 'tokens', inputTokens: 1, outputTokens: 1 }, getUsagePricing('anthropic', 'claude-x'))).toBeNull()
+    expect(
+      computeUsageCost({ kind: 'tokens', inputTokens: 1, outputTokens: 1 }, getUsagePricing('anthropic', 'claude-x')),
+    ).toBeNull()
   })
 
   it('tells a source being read from one waiting for the worker — and a dead worker from either', () => {
@@ -251,7 +239,6 @@ describe('Import — personal data, links and limits', () => {
       id: '1',
       url: 'https://obec.test/',
       label: 'obec.test',
-      enabled: true,
       format: null,
       last_run_at: minutesAgo(60),
       last_success_at: null,
@@ -269,15 +256,7 @@ describe('Import — personal data, links and limits', () => {
     expect(sourceActivity({ ...base, queued_at: minutesAgo(1) }, now)).toBe('queued')
     // Asked for before the last read — that read was it.
     expect(sourceActivity({ ...base, queued_at: minutesAgo(90) }, now)).toBeNull()
-    expect(
-      sourceActivity(
-        { ...base, running_since: minutesAgo(IMPORT_LIMITS.runStaleMinutes + 1) },
-        now,
-      ),
-    ).toBeNull()
-    expect(
-      sourceActivity({ ...base, enabled: false, running_since: minutesAgo(1) }, now),
-    ).toBeNull()
+    expect(sourceActivity({ ...base, running_since: minutesAgo(IMPORT_LIMITS.runStaleMinutes + 1) }, now)).toBeNull()
   })
 })
 
@@ -340,9 +319,7 @@ describe('Import — reading events out of a source', () => {
     expect(koncert.description).toBe('Varhanní koncert\npro celou rodinu')
 
     const utc = events.find((e) => e.title === 'Přednáška')!
-    expect(pragueWallTimeToIso(utc.start.date, utc.start.time)).toBe(
-      new Date(`${inDays(6)}T17:00:00Z`).toISOString(),
-    )
+    expect(pragueWallTimeToIso(utc.start.date, utc.start.time)).toBe(new Date(`${inDays(6)}T17:00:00Z`).toISOString())
 
     const vystava = events.find((e) => e.title === 'Výstava obrazů')!
     expect(vystava.start).toEqual({ date: inDays(7), time: null })
@@ -398,9 +375,7 @@ describe('Import — reading events out of a source', () => {
       <iframe src="https://calendar.google.com/calendar/embed?src=obec%40gmail.com&ctz=Europe/Prague"></iframe>
       <article class="event"><h3>20. října</h3><a href="/koncert">Ondřej &amp; spol.</a><time datetime="19:00">19 h</time></article>
     </body></html>`
-    expect(findCalendarFeeds(html, 'https://www.obec.cz/akce')).toEqual([
-      googleCalendarIcalUrl('obec@gmail.com'),
-    ])
+    expect(findCalendarFeeds(html, 'https://www.obec.cz/akce')).toEqual([googleCalendarIcalUrl('obec@gmail.com')])
     const text = htmlToText(html, 'https://www.obec.cz/akce')
     expect(text).toContain('Ondřej & spol. [https://www.obec.cz/koncert]')
     expect(text).toContain('(19:00)')
@@ -480,11 +455,7 @@ describe('Import — candidates, approval and access', () => {
       })
     ).docs
 
-  const storeAsText = async (
-    events: ExtractedEvent[],
-    importDeps: ImportDeps = deps(),
-    extra: Partial<StoreInput> = {},
-  ) => {
+  const storeAsText = async (events: ExtractedEvent[], importDeps: ImportDeps = deps(), extra: Partial<StoreInput> = {}) => {
     const context = (await loadImportContext(payload, obec.id))!
     return storeCandidates(
       payload,
@@ -508,8 +479,6 @@ describe('Import — candidates, approval and access', () => {
       data: {
         name: `Import obec ${STAMP}`,
         importAiEnabled: true,
-        // The tests add many sources; the package limit has its own test.
-        scrapingMaxSourcesOverride: 100,
         lat: area.lat,
         lng: area.lng,
         eventRadiusKm: 15,
@@ -588,13 +557,9 @@ describe('Import — candidates, approval and access', () => {
           context: { deletingMunicipality: true },
         })
         .catch(() => {})
-      await payload
-        .delete({ collection: 'municipalities', id: m.id, overrideAccess: true })
-        .catch(() => {})
+      await payload.delete({ collection: 'municipalities', id: m.id, overrideAccess: true }).catch(() => {})
     }
-    await payload
-      .delete({ collection: 'event-categories', id: category.id, overrideAccess: true })
-      .catch(() => {})
+    await payload.delete({ collection: 'event-categories', id: category.id, overrideAccess: true }).catch(() => {})
     for (const u of [admin, otherAdmin, resident]) {
       await payload.delete({ collection: 'users', id: u.id, overrideAccess: true }).catch(() => {})
     }
@@ -623,7 +588,7 @@ describe('Import — candidates, approval and access', () => {
     expect(source.url).toBe('https://www.import-obec.cz/kalendar')
     expect(source.label).toBe('import-obec.cz')
     expect(source.ownerConsentAt).toBeTruthy()
-    // Not read on its own — only when somebody asks ("Zkontrolovat teď").
+    // Not read on its own — only when somebody asks ("Načíst akce").
     expect(vi.mocked(enqueueImportEvents)).not.toHaveBeenCalled()
     expect(source.queuedAt ?? null).toBeNull()
 
@@ -700,9 +665,7 @@ describe('Import — candidates, approval and access', () => {
     expect(byTitle.has('Včerejší')).toBe(false)
 
     // The next pass: nothing new — and a pending one follows its source when it moves.
-    const moved = events.map((e) =>
-      e.title === 'Jarmark' ? { ...e, start: { date: inDays(11), time: '09:00' } } : e,
-    )
+    const moved = events.map((e) => (e.title === 'Jarmark' ? { ...e, start: { date: inDays(11), time: '09:00' } } : e))
     const second = await storeAsText(moved)
     expect(second.created).toBe(0)
     expect(second.updated).toBe(1)
@@ -798,7 +761,7 @@ describe('Import — candidates, approval and access', () => {
     expect(divadlo.detailUrl).toBe(detailUrl)
   })
 
-  describe("an event the list names, dates and places — its own page says the rest", () => {
+  describe('an event the list names, dates and places — its own page says the rest', () => {
     const detailUrl = 'https://www.import-obec.cz/akce/putovani-do-pekla'
     const listed = (date: string) =>
       event({
@@ -829,10 +792,7 @@ describe('Import — candidates, approval and access', () => {
 
     it('opens the page whenever the calendar links one — the fuller description and the address win', async () => {
       const date = inDays(19)
-      const result = await storeAsText(
-        [{ ...listed(date), description: 'Mikuláš.', address: 'Šlakhamry' }],
-        detailDeps(),
-      )
+      const result = await storeAsText([{ ...listed(date), description: 'Mikuláš.', address: 'Šlakhamry' }], detailDeps())
       expect(result.created).toBe(1)
       const candidate = await find()
       expect(candidate.description).toBe('Mikulášské odpoledne s čerty a nadílkou pro děti.')
@@ -854,7 +814,7 @@ describe('Import — candidates, approval and access', () => {
       await payload.delete({ collection: 'event-import-candidates', id: candidate.id, overrideAccess: true })
     })
 
-    it('completes one still waiting on a full pass, and the next list read keeps what its page gave', async () => {
+    it('completes one still waiting, and the next list read keeps what its page gave', async () => {
       const date = inDays(20)
       const source = await payload.create({
         collection: 'event-sources',
@@ -862,7 +822,7 @@ describe('Import — candidates, approval and access', () => {
         overrideAccess: true,
       })
       const context = (await loadImportContext(payload, obec.id))!
-      const pass = (importDeps: ImportDeps, fullPass: boolean) =>
+      const pass = (importDeps: ImportDeps) =>
         storeCandidates(
           payload,
           {
@@ -872,18 +832,17 @@ describe('Import — candidates, approval and access', () => {
             originLabel: source.url,
             sourceId: source.id,
             requestedBy: null,
-            fullPass,
           },
           importDeps,
         )
 
       // Found while its page couldn't be read: the name of the place alone isn't on the map.
-      await pass(deps(), false)
+      await pass(deps())
       const before = await find()
       expect(before.description).toBeNull()
       expect(before.warnings).toContain('location_not_found')
 
-      const completed = await pass(detailDeps(), true)
+      const completed = await pass(detailDeps())
       expect(completed.updated).toBe(1)
       const after = await find()
       expect(after.id).toBe(before.id)
@@ -901,7 +860,6 @@ describe('Import — candidates, approval and access', () => {
             return { url, contentType: 'text/html', body: Buffer.from('<p>detail</p>') }
           },
         }),
-        true,
       )
       expect(again.updated).toBe(0)
       expect(opened).toBe(0)
@@ -944,7 +902,7 @@ describe('Import — candidates, approval and access', () => {
     await payload.delete({ collection: 'event-import-candidates', id: kept.id, overrideAccess: true })
   })
 
-  describe('the main image of an event\'s page — its poster — read by the stronger model', () => {
+  describe("the main image of an event's page — its poster — read by the stronger model", () => {
     const detailUrl = 'https://www.import-obec.cz/akce/ples'
     const posterUrl = 'https://www.import-obec.cz/wp-content/uploads/ples-plakat.png'
     const page =
@@ -996,9 +954,9 @@ describe('Import — candidates, approval and access', () => {
     it('picks the poster, never the logo — the full size its link opens', () => {
       expect(findMainImage(page, detailUrl)).toBe(posterUrl)
       expect(findMainImage('<article><img src="/ikona-logo.png"><img src="/a.jpg" width="50"></article>', detailUrl)).toBeNull()
-      expect(
-        findMainImage('<meta property="og:image" content="/plakat.jpg"><main><p>bez obrázku</p></main>', detailUrl),
-      ).toBe('https://www.import-obec.cz/plakat.jpg')
+      expect(findMainImage('<meta property="og:image" content="/plakat.jpg"><main><p>bez obrázku</p></main>', detailUrl)).toBe(
+        'https://www.import-obec.cz/plakat.jpg',
+      )
     })
 
     it('fills what the text left out from the poster — what the text stated stays', async () => {
@@ -1007,7 +965,7 @@ describe('Import — candidates, approval and access', () => {
       await storeAsText(
         [event({ title: 'Hasičský ples', description: null, locationName: null, detailUrl, start: { date, time: null } })],
         await posterDeps(seen),
-        { readPosters: true },
+        { origin: 'source' },
       )
       expect(seen.posters).toBe(1)
       const ples = (await candidatesOf(obec.id)).find((c) => c.title === 'Hasičský ples')!
@@ -1020,12 +978,19 @@ describe('Import — candidates, approval and access', () => {
       await payload.delete({ collection: 'event-import-candidates', id: ples.id, overrideAccess: true })
     })
 
-    it('reads no poster once the source is over its month\'s budget — the page\'s text still is', async () => {
+    it("reads no poster for a pasted program — the page's text still is", async () => {
       const seen = { posters: 0 }
       await storeAsText(
-        [event({ title: 'Hasičský ples', description: null, locationName: null, detailUrl, start: { date: inDays(22), time: '20:00' } })],
+        [
+          event({
+            title: 'Hasičský ples',
+            description: null,
+            locationName: null,
+            detailUrl,
+            start: { date: inDays(22), time: '20:00' },
+          }),
+        ],
         await posterDeps(seen),
-        { readPosters: false },
       )
       expect(seen.posters).toBe(0)
       const ples = (await candidatesOf(obec.id)).find((c) => c.title === 'Hasičský ples')!
@@ -1074,7 +1039,7 @@ describe('Import — candidates, approval and access', () => {
     expect((ai.mock.calls[0][0] as { text: string }).text).toContain('20. 11. Koncert')
   })
 
-  it('reads a page through its embedded calendar or the AI — and skips an unchanged page', async () => {
+  it('reads a page through its embedded calendar or the AI', async () => {
     const context = (await loadImportContext(payload, obec.id))!
     const ics = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a@b\r\nDTSTART;TZID=Europe/Prague:${inDays(4).replace(/-/g, '')}T180000\r\nSUMMARY:Z kalendáře\r\nEND:VEVENT\r\nEND:VCALENDAR`
     const pages: Record<string, { contentType: string; body: string }> = {
@@ -1098,20 +1063,12 @@ describe('Import — candidates, approval and access', () => {
       extractWithAi: ai,
     })
 
-    const fromCalendar = await readUrl(
-      'https://obec.test/kalendar',
-      { aiContext: context.aiContext },
-      fakeDeps,
-    )
+    const fromCalendar = await readUrl('https://obec.test/kalendar', { aiContext: context.aiContext }, fakeDeps)
     expect(fromCalendar.format).toBe('ical')
     expect(fromCalendar.events.map((e) => e.title)).toEqual(['Z kalendáře'])
     expect(ai).not.toHaveBeenCalled()
 
-    const fromAi = await readUrl(
-      'https://obec.test/program',
-      { aiContext: context.aiContext },
-      fakeDeps,
-    )
+    const fromAi = await readUrl('https://obec.test/program', { aiContext: context.aiContext }, fakeDeps)
     expect(fromAi.format).toBe('html')
     expect(fromAi.events.map((e) => e.title)).toEqual(['Z AI'])
     expect(ai).toHaveBeenCalledTimes(1)
@@ -1119,14 +1076,6 @@ describe('Import — candidates, approval and access', () => {
       kind: 'text',
       text: expect.stringContaining('20. 11. Koncert'),
     })
-
-    const again = await readUrl(
-      'https://obec.test/program',
-      { previousHash: fromAi.contentHash, aiContext: context.aiContext },
-      fakeDeps,
-    )
-    expect(again.unchanged).toBe(true)
-    expect(ai).toHaveBeenCalledTimes(1)
   })
 
   it("a page that fills its calendar in the browser is said to be one — not read as '0 events' at the AI's price", async () => {
@@ -1147,53 +1096,6 @@ describe('Import — candidates, approval and access', () => {
       ),
     ).rejects.toThrow(/JavaScriptem/)
     expect(ai).not.toHaveBeenCalled()
-  })
-
-  it('asks the server whether a page the AI read changed — and reads nothing when it says no', async () => {
-    const context = (await loadImportContext(payload, obec.id))!
-    const asked: unknown[] = []
-    const ai = vi.fn<ImportDeps['extractWithAi']>(async () => [event({ title: 'Z webu' })])
-    const fakeDeps = deps({
-      fetchUrl: async (url, options) => {
-        asked.push(options?.validators ?? null)
-        if (options?.validators?.etag === '"v1"') {
-          return {
-            url,
-            contentType: '',
-            body: Buffer.alloc(0),
-            notModified: true,
-            validators: options.validators,
-          }
-        }
-        return {
-          url,
-          contentType: 'text/html',
-          body: Buffer.from('<main><p>21. 11. Beseda v knihovně</p></main>'),
-          validators: { etag: '"v1"', lastModified: null },
-        }
-      },
-      extractWithAi: ai,
-    })
-    const first = await readUrl(
-      'https://obec.test/beseda',
-      { aiContext: context.aiContext },
-      fakeDeps,
-    )
-    expect(first.validators).toEqual({ etag: '"v1"', lastModified: null })
-    expect(ai).toHaveBeenCalledTimes(1)
-
-    const again = await readUrl(
-      'https://obec.test/beseda',
-      {
-        previousHash: first.contentHash,
-        aiContext: context.aiContext,
-        previous: { format: first.format, validators: first.validators },
-      },
-      fakeDeps,
-    )
-    expect(again).toMatchObject({ unchanged: true, format: 'html', contentHash: first.contentHash })
-    expect(asked).toEqual([null, { etag: '"v1"', lastModified: null }])
-    expect(ai).toHaveBeenCalledTimes(1)
   })
 
   it('only admins of the obec see its candidates, and nobody writes them over the API', async () => {
@@ -1238,9 +1140,7 @@ describe('Import — candidates, approval and access', () => {
   })
 
   it('approving founds the event as the obec — unlimited, without approval — and it never comes back', async () => {
-    const koncert = (await candidatesOf(obec.id)).find(
-      (c) => c.title === 'Koncert pěveckého sboru',
-    )!
+    const koncert = (await candidatesOf(obec.id)).find((c) => c.title === 'Koncert pěveckého sboru')!
     await expect(approveCandidate(payload, otherAdmin, koncert.id)).rejects.toMatchObject({
       status: 403,
     })
@@ -1393,9 +1293,7 @@ describe('Import — candidates, approval and access', () => {
           contentType: 'application/rss+xml',
           body: Buffer.from(feed),
         }),
-        extractWithAi: async () => [
-          event({ title: 'Den otevřených dveří', start: { date: inDays(20), time: '10:00' } }),
-        ],
+        extractWithAi: async () => [event({ title: 'Den otevřených dveří', start: { date: inDays(20), time: '10:00' } })],
       }),
     )
     expect(result).toMatchObject({ found: 1, created: 1 })
@@ -1422,10 +1320,7 @@ describe('Import — candidates, approval and access', () => {
       {},
       deps({
         fetchUrl: async () => {
-          throw new ImportFetchError(
-            'Web stahování téhle stránky zakazuje (robots.txt).',
-            'robots_disallowed',
-          )
+          throw new ImportFetchError('Web stahování téhle stránky zakazuje (robots.txt).', 'robots_disallowed')
         },
       }),
     )
@@ -1460,10 +1355,7 @@ describe('Import — candidates, approval and access', () => {
       deps({
         fetchUrl: async (url, options) => {
           if (!options?.ignoreRobots)
-            throw new ImportFetchError(
-              'Web stahování téhle stránky zakazuje (robots.txt).',
-              'robots_disallowed',
-            )
+            throw new ImportFetchError('Web stahování téhle stránky zakazuje (robots.txt).', 'robots_disallowed')
           return { url, contentType: 'text/calendar', body: Buffer.from(ics) }
         },
       })
@@ -1502,14 +1394,10 @@ describe('Import — candidates, approval and access', () => {
       expect(waived.ignoreRobots).toBe(true)
       expect(waived.ignoreRobotsAt).toBeTruthy()
       expect(relationNumber(waived.ignoreRobotsBy)).toBe(admin.id)
-      // Not read on its own — the owner reads it through with "Zkontrolovat teď".
+      // Not read on its own — the owner reads it through with "Načíst akce".
       expect(vi.mocked(enqueueImportEvents)).not.toHaveBeenCalled()
 
-      const result = await processImportEventsJob(
-        { kind: 'source', sourceId: source.id, trigger: 'manual' },
-        {},
-        robotsDeps(),
-      )
+      const result = await processImportEventsJob({ kind: 'source', sourceId: source.id }, {}, robotsDeps())
       expect(result).toMatchObject({ found: 1, created: 1 })
       const read = await sourceNow()
       expect(read.lastError ?? null).toBeNull()
@@ -1565,7 +1453,7 @@ describe('Import — candidates, approval and access', () => {
     expect(fetched.some((u) => u.includes('phishing'))).toBe(false)
   })
 
-  it('a source that keeps failing is told to its admins, and switched off at the end', async () => {
+  it('a source that keeps failing only counts it — nobody is mailed, and it may be read again any time', async () => {
     const source = await payload.create({
       collection: 'event-sources',
       data: { municipality: obec.id, url: 'https://obec-mrtva.test/akce', label: 'Mrtvý web' },
@@ -1576,51 +1464,16 @@ describe('Import — candidates, approval and access', () => {
         throw new ImportFetchError('Stránka vrátila chybu 404.', 'http_error')
       },
     })
-    const noticesFor = async (title: string) =>
-      (
-        await payload.find({
-          collection: 'notifications',
-          where: {
-            and: [
-              { user: { equals: admin.id } },
-              { title: { equals: title } },
-              { message: { contains: 'Mrtvý web' } },
-            ],
-          },
-          overrideAccess: true,
-        })
-      ).totalDocs
-    const failOnce = () =>
-      processImportEventsJob({ kind: 'source', sourceId: source.id }, {}, failing)
-    const setFailures = (n: number) =>
-      payload.update({
-        collection: 'event-sources',
-        id: source.id,
-        data: { consecutiveFailures: n },
-        overrideAccess: true,
-      })
-
-    await failOnce()
-    expect(await noticesFor('Zdroj akcí nejde načíst')).toBe(0)
-    await setFailures(IMPORT_LIMITS.failuresBeforeNotice - 1)
-    await failOnce()
-    expect(await noticesFor('Zdroj akcí nejde načíst')).toBe(1)
-    await failOnce()
-    expect(await noticesFor('Zdroj akcí nejde načíst')).toBe(1)
-
-    await setFailures(IMPORT_LIMITS.failuresBeforePause - 1)
-    await failOnce()
-    const paused = await payload.findByID({
-      collection: 'event-sources',
-      id: source.id,
-      depth: 0,
+    for (let i = 0; i < 3; i++) await processImportEventsJob({ kind: 'source', sourceId: source.id }, {}, failing)
+    const now = await payload.findByID({ collection: 'event-sources', id: source.id, depth: 0, overrideAccess: true })
+    expect(now).toMatchObject({ consecutiveFailures: 3, lastErrorCode: 'http_error' })
+    expect(now.runningSince ?? null).toBeNull()
+    const notices = await payload.count({
+      collection: 'notifications',
+      where: { and: [{ user: { equals: admin.id } }, { message: { contains: 'Mrtvý web' } }] },
       overrideAccess: true,
     })
-    expect(paused.enabled).toBe(false)
-    expect(paused.consecutiveFailures).toBe(IMPORT_LIMITS.failuresBeforePause)
-    expect(paused.runningSince ?? null).toBeNull()
-    expect(paused.lastErrorCode).toBe('http_error')
-    expect(await noticesFor('Zdroj akcí je pozastavený')).toBe(1)
+    expect(notices.totalDocs).toBe(0)
   })
 
   it('a read asked for is shown waiting, then running, then done', async () => {
@@ -1639,7 +1492,7 @@ describe('Import — candidates, approval and access', () => {
     })
     let seenWhileRunning: { runningSince?: string | null; queuedAt?: string | null } | null = null
     await processImportEventsJob(
-      { kind: 'source', sourceId: source.id, trigger: 'manual' },
+      { kind: 'source', sourceId: source.id },
       {},
       deps({
         fetchUrl: async (url) => {
@@ -1663,23 +1516,6 @@ describe('Import — candidates, approval and access', () => {
     })
     expect(done.runningSince ?? null).toBeNull()
     expect(done.lastRunAt).toBeTruthy()
-
-    // Switched off and back on — not read again until someone asks.
-    await payload.update({
-      collection: 'event-sources',
-      id: source.id,
-      data: { enabled: false },
-      user: admin,
-      overrideAccess: false,
-    })
-    const back = await payload.update({
-      collection: 'event-sources',
-      id: source.id,
-      data: { enabled: true },
-      user: admin,
-      overrideAccess: false,
-    })
-    expect(back.queuedAt ?? null).toBeNull()
   })
 
   it('an obec that does not pay for the AI import is read without it — and its admins hear why', async () => {
@@ -1705,7 +1541,7 @@ describe('Import — candidates, approval and access', () => {
       expect(stillOff.importAiEnabled).toBe(false)
 
       const result = await processImportEventsJob(
-        { kind: 'source', sourceId: source.id, trigger: 'manual' },
+        { kind: 'source', sourceId: source.id },
         {},
         deps({
           fetchUrl: async (url) => ({
@@ -1790,7 +1626,7 @@ describe('Import — candidates, approval and access', () => {
         }),
       ).rejects.toThrow()
       const result = await processImportEventsJob(
-        { kind: 'source', sourceId: source.id, trigger: 'manual' },
+        { kind: 'source', sourceId: source.id },
         {},
         deps({
           fetchUrl: async (url) => ({
@@ -1833,7 +1669,7 @@ describe('Import — candidates, approval and access', () => {
     try {
       const askedUntil: (string | undefined)[] = []
       const result = await processImportEventsJob(
-        { kind: 'source', sourceId: source.id, trigger: 'weekly' },
+        { kind: 'source', sourceId: source.id },
         {},
         deps({
           fetchUrl: async (url) => ({
@@ -1900,7 +1736,7 @@ describe('Import — candidates, approval and access', () => {
     })
 
     const result = await processImportEventsJob(
-      { kind: 'source', sourceId: source.id, trigger: 'manual', requestedBy: admin.id },
+      { kind: 'source', sourceId: source.id, requestedBy: admin.id },
       { jobId: 'job-ucet' },
       fakeDeps,
     )
@@ -1946,9 +1782,7 @@ describe('Import — candidates, approval and access', () => {
     })
     expect(call.costUsd).toBeCloseTo(0.003, 9)
     // Nobody reads the ledger but a platform admin.
-    await expect(
-      payload.find({ collection: 'usage-events', user: admin, overrideAccess: false }),
-    ).rejects.toThrow()
+    await expect(payload.find({ collection: 'usage-events', user: admin, overrideAccess: false })).rejects.toThrow()
 
     const lastRun = async () =>
       (
@@ -1972,11 +1806,7 @@ describe('Import — candidates, approval and access', () => {
     })
     try {
       ai.mockClear()
-      const capped = await processImportEventsJob(
-        { kind: 'source', sourceId: source.id, trigger: 'manual' },
-        {},
-        fakeDeps,
-      )
+      const capped = await processImportEventsJob({ kind: 'source', sourceId: source.id }, {}, fakeDeps)
       expect(capped.skipped).toBe('token_cap')
       expect(ai).not.toHaveBeenCalled()
       const afterCap = await payload.findByID({ collection: 'event-sources', id: source.id, depth: 0, overrideAccess: true })
@@ -1992,11 +1822,7 @@ describe('Import — candidates, approval and access', () => {
         overrideAccess: true,
       })
       ai.mockClear()
-      const suspended = await processImportEventsJob(
-        { kind: 'source', sourceId: source.id, trigger: 'manual' },
-        {},
-        fakeDeps,
-      )
+      const suspended = await processImportEventsJob({ kind: 'source', sourceId: source.id }, {}, fakeDeps)
       expect(suspended.skipped).toBe('obec_suspended')
       expect(ai).not.toHaveBeenCalled()
       expect(await lastRun()).toMatchObject({ status: 'skipped', errorCode: 'suspended' })
@@ -2023,12 +1849,12 @@ describe('Import — candidates, approval and access', () => {
       fetchUrl: async (url) => ({ url, contentType: 'text/html', body: Buffer.from('<main><p>Koncert</p></main>') }),
       extractWithAi: ai,
     })
-    const job = { kind: 'source' as const, sourceId: source.id, trigger: 'manual' as const }
+    const job = { kind: 'source' as const, sourceId: source.id }
 
     // Attempts left: the queue retries it.
-    await expect(processImportEventsJob(job, { jobId: `ai-down-${source.id}`, attemptsMade: 0, attempts: 3 }, fakeDeps)).rejects.toThrow(
-      ImportAiUnavailableError,
-    )
+    await expect(
+      processImportEventsJob(job, { jobId: `ai-down-${source.id}`, attemptsMade: 0, attempts: 3 }, fakeDeps),
+    ).rejects.toThrow(ImportAiUnavailableError)
     // The last one: skipped, not a failure of the web.
     const last = await processImportEventsJob(job, { jobId: `ai-down-${source.id}`, attemptsMade: 2, attempts: 3 }, fakeDeps)
     expect(last.skipped).toBe('ai_unavailable')
@@ -2062,8 +1888,13 @@ describe('Import — candidates, approval and access', () => {
     try {
       for (const source of sources) {
         // One read short of being switched off, had it counted.
-        await payload.update({ collection: 'event-sources', id: source.id, data: { consecutiveFailures: 6 }, overrideAccess: true })
-        const result = await processImportEventsJob({ kind: 'source', sourceId: source.id, trigger: 'manual' }, {}, fakeDeps)
+        await payload.update({
+          collection: 'event-sources',
+          id: source.id,
+          data: { consecutiveFailures: 6 },
+          overrideAccess: true,
+        })
+        const result = await processImportEventsJob({ kind: 'source', sourceId: source.id }, {}, fakeDeps)
         expect(result.skipped).toBe('ai_held_back')
         const after = await payload.findByID({ collection: 'event-sources', id: source.id, depth: 0, overrideAccess: true })
         expect(after.consecutiveFailures).toBe(6)
@@ -2088,7 +1919,7 @@ describe('Import — candidates, approval and access', () => {
     }
   })
 
-  it("a retried run goes on with what is left of its token cap, not a fresh one", async () => {
+  it('a retried run goes on with what is left of its token cap, not a fresh one', async () => {
     const source = await payload.create({
       collection: 'event-sources',
       data: { municipality: obec.id, url: 'https://obec.test/program-retry' },
@@ -2112,17 +1943,29 @@ describe('Import — candidates, approval and access', () => {
       fetchUrl: async (url) => ({ url, contentType: 'text/html', body: Buffer.from('<main><p>Koncert</p></main>') }),
       extractWithAi: ai,
     })
-    await payload.update({ collection: 'municipalities', id: obec.id, data: { scrapingMaxInputTokensOverride: 20_000 }, overrideAccess: true })
+    await payload.update({
+      collection: 'municipalities',
+      id: obec.id,
+      data: { scrapingMaxInputTokensOverride: 20_000 },
+      overrideAccess: true,
+    })
     try {
-      const job = { kind: 'source' as const, sourceId: source.id, trigger: 'manual' as const }
+      const job = { kind: 'source' as const, sourceId: source.id }
       const jobId = `retry-cap-${source.id}`
-      await expect(processImportEventsJob(job, { jobId, attemptsMade: 0, attempts: 3 }, fakeDeps)).rejects.toThrow('worker crashed')
+      await expect(processImportEventsJob(job, { jobId, attemptsMade: 0, attempts: 3 }, fakeDeps)).rejects.toThrow(
+        'worker crashed',
+      )
       // The first attempt used the whole cap — the retry makes no further AI call.
       const retried = await processImportEventsJob(job, { jobId, attemptsMade: 1, attempts: 3 }, fakeDeps)
       expect(retried.skipped).toBe('token_cap')
       expect(ai).toHaveBeenCalledTimes(1)
     } finally {
-      await payload.update({ collection: 'municipalities', id: obec.id, data: { scrapingMaxInputTokensOverride: null }, overrideAccess: true })
+      await payload.update({
+        collection: 'municipalities',
+        id: obec.id,
+        data: { scrapingMaxInputTokensOverride: null },
+        overrideAccess: true,
+      })
     }
   })
 
@@ -2180,17 +2023,13 @@ describe('Import — candidates, approval and access', () => {
           })
         ).docs.map((c) => [c.title, c]),
       )
-    const eventOf = (id: number) =>
-      payload.findByID({ collection: 'events', id, depth: 0, overrideAccess: true })
+    const eventOf = (id: number) => payload.findByID({ collection: 'events', id, depth: 0, overrideAccess: true })
 
     expect((await pass([ples(), trh(), besidka()])).created).toBe(3)
     let found = await ofSource()
-    const plesEvent = (await approveCandidate(payload, admin, found.get('Hasičský ples')!.id))
-      .eventId
-    const trhEvent = (await approveCandidate(payload, admin, found.get('Farmářský trh')!.id))
-      .eventId
-    const besidkaEvent = (await approveCandidate(payload, admin, found.get('Vánoční besídka')!.id))
-      .eventId
+    const plesEvent = (await approveCandidate(payload, admin, found.get('Hasičský ples')!.id)).eventId
+    const trhEvent = (await approveCandidate(payload, admin, found.get('Farmářský trh')!.id)).eventId
+    const besidkaEvent = (await approveCandidate(payload, admin, found.get('Vánoční besídka')!.id)).eventId
     // The obec moves the market's start in Lonvita by hand.
     await payload.update({
       collection: 'events',
@@ -2219,16 +2058,12 @@ describe('Import — candidates, approval and access', () => {
     expect((await eventOf(besidkaEvent)).status).toBe('active')
     found = await ofSource()
     expect(found.size).toBe(3)
-    expect(found.get('Farmářský trh')!.syncNotices).toEqual([
-      { code: 'changed', fields: ['start'] },
-    ])
+    expect(found.get('Farmářský trh')!.syncNotices).toEqual([{ code: 'changed', fields: ['start'] }])
     expect(found.get('Vánoční besídka')!.syncNotices).toEqual([{ code: 'cancelled_at_source' }])
     expect(found.get('Hasičský ples')!.syncNeedsReview).toBe(false)
 
     // The obec takes the web's version of the market over, and sets the besídka's notice aside.
-    await expect(
-      applySourceChanges(payload, otherAdmin, found.get('Farmářský trh')!.id),
-    ).rejects.toMatchObject({ status: 403 })
+    await expect(applySourceChanges(payload, otherAdmin, found.get('Farmářský trh')!.id)).rejects.toMatchObject({ status: 403 })
     await applySourceChanges(payload, admin, found.get('Farmářský trh')!.id)
     expect((await eventOf(trhEvent)).dateTime).toBe(pragueWallTimeToIso(inDays(31), '07:30'))
     await dismissSyncNotices(payload, admin, found.get('Vánoční besídka')!.id)
@@ -2238,10 +2073,7 @@ describe('Import — candidates, approval and access', () => {
 
     // The besídka drops out of the calendar, which still lists the days around it — after two passes
     // the obec is told; the event stays.
-    const later = [
-      ples({ start: { date: inDays(33), time: '19:00' } }),
-      trh({ start: { date: inDays(31), time: '07:30' } }),
-    ]
+    const later = [ples({ start: { date: inDays(33), time: '19:00' } }), trh({ start: { date: inDays(31), time: '07:30' } })]
     expect((await pass(later)).needsReview).toBe(0)
     expect((await pass(later)).needsReview).toBe(1)
     found = await ofSource()
@@ -2249,7 +2081,7 @@ describe('Import — candidates, approval and access', () => {
     expect((await eventOf(besidkaEvent)).status).toBe('active')
   })
 
-  it('the scraping package caps the sources switched on — and a suspended obec adds none', async () => {
+  it('takes as many sources as the obec adds — a suspended one adds none', async () => {
     const add = (url: string) =>
       payload.create({
         collection: 'event-sources',
@@ -2257,44 +2089,17 @@ describe('Import — candidates, approval and access', () => {
         user: admin,
         overrideAccess: false,
       })
-    const enabledNow = (
-      await payload.count({
-        collection: 'event-sources',
-        where: { and: [{ municipality: { equals: obec.id } }, { enabled: { equals: true } }] },
-        overrideAccess: true,
-      })
-    ).totalDocs
+    for (let i = 0; i < 5; i++) await add(`https://balicek-${STAMP}.cz/${i}`)
     await payload.update({
       collection: 'municipalities',
       id: obec.id,
-      data: { scrapingMaxSourcesOverride: enabledNow + 1 },
+      data: { billingStatus: 'suspended' },
       overrideAccess: true,
     })
     try {
-      const last = await add(`https://balicek-${STAMP}.cz/akce`)
-      await expect(add(`https://balicek-${STAMP}.cz/dalsi`)).rejects.toThrow('nejvýš')
-      // Switched off it frees a place; switching it back on over the limit is refused the same way.
-      await payload.update({ collection: 'event-sources', id: last.id, data: { enabled: false }, user: admin, overrideAccess: false })
-      const other = await add(`https://balicek-${STAMP}.cz/jina`)
-      await expect(
-        payload.update({ collection: 'event-sources', id: last.id, data: { enabled: true }, user: admin, overrideAccess: false }),
-      ).rejects.toThrow('nejvýš')
-      await payload.update({ collection: 'event-sources', id: other.id, data: { enabled: false }, overrideAccess: true })
-
-      await payload.update({
-        collection: 'municipalities',
-        id: obec.id,
-        data: { billingStatus: 'suspended', scrapingMaxSourcesOverride: 100 },
-        overrideAccess: true,
-      })
       await expect(add(`https://balicek-${STAMP}.cz/pozastaveno`)).rejects.toThrow('pozastavené')
     } finally {
-      await payload.update({
-        collection: 'municipalities',
-        id: obec.id,
-        data: { billingStatus: 'active', scrapingMaxSourcesOverride: 100 },
-        overrideAccess: true,
-      })
+      await payload.update({ collection: 'municipalities', id: obec.id, data: { billingStatus: 'active' }, overrideAccess: true })
     }
   })
 
@@ -2356,32 +2161,6 @@ describe('Import — candidates, approval and access', () => {
       expect(await seen(admin, own.id)).toBe(0)
       expect(await seen(admin, obecs.id)).toBe(1)
 
-      // One package for all of them: the organizer's source takes the obec's last place.
-      await payload.update({ collection: 'event-sources', id: obecs.id, data: { enabled: false }, overrideAccess: true })
-      const enabledNow = (
-        await payload.count({
-          collection: 'event-sources',
-          where: { and: [{ municipality: { equals: obec.id } }, { enabled: { equals: true } }] },
-          overrideAccess: true,
-        })
-      ).totalDocs
-      await payload.update({
-        collection: 'municipalities',
-        id: obec.id,
-        data: { scrapingMaxSourcesOverride: enabledNow },
-        overrideAccess: true,
-      })
-      await expect(
-        payload.update({ collection: 'event-sources', id: obecs.id, data: { enabled: true }, user: admin, overrideAccess: false }),
-      ).rejects.toThrow('nejvýš')
-      await payload.update({
-        collection: 'municipalities',
-        id: obec.id,
-        data: { scrapingMaxSourcesOverride: 100 },
-        overrideAccess: true,
-      })
-      expect((await sourcesWithinPackage(payload, obec.id)).has(own.id)).toBe(true)
-
       // The same event found for the obec and for the organizer: two candidates, each its owner's.
       const context = (await loadImportContext(payload, obec.id))!
       const jazz = [event({ title: 'Jazz v kavárně', start: { date: inDays(18), time: '20:00' } })]
@@ -2426,8 +2205,8 @@ describe('Import — candidates, approval and access', () => {
       expect(relationNumber(founded.organization)).toBe(cafe.id)
       expect(relationNumber(founded.organizer)).toBe(organizer.id)
 
-      // The role taken away, their import goes with it: the sources stop being read on the obec's
-      // package, and the records are no longer theirs to see.
+      // The role taken away, their import goes with it: nothing more is read on the obec's credit, and
+      // the records are no longer theirs to see.
       await payload.delete({
         collection: 'user-roles',
         where: {
@@ -2435,15 +2214,19 @@ describe('Import — candidates, approval and access', () => {
         },
         overrideAccess: true,
       })
-      const after = await payload.findByID({ collection: 'event-sources', id: own.id, depth: 0, overrideAccess: true })
-      expect(after.enabled).toBe(false)
+      const asked = vi.fn<ImportDeps['extractWithAi']>(async () => [])
+      await processImportEventsJob({ kind: 'source', sourceId: own.id }, {}, deps({ extractWithAi: asked }))
+      expect(asked).not.toHaveBeenCalled()
       expect(await seen(organizer, own.id)).toBe(0)
-      await expect(
-        add(organizer, 'https://kavarna.test/po-odebrani'),
-      ).rejects.toThrow()
+      await expect(add(organizer, 'https://kavarna.test/po-odebrani')).rejects.toThrow()
     } finally {
       await payload
-        .delete({ collection: 'events', where: { organizer: { equals: organizer.id } }, overrideAccess: true, context: { deletingMunicipality: true } })
+        .delete({
+          collection: 'events',
+          where: { organizer: { equals: organizer.id } },
+          overrideAccess: true,
+          context: { deletingMunicipality: true },
+        })
         .catch(() => {})
       await payload
         .delete({
@@ -2456,9 +2239,7 @@ describe('Import — candidates, approval and access', () => {
         .delete({ collection: 'event-sources', where: { url: { like: 'kavarna.test' } }, overrideAccess: true })
         .catch(() => {})
       await payload.delete({ collection: 'users', id: organizer.id, overrideAccess: true }).catch(() => {})
-      await payload
-        .delete({ collection: 'organizations', id: strangerOrganization.id, overrideAccess: true })
-        .catch(() => {})
+      await payload.delete({ collection: 'organizations', id: strangerOrganization.id, overrideAccess: true }).catch(() => {})
     }
   })
 

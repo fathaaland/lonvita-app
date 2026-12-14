@@ -25,7 +25,6 @@ export const JOB_NAMES = {
   SYNC_STATUSES: 'sync-statuses',
   ATTENDANCE_REMINDER: 'attendance-reminder',
   DATA_RETENTION: 'data-retention',
-  SCAN_EVENT_SOURCES: 'scan-event-sources',
   IMPORT_EVENTS: 'import-events',
   EXPORT_AUDIT_TRAIL: 'export-audit-trail',
   REMINDER_SMS: 'reminder-sms',
@@ -368,18 +367,6 @@ export type AttendanceReminderJobResult = {
 }
 
 /**
- * Each midnight: queues an IMPORT_EVENTS job for each enabled event source (EventSources) — the
- * nightly check, or the night to Monday the full pass (`trigger` forces one). Enqueued only by the
- * worker's own scheduler.
- */
-/** Retired — event sources are read only on request; kept so a job queued before still parses. */
-export type ScanEventSourcesJobData = { trigger?: 'daily' | 'weekly' }
-
-export type ScanEventSourcesJobResult = {
-  queued: number
-}
-
-/**
  * Reads events out of one input — a saved source, a pasted program, an uploaded file — into
  * EventImportCandidates for the obec's admin to approve (lib/import/pipeline). Carries only what
  * to read; the file itself waits in S3 (lib/import/storage).
@@ -532,7 +519,6 @@ export type QueueJobEnvelope =
   | ({ jobType: typeof JOB_NAMES.SYNC_STATUSES; payload: SyncStatusesJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.ATTENDANCE_REMINDER; payload: AttendanceReminderJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.DATA_RETENTION; payload: DataRetentionJobData } & Traced)
-  | ({ jobType: typeof JOB_NAMES.SCAN_EVENT_SOURCES; payload: ScanEventSourcesJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.IMPORT_EVENTS; payload: ImportEventsJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.EXPORT_AUDIT_TRAIL; payload: ExportAuditTrailJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.REMINDER_SMS; payload: ReminderSmsJobData } & Traced)
