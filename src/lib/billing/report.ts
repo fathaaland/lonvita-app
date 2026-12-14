@@ -1,10 +1,10 @@
-import { sql } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 
 import { relationNumber } from '@/lib/relations'
 import { getMunicipalityServices, type MunicipalityServices } from '@/lib/services/municipality-services'
 
 import { listActiveUserSnapshots, type ActiveUserSnapshot } from './active-users'
+import { aiCreditOf } from './ai-credit'
 import { PACKAGE_LABELS } from './catalog'
 import { monthRange, pragueMonthKey } from './period'
 import { importAiCostUsd } from './scraping-cost'
@@ -51,7 +51,6 @@ export type BillingSource = {
   id: number
   url: string
   label: string
-  enabled: boolean
   lastRunAt: string | null
   lastError: string | null
   createdAt: string
@@ -105,8 +104,7 @@ export type BillingSettingsOfObec = {
   smsQuotaOverride: number | null
   importAiEnabled: boolean
   scrapingPackage: string
-  scrapingMaxSourcesOverride: number | null
-  scrapingRunsOverride: number | null
+  scrapingCreditUsdOverride: number | null
   scrapingMaxInputTokensOverride: number | null
 }
 
@@ -115,6 +113,8 @@ export type BillingDetail = {
   /** The platform has confirmed the obec's erasure for its current terminated stage. */
   erasureConfirmed: boolean
   services: MunicipalityServices
+  /** The obec's AI credit this licence year in USD — for the platform alone. */
+  aiCredit: { totalUsd: number; topupUsd: number; usedUsd: number }
   snapshots: ActiveUserSnapshot[]
   sources: BillingSource[]
   runs: BillingRun[]
@@ -128,8 +128,9 @@ export async function billingDetailOf(payload: Payload, municipalityId: number, 
     depth: 0,
     overrideAccess: true,
   })
-  const [services, snapshots, sources, runs, audit] = await Promise.all([
+  const [services, credit, snapshots, sources, runs, audit] = await Promise.all([
     getMunicipalityServices(payload, municipalityId, now),
+    aiCreditOf(payload, municipalityId, now),
     listActiveUserSnapshots(payload, municipalityId, 12),
     payload.find({
       collection: 'event-sources',
@@ -199,11 +200,11 @@ export async function billingDetailOf(payload: Payload, municipalityId: number, 
       smsQuotaOverride: m.smsQuotaOverride ?? null,
       importAiEnabled: m.importAiEnabled === true,
       scrapingPackage: m.scrapingPackage ?? 's',
-      scrapingMaxSourcesOverride: m.scrapingMaxSourcesOverride ?? null,
-      scrapingRunsOverride: m.scrapingRunsOverride ?? null,
+      scrapingCreditUsdOverride: m.scrapingCreditUsdOverride ?? null,
       scrapingMaxInputTokensOverride: m.scrapingMaxInputTokensOverride ?? null,
     },
     services,
+    aiCredit: { totalUsd: round2(credit.totalUsd), topupUsd: round2(credit.topupUsd), usedUsd: round2(credit.usedUsd) },
     snapshots,
     sources: sources.docs.map((s) => {
       const by = relationNumber(s.createdBy)
@@ -211,7 +212,6 @@ export async function billingDetailOf(payload: Payload, municipalityId: number, 
         id: s.id,
         url: s.url,
         label: s.label || s.url,
-        enabled: s.enabled === true,
         lastRunAt: s.lastRunAt ?? null,
         lastError: s.lastError ?? null,
         createdAt: s.createdAt,
@@ -279,42 +279,13 @@ export type BillingRow = {
   /** What the month's SMS past the quota are billed at (smsOveragePriceCzk each). */
   smsOverageCzkMonth: number | null
   scrapingPackage: string | null
-  enabledSources: number
-  maxSources: number | null
   scrapingYearlyCzk: number | null
-  /** Sources set up this month — each a one-off sourceSetupFeeCzk. */
-  sourcesSetUpMonth: number
-  sourceSetupCzkMonth: number | null
   runsMonth: number
   inputTokensMonth: number
   outputTokensMonth: number
   /** What the import AI cost the platform this month — internal, never billed. */
   aiCostUsdMonth: number
   yearlyTotalCzk: number | null
-}
-
-/**
- * Sources whose set-up fee falls in [from, to), per obec: web addresses the obec set up for the first
- * time then — from the audit log (event-sources.create, append-only), so a source deleted and added
- * again, or switched off and on, is never billed twice; nor is one set up and taken down within the
- * month spared (the work was done).
- */
-export async function sourcesSetUpIn(payload: Payload, from: Date, to: Date): Promise<Map<number, number>> {
-  const { rows } = await payload.db.drizzle.execute<{ municipality_id: number; sources: string }>(sql`
-    WITH firsts AS (
-      SELECT municipality_id, lower(rtrim(metadata->>'url', '/')) AS url, MIN(created_at) AS first_at
-      FROM audit_log
-      WHERE action = 'event-sources.create'
-        AND municipality_id IS NOT NULL
-        AND metadata->>'url' IS NOT NULL
-      GROUP BY municipality_id, lower(rtrim(metadata->>'url', '/'))
-    )
-    SELECT municipality_id, COUNT(*) AS sources
-    FROM firsts
-    WHERE first_at >= ${from.toISOString()} AND first_at < ${to.toISOString()}
-    GROUP BY municipality_id
-  `)
-  return new Map(rows.map((r) => [Number(r.municipality_id), Number(r.sources)]))
 }
 
 /** Every obec for one month — the overview in the superadmin panel and its CSV export. */
@@ -325,7 +296,7 @@ export async function billingRowsFor(payload: Payload, month: string, now: Date)
   // The snapshot of a month's end is taken on the 1st of the next one and carries that month's key
   // (active-users takeActiveUserSnapshot).
   const snapshotMonth = pragueMonthKey(to)
-  const [municipalities, snapshots, runs, setUpBy, aiCost] = await Promise.all([
+  const [municipalities, snapshots, runs, aiCost] = await Promise.all([
     payload.find({
       collection: 'municipalities',
       select: { name: true },
@@ -351,7 +322,6 @@ export async function billingRowsFor(payload: Payload, month: string, now: Date)
       pagination: false,
       overrideAccess: true,
     }),
-    sourcesSetUpIn(payload, from, to),
     importAiCostUsd(payload, from, to),
   ])
   const snapshotBy = new Map(snapshots.docs.map((s) => [relationNumber(s.municipality), s.activeUsers]))
@@ -374,7 +344,6 @@ export async function billingRowsFor(payload: Payload, month: string, now: Date)
     ])
     const r = runsBy.get(m.id) ?? { runs: 0, input: 0, output: 0 }
     const scraping = services.scraping
-    const sourcesSetUp = setUpBy.get(m.id) ?? 0
     rows.push({
       municipalityId: m.id,
       name: m.name,
@@ -399,11 +368,7 @@ export async function billingRowsFor(payload: Payload, month: string, now: Date)
       smsOverageCzkMonth:
         services.sms.overagePriceCzk != null ? round2(smsMonth.overageParts * services.sms.overagePriceCzk) : null,
       scrapingPackage: scraping.enabled ? PACKAGE_LABELS[scraping.package] : null,
-      enabledSources: scraping.enabledSources,
-      maxSources: scraping.enabled ? scraping.maxSources : null,
       scrapingYearlyCzk: scraping.enabled ? scraping.yearlyPriceCzk : null,
-      sourcesSetUpMonth: sourcesSetUp,
-      sourceSetupCzkMonth: scraping.setupFeeCzk != null ? sourcesSetUp * scraping.setupFeeCzk : null,
       runsMonth: r.runs,
       inputTokensMonth: r.input,
       outputTokensMonth: r.output,
@@ -436,11 +401,7 @@ const CSV_COLUMNS: [keyof BillingRow, string][] = [
   ['smsPartsPeriod', 'SMS části (licenční rok)'],
   ['smsOverageCzkMonth', 'SMS přečerpání Kč bez DPH (měsíc)'],
   ['scrapingPackage', 'Scraping balíček'],
-  ['enabledSources', 'Zapnuté zdroje'],
-  ['maxSources', 'Max. zdrojů'],
   ['scrapingYearlyCzk', 'Scraping Kč/rok bez DPH'],
-  ['sourcesSetUpMonth', 'Zřízené zdroje (měsíc)'],
-  ['sourceSetupCzkMonth', 'Zřízení zdrojů Kč bez DPH (měsíc)'],
   ['runsMonth', 'Běhy scrapingu (měsíc)'],
   ['inputTokensMonth', 'Vstupní tokeny (měsíc)'],
   ['outputTokensMonth', 'Výstupní tokeny (měsíc)'],

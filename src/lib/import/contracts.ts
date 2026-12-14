@@ -52,8 +52,7 @@ export type ImportWarning = keyof typeof IMPORT_WARNINGS
 
 /** Every warning holds a candidate back from approval without opening it — each one is something
  * the admin has to fill in or look at first. */
-export const isReadyToApprove = (warnings: readonly string[] | null | undefined): boolean =>
-  (warnings ?? []).length === 0
+export const isReadyToApprove = (warnings: readonly string[] | null | undefined): boolean => (warnings ?? []).length === 0
 
 /**
  * What a pass over its source found about an event already taken over (EventImportCandidates
@@ -61,8 +60,7 @@ export const isReadyToApprove = (warnings: readonly string[] | null | undefined)
  * nobody made in Lonvita are applied; an event is never cancelled by the import.
  */
 export const SYNC_NOTICES = {
-  changed:
-    'Na webu se akce změnila, ale v Lonvitě jste ji mezitím upravili — rozhodněte, co platí.',
+  changed: 'Na webu se akce změnila, ale v Lonvitě jste ji mezitím upravili — rozhodněte, co platí.',
   not_applied: 'Na webu se akce změnila a změnu se nepodařilo převzít — zkontrolujte ji.',
   cancelled_at_source: 'Web akci uvádí jako zrušenou. Zrušit ji v Lonvitě musíte sami.',
   missing_at_source: 'Akce z webu zmizela — zkontrolujte, jestli se koná.',
@@ -86,23 +84,12 @@ export type SyncNotice = { code: SyncNoticeCode; fields?: SyncField[] }
 /** Where a candidate came from. */
 export type ImportOrigin = 'source' | 'text' | 'file'
 
-/**
- * Why a source is read: the nightly check (AI only when the page changed), the weekly full pass, the
- * owner's "Zkontrolovat teď", or its first read after being added. The full ones read the page and
- * the detail pages of its taken-over events whether they changed or not.
- */
-export type SourceTrigger = 'daily' | 'weekly' | 'manual' | 'new_source'
-
-export const isFullPass = (trigger: SourceTrigger): boolean =>
-  trigger === 'weekly' || trigger === 'manual'
-
 /** What the worker is asked to read: a saved source, a pasted program or an uploaded file. */
 export type ImportInput =
   | {
       kind: 'source'
       sourceId: number | string
-      /** Absent on jobs queued before triggers existed — read as the nightly check. */
-      trigger?: SourceTrigger
+      /** Who clicked "Načíst akce" — sources are never read on their own. */
       requestedBy?: number | string | null
     }
   | {
@@ -124,12 +111,6 @@ export type ImportInput =
     }
 
 export const IMPORT_LIMITS = {
-  /** Sources one obec may keep at all, switched on or off — a technical ceiling only. How many it
-   * may have switched on is its scraping package's (lib/billing/scraping). */
-  sourcesPerMunicipality: 100,
-  /** Sources (switched on or off) one organizer's organization may keep — so one of them can't fill
-   * the obec's whole ceiling and leave nothing for the obec and the others. */
-  sourcesPerOrganization: 10,
   /** A pasted program. */
   textMaxChars: 50_000,
   /** An uploaded file — under Vercel's 4.5 MB request body limit. */
@@ -150,9 +131,6 @@ export const IMPORT_LIMITS = {
   /** The longest edge a poster is sent at — what the model reads at full detail anyway; anything
    * bigger only costs more tokens. */
   posterMaxEdgePx: 1568,
-  /** What one source's AI may cost a month (USD, about 50 Kč) before its posters stop being read —
-   * the text of its pages still is. */
-  posterMonthlyUsdPerSource: 2,
   /** Pages of a paginated list ("Další", "2", "3"…) read in one run, the first one included. */
   listPagesPerRun: 5,
   /** "Načíst další" clicks on one list page. */
@@ -163,41 +141,28 @@ export const IMPORT_LIMITS = {
   browserRequestsPerPage: 150,
   /** How long rendering one page may take in all, scrolling and clicking included. */
   browserPageTimeoutMs: 45_000,
-  /** Detail pages of taken-over events a full pass may open to check them. */
+  /** Detail pages of taken-over events one run may open to check them. */
   syncDetailPagesPerRun: 20,
   /** Passes in a row an event has to be missing from its source before anybody is told. */
   missingPassesBeforeNotice: 2,
-  /** Failed reads of a source in a row before its obec's admins are told. */
-  failuresBeforeNotice: 3,
-  /** Failed reads in a row before the source is switched off — no point knocking on a dead page
-   * every night. The admins are told, and switch it back on when it's fixed. */
-  failuresBeforePause: 7,
   /** A read still "running" after this long died with its worker — it's shown as finished. */
   runStaleMinutes: 15,
-  /** "Zkontrolovat teď" on one source per day — each one may cost an AI read. */
+  /** "Načíst akce" on one source per day — each one may cost an AI read. */
   manualRunsPerSourcePerDay: 5,
   /** How far ahead a recurring schedule is spelled out into single dates. */
   recurrenceDaysAhead: 60,
   /** How far ahead a pasted program or an uploaded file is taken — the admin brought all of it. */
   horizonDays: 365,
-  /** How far ahead a source's events are taken on each pass. A sliding window: the weekly full pass
-   * adds the week that just came into it, so a calendar months ahead comes in a week at a time —
-   * still about three to four weeks before each event — and the AI never writes out (pays output
-   * tokens for) what lies beyond it. */
+  /** How far ahead a source's events are taken each time it's read — the AI never writes
+   * out (pays output tokens for) what lies beyond it. */
   sourceWindowDays: 28,
 } as const
 
-export const IMPORT_FILE_TYPES = [
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-] as const
+export const IMPORT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] as const
 
 export type ImportFileType = (typeof IMPORT_FILE_TYPES)[number]
 
-export const isImportFileType = (value: unknown): value is ImportFileType =>
-  IMPORT_FILE_TYPES.includes(value as ImportFileType)
+export const isImportFileType = (value: unknown): value is ImportFileType => IMPORT_FILE_TYPES.includes(value as ImportFileType)
 
 /** The User-Agent the worker fetches with — names us and where to find out who we are. */
 // ASCII only — an HTTP header can't carry anything else (fetch refuses the request outright).

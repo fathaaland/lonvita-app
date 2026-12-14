@@ -82,9 +82,9 @@ export function PackageOrdersCard({
         {!platform && (
           <>
             <p className="text-sm text-muted-foreground">
-              Když obci nebudou stačit SMS nebo načtení akcí, objednejte vyšší balíček nebo načtení navíc. Vyšší balíček platí
-              hned na celý licenční rok (doplácí se rozdíl ročních cen) a zůstává i v dalších letech; načtení navíc platí jen do
-              konce licenčního roku. Po potvrzení provozovatelem se navýšení projeví ihned, fakturu pošleme zvlášť.
+              Když obci nebudou stačit SMS nebo kredit na AI, objednejte vyšší balíček nebo kredit navíc. Vyšší balíček platí hned
+              na celý licenční rok (doplácí se rozdíl ročních cen) a zůstává i v dalších letech; kredit navíc platí jen do konce
+              licenčního roku. Po potvrzení provozovatelem se navýšení projeví ihned, fakturu pošleme zvlášť.
             </p>
             {offers === null ? (
               <p className="text-sm text-muted-foreground">Načítám…</p>

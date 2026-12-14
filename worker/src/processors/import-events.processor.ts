@@ -3,7 +3,7 @@ import type { Payload } from 'payload'
 import { getImportingOrganizationIds } from '@/collections/access/import'
 import { getMunicipalityAdminUserIds, getPlatformDeciders, sendNotificationToMany } from '@/collections/shared/notify'
 import { ImportAiError, ImportAiUnavailableError } from '@/lib/import/ai'
-import { IMPORT_LIMITS, isFullPass, isImportFileType, type SourceTrigger } from '@/lib/import/contracts'
+import { IMPORT_LIMITS, isImportFileType } from '@/lib/import/contracts'
 import { ImportFetchError } from '@/lib/import/fetch'
 import {
   defaultImportDeps,
@@ -17,10 +17,8 @@ import {
 } from '@/lib/import/pipeline'
 import { deleteImportFile, downloadImportFile } from '@/lib/import/storage'
 import { addDays, pragueToday } from '@/lib/import/time'
-import { aiRefusalFor, emptyTotals, isAiHeldBack, meterAi, sourceSpendThisMonthUsd, type UsageTotals } from '@/lib/import/usage'
-import { sourcesWithinPackage } from '@/lib/billing/scraping'
-import { checkScrapingCost } from '@/lib/billing/scraping-cost'
-import { checkScrapingRunsAlerts } from '@/lib/billing/scraping-runs'
+import { aiRefusalFor, emptyTotals, isAiHeldBack, meterAi, type UsageTotals } from '@/lib/import/usage'
+import { checkAiCreditAlerts } from '@/lib/billing/ai-credit'
 import { logger, serializeError } from '@/lib/logger'
 import { breakerOpenFor } from '@/lib/circuit-breaker'
 import { readOperationalSwitches } from '@/lib/operational-switches'
@@ -28,7 +26,6 @@ import { relationNumber } from '@/lib/relations'
 
 import { getWorkerPayload } from '../runtime/payload'
 import { ProviderRateLimitedError } from '../runtime/provider-errors'
-import { emailQueueOverloaded } from '../runtime/shedding'
 
 import type { ImportEventsJobData, ImportEventsJobResult } from '@/lib/queue/contracts'
 
@@ -59,13 +56,13 @@ type RunStart = {
   municipality: number
   organization: number | null
   source: number | null
-  trigger: SourceTrigger | 'text' | 'file'
+  trigger: 'manual' | 'text' | 'file'
   requestedBy: number | null
   jobId?: string
 }
 
 type RunEnd = {
-  status: 'success' | 'unchanged' | 'failed' | 'skipped'
+  status: 'success' | 'failed' | 'skipped'
   format?: string
   error?: string
   errorCode?: string
@@ -168,30 +165,6 @@ async function organizationStillImports(payload: Payload, organizationId: number
   return (await getImportingOrganizationIds(payload, ownerId)).includes(String(organizationId))
 }
 
-/** A source that keeps failing is told to its owner — and past IMPORT_LIMITS.failuresBeforePause
- * switched off (processSource): a page gone for good isn't knocked on every night. */
-async function noticeFailures(
-  payload: Payload,
-  source: { municipality: unknown; organization?: unknown; label?: string | null; url: string },
-  failures: number,
-  message: string,
-) {
-  const paused = failures === IMPORT_LIMITS.failuresBeforePause
-  if (failures !== IMPORT_LIMITS.failuresBeforeNotice && !paused) return
-  const { userIds, link } = await ownersOf(payload, source)
-  const web = source.label || source.url
-  await sendNotificationToMany(payload, userIds, {
-    category: 'obec_billing',
-    title: paused ? 'Zdroj akcí je pozastavený' : 'Zdroj akcí nejde načíst',
-    link,
-    message: paused
-      ? `Web ${web} se nepodařilo načíst ${failures}× po sobě, proto ho přestáváme kontrolovat: ${message} Až bude web v pořádku, zapněte zdroj v sekci Import akcí.`
-      : `Web ${web} se nepodařilo načíst už ${failures}× po sobě: ${message} Zkontrolujte adresu v sekci Import akcí.`,
-  }).catch((error) =>
-    logger.warn('Import failure notice not sent', { event: 'import.failure_notice_failed', ...serializeError(error) }),
-  )
-}
-
 /** The platform's admins hear of a run the token cap stopped — they check the source in the run log. */
 async function reportTokenCap(
   payload: Payload,
@@ -267,20 +240,19 @@ async function processSource(
   context: DispatchContext,
   isLastAttempt: boolean,
 ): Promise<ImportEventsJobResult> {
-  const trigger: SourceTrigger = data.trigger ?? 'daily'
   const source = await payload
     .findByID({ collection: 'event-sources', id: data.sourceId, depth: 0, overrideAccess: true })
     .catch(() => null)
-  if (!source || !source.enabled) return { found: 0, created: 0, updated: 0, skipped: 'source_gone_or_disabled' }
+  if (!source) return { found: 0, created: 0, updated: 0, skipped: 'source_gone' }
   const municipalityId = relationNumber(source.municipality)!
   // An organizer's source: read for their organization, on the obec's package like the obec's own —
-  // while they still organize there. One whose role (or organization) is gone is switched off.
+  // while they still organize there.
   const organizationId = relationNumber(source.organization)
   if (organizationId && !(await organizationStillImports(payload, organizationId))) {
     await payload
-      .update({ collection: 'event-sources', id: source.id, data: { enabled: false, queuedAt: null }, overrideAccess: true })
+      .update({ collection: 'event-sources', id: source.id, data: { queuedAt: null }, overrideAccess: true })
       .catch(() => {})
-    logger.info('Import source of an organizer who no longer organizes there, switched off', {
+    logger.info('Import source of an organizer who no longer organizes there, not read', {
       event: 'import.source_owner_gone',
       sourceId: source.id,
       municipalityId,
@@ -289,25 +261,20 @@ async function processSource(
   }
   const importContext = await loadImportContext(payload, municipalityId)
   if (!importContext) return { found: 0, created: 0, updated: 0, skipped: 'municipality_gone' }
-  // Where the AI may be used (the obec pays for scraping), only the sources its
-  // package covers are read — its organizers' counted in — whoever asked (the weekly slot, "Projít teď", a source switched back
-  // on); one left switched on past a smaller package waits (lib/billing/scraping). Without the AI
-  // (not subscribed, suspended) a read costs nothing — iCal and schema.org only — and isn't capped.
-  if (importContext.aiEnabled && !(await sourcesWithinPackage(payload, municipalityId)).has(source.id)) {
-    logger.info('Import source outside the package, not read', {
-      event: 'import.source_outside_package',
-      sourceId: source.id,
-      municipalityId,
-    })
-    return { found: 0, created: 0, updated: 0, skipped: 'outside_package' }
-  }
 
   const now = deps.now()
   const runAt = now.toISOString()
   const requestedBy = relationNumber(data.requestedBy)
   const runId = await startRun(
     payload,
-    { municipality: municipalityId, organization: organizationId, source: source.id, trigger, requestedBy, jobId: context.jobId },
+    {
+      municipality: municipalityId,
+      organization: organizationId,
+      source: source.id,
+      trigger: 'manual',
+      requestedBy,
+      jobId: context.jobId,
+    },
     now,
   )
   const totals = emptyTotals()
@@ -332,7 +299,6 @@ async function processSource(
     // The source's owner runs the web and let us past its robots.txt (EventSources.ignoreRobots).
     source.ignoreRobots ? waiveRobotsFor(deps, source.url) : deps,
     payload,
-    // A scheduled pass has nobody asking — it's the one who added the source whose usage it is.
     {
       municipality: municipalityId,
       organization: organizationId,
@@ -357,49 +323,29 @@ async function processSource(
     })
     .catch(() => {})
 
-  // Only the next weeks (IMPORT_LIMITS.sourceWindowDays) — each pass takes what came into the window.
+  // Only the next weeks (IMPORT_LIMITS.sourceWindowDays) — each read takes what came into the window.
   const until = addDays(pragueToday(now), IMPORT_LIMITS.sourceWindowDays)
   // What the obec already has in the window is confirmed by the AI, not read (and taken in) again.
   const known = await knownEventsFor(payload, { municipalityId, organizationId, until, now })
   const aiContext = { ...importContext.aiContext, until, known }
 
   try {
-    const read = await readUrl(
-      source.url,
-      // A full pass reads the page whether it changed or not.
-      isFullPass(trigger)
-        ? { aiContext }
-        : {
-            previousHash: source.lastContentHash,
-            aiContext,
-            previous: {
-              format: source.format,
-              validators: { etag: source.etag ?? null, lastModified: source.lastModified ?? null },
-            },
-          },
+    const read = await readUrl(source.url, { aiContext }, metered)
+    const stored = await storeCandidates(
+      payload,
+      {
+        municipality: importContext.municipality,
+        events: read.events,
+        origin: 'source',
+        originLabel: source.url,
+        sourceId: source.id,
+        requestedBy: null,
+        organizationId,
+        until,
+        format: read.format,
+      },
       metered,
     )
-    const stored = read.unchanged
-      ? { created: 0, updated: 0, createdIds: [], synced: 0, needsReview: 0 }
-      : await storeCandidates(
-          payload,
-          {
-            municipality: importContext.municipality,
-            events: read.events,
-            origin: 'source',
-            originLabel: source.url,
-            sourceId: source.id,
-            requestedBy: null,
-            organizationId,
-            until,
-            fullPass: isFullPass(trigger),
-            format: read.format,
-            // Posters are the run's priciest part — read while the source's month is within its
-            // budget (about 50 Kč); its pages' text always is.
-            readPosters: (await sourceSpendThisMonthUsd(payload, source.id, now)) < IMPORT_LIMITS.posterMonthlyUsdPerSource,
-          },
-          metered,
-        )
     await payload.update({
       collection: 'event-sources',
       id: source.id,
@@ -411,10 +357,7 @@ async function processSource(
         lastErrorCode: null,
         consecutiveFailures: 0,
         runningSince: null,
-        lastContentHash: read.contentHash,
-        etag: read.validators?.etag ?? null,
-        lastModified: read.validators?.lastModified ?? null,
-        ...(read.unchanged ? {} : { lastFoundCount: read.events.length }),
+        lastFoundCount: read.events.length,
       },
       overrideAccess: true,
     })
@@ -443,7 +386,7 @@ async function processSource(
       payload,
       runId,
       {
-        status: read.unchanged ? 'unchanged' : 'success',
+        status: 'success',
         format: read.format,
         found: read.events.length,
         created: stored.created,
@@ -454,16 +397,11 @@ async function processSource(
       totals,
       deps.now(),
     )
-    return {
-      found: read.events.length,
-      created: stored.created,
-      updated: stored.updated,
-      ...(read.unchanged ? { skipped: 'unchanged' } : {}),
-    }
+    return { found: read.events.length, created: stored.created, updated: stored.updated }
   } catch (error) {
     if (codeOf(error) === 'token_cap') {
       // The technical safety net (Balíčky služeb: "běh se zastaví a superadmin dostane hlášení") — the
-      // run stops; not the web's fault, so no failure counted and the fingerprint is left as it was.
+      // run stops; not the web's fault, so no failure counted.
       await payload.update({
         collection: 'event-sources',
         id: source.id,
@@ -476,7 +414,7 @@ async function processSource(
     }
     if (error instanceof ImportAiUnavailableError) {
       // The AI provider, not the web — tried again by the queue, and never counted against the source.
-      // Out of attempts, the run is skipped; the next scheduled pass reads it.
+      // Out of attempts, the run is skipped and the source says why; its owner may ask again.
       await finishRun(
         payload,
         runId,
@@ -501,9 +439,7 @@ async function processSource(
       return { found: 0, created: 0, updated: 0, skipped: 'ai_unavailable' }
     }
     if (isAiHeldBack(error)) {
-      // The obec's package, the platform's switch — not the web's fault: no failure counted, nobody
-      // told the web is broken, and the page's fingerprint is left as it was, so the next pass the AI
-      // may read it again reads it.
+      // The obec's package, the platform's switch — not the web's fault: no failure counted.
       await payload.update({
         collection: 'event-sources',
         id: source.id,
@@ -531,7 +467,6 @@ async function processSource(
       throw error
     }
     const failures = (source.consecutiveFailures ?? 0) + 1
-    const pause = failures >= IMPORT_LIMITS.failuresBeforePause
     await payload.update({
       collection: 'event-sources',
       id: source.id,
@@ -541,11 +476,9 @@ async function processSource(
         lastErrorCode: codeOf(error),
         consecutiveFailures: failures,
         runningSince: null,
-        ...(pause ? { enabled: false } : {}),
       },
       overrideAccess: true,
     })
-    await noticeFailures(payload, source, failures, messageOf(error))
     await finishRun(payload, runId, { status: 'failed', error: messageOf(error), errorCode: codeOf(error) }, totals, deps.now())
     if (!isExpected(error)) throw error
     logger.warn('Event source not read', { event: 'import.source_failed', sourceId: source.id, ...serializeError(error) })
@@ -696,21 +629,11 @@ export const processImportEventsJob = async (
   deps: ImportDeps = defaultImportDeps(),
 ): Promise<ImportEventsJobResult> => {
   const payload = await getWorkerPayload()
-  // Paused by the platform (globals/OperationalSwitches). A scheduled check of a source is skipped —
-  // the next one comes anyway. Someone's pasted program or file must not be lost: it waits, and the
-  // heavy queue with it (exports included), until the switch is off again.
+  // Paused by the platform (globals/OperationalSwitches). What somebody asked for — a source, a pasted
+  // program, a file — must not be lost: it waits, and the heavy queue with it (exports included),
+  // until the switch is off again.
   if ((await readOperationalSwitches(payload)).importsPaused) {
-    if (data.kind === 'source') {
-      logger.info('Import skipped — paused', { event: 'import.paused', kind: data.kind, jobId: context.jobId })
-      return { found: 0, created: 0, updated: 0, skipped: 'paused' }
-    }
     throw new ProviderRateLimitedError('Imports paused (operational switch)', 60_000)
-  }
-  // A scheduled check during an e-mail backlog (runtime/shedding): skipped like a paused one — new
-  // events would only add announcements to a queue that is already behind. The next check comes anyway.
-  if (data.kind === 'source' && (await emailQueueOverloaded())) {
-    logger.info('Import skipped — e-mail queue backlog', { event: 'import.shed', kind: data.kind, jobId: context.jobId })
-    return { found: 0, created: 0, updated: 0, skipped: 'shed' }
   }
   // The AI failing again and again (lib/circuit-breaker): the queue waits it out instead of running
   // jobs that would each fail and spend an attempt.
@@ -728,7 +651,6 @@ export const processImportEventsJob = async (
     await deps.release?.().catch(() => {})
   }
   logger.info('Events imported', { event: 'import.finished', kind: data.kind, jobId: context.jobId, ...result })
-  // The platform's watch on what the AI costs (lib/billing/scraping-cost) — tells, never blocks.
   const municipalityId =
     data.kind === 'source'
       ? relationNumber(
@@ -745,10 +667,7 @@ export const processImportEventsJob = async (
           )?.municipality,
         )
       : Number(data.municipalityId)
-  if (municipalityId) {
-    await checkScrapingCost(payload, municipalityId, deps.now())
-    // 80 / 100 % of the year's reads — its admins are told (lib/billing/scraping-runs).
-    await checkScrapingRunsAlerts(payload, municipalityId, deps.now())
-  }
+  // 80 / 100 % of the year's AI credit — its admins are told (lib/billing/ai-credit).
+  if (municipalityId) await checkAiCreditAlerts(payload, municipalityId, deps.now())
   return result
 }

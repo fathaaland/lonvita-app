@@ -14,6 +14,9 @@ const amount = (name: string, defaultValue: number, max?: number): Field => ({
   defaultValue,
 })
 
+const LEGACY_MAX_SOURCES = { s: 3, m: 10, l: 25 } as const
+const LEGACY_RUNS_PER_YEAR = { s: 200, m: 600, l: 1_500 } as const
+
 const withoutMeta = (doc: Record<string, unknown> | undefined) => {
   if (!doc) return null
   const { id: _id, updatedAt: _u, createdAt: _c, globalType: _g, ...rest } = doc
@@ -88,23 +91,29 @@ export const BillingSettings: GlobalConfig = {
     // 0 = no overage at all; the rest of the cap is in lib/billing/sms smsHardLimitOf.
     amount('smsOverageCapPercent', DEFAULT_CATALOG.smsOverageCapPercent, 200),
     packageGroup('scrapingPackages', (key) => [
-      amount('maxSources', DEFAULT_CATALOG.scrapingPackages[key].maxSources),
-      amount('runsPerYear', DEFAULT_CATALOG.scrapingPackages[key].runsPerYear),
+      // The package used to be so many sources and reads a year — now an AI credit
+      // (lib/billing/ai-credit). Unused; dropped by a later migration.
+      { ...amount('maxSources', LEGACY_MAX_SOURCES[key]), admin: { hidden: true } } as Field,
+      { ...amount('runsPerYear', LEGACY_RUNS_PER_YEAR[key]), admin: { hidden: true } } as Field,
       amount('yearlyPriceCzk', DEFAULT_CATALOG.scrapingPackages[key].yearlyPriceCzk),
     ]),
-    amount('sourceSetupFeeCzk', DEFAULT_CATALOG.sourceSetupFeeCzk),
+    // The part of a package's price that is the obec's AI credit, and what a dollar of it costs us.
+    amount('scrapingAiSharePercent', DEFAULT_CATALOG.scrapingAiSharePercent, 100),
+    { ...amount('usdCzkRate', DEFAULT_CATALOG.usdCzkRate), min: 1 } as Field,
     {
-      // Extra reads an obec may buy for the rest of its licence year (lib/billing/package-orders).
+      // Extra AI credit an obec may buy for the rest of its licence year (lib/billing/package-orders).
       name: 'scrapingRunsTopup',
       type: 'group',
       fields: [
-        amount('runs', DEFAULT_CATALOG.scrapingRunsTopup.runs),
+        // Reads it used to add — unused; dropped by a later migration.
+        { ...amount('runs', 100), admin: { hidden: true } } as Field,
         amount('priceCzk', DEFAULT_CATALOG.scrapingRunsTopup.priceCzk),
       ],
     },
     amount('maxInputTokensPerRun', DEFAULT_CATALOG.maxInputTokensPerRun),
-    amount('scrapingCostAlertUsdPerSource', DEFAULT_CATALOG.scrapingCostAlertUsdPerSource),
     // No longer sold (Ceník 2027) — unused; dropped by a later migration (code first, migration second).
+    { ...amount('sourceSetupFeeCzk', 500), admin: { hidden: true } } as Field,
+    { ...amount('scrapingCostAlertUsdPerSource', 2.5), admin: { hidden: true } } as Field,
     { name: 'implementationFeeCzk', type: 'number', min: 0, admin: { hidden: true } },
     { name: 'scrapingExtraSourcePriceCzk', type: 'number', min: 0, admin: { hidden: true } },
     { name: 'scrapingTwiceWeeklyPriceCzk', type: 'number', min: 0, admin: { hidden: true } },

@@ -205,7 +205,7 @@ describe('Package usage — who of the obec used how much of its packages', () =
       usage.rows.find((r) => r.kind === kind && (organizationId === undefined || r.organizationId === organizationId))
 
     const obecRow = byKind('obec')!
-    expect(obecRow).toMatchObject({ smsParts: 1, aiRuns: 1, enabledSources: 1 })
+    expect(obecRow).toMatchObject({ smsParts: 1, aiRuns: 1 })
 
     const cafeRow = byKind('organization', cafe.id)!
     expect(cafeRow).toMatchObject({
@@ -213,7 +213,6 @@ describe('Package usage — who of the obec used how much of its packages', () =
       ownerName: 'Kavárník Čerpal',
       smsParts: 2,
       aiRuns: 2,
-      enabledSources: 1,
     })
     // Tokens and AI calls are the platform's internal matter — never in the obec's overview.
     expect(JSON.stringify(usage)).not.toMatch(/token|aiCalls|costUsd/i)
@@ -224,7 +223,7 @@ describe('Package usage — who of the obec used how much of its packages', () =
     expect(usage.rows.some((r) => r.name.includes('Sousední'))).toBe(false)
     expect(byKind('unattributed')).toMatchObject({ smsParts: 2 })
 
-    expect(usage.totals).toMatchObject({ smsParts: 5, aiRuns: 3, enabledSources: 2 })
+    expect(usage.totals).toMatchObject({ smsParts: 5, aiRuns: 3 })
     // The obec first, then the organizers by how much they used, the unattributed last.
     expect(usage.rows[0].kind).toBe('obec')
     expect(usage.rows[usage.rows.length - 1].kind).toBe('unattributed')

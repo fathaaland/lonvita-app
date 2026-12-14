@@ -63,16 +63,10 @@ function Row({ row }: { row: ImportProblemRow }) {
     <div className="grid gap-2 border-b py-3 last:border-0 md:grid-cols-[2fr_1fr_1fr_2fr]">
       <div className="min-w-0 space-y-1">
         <div className="flex items-center gap-2">
-          <a
-            href={row.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="truncate font-medium hover:underline"
-          >
+          <a href={row.url} target="_blank" rel="noopener noreferrer" className="truncate font-medium hover:underline">
             {row.label}
           </a>
           <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground" />
-          {!row.enabled && <Badge variant="secondary">vypnutý</Badge>}
         </div>
         <p className="text-xs text-muted-foreground">
           {row.municipalityId ? (
@@ -92,9 +86,7 @@ function Row({ row }: { row: ImportProblemRow }) {
       <div className="text-xs">
         <p>
           Běhy {row.runs} · selhalo {row.failedRuns}
-          {row.consecutiveFailures > 0 && (
-            <span className="text-destructive"> · {row.consecutiveFailures}× v řadě</span>
-          )}
+          {row.consecutiveFailures > 0 && <span className="text-destructive"> · {row.consecutiveFailures}× v řadě</span>}
         </p>
         <p className="text-muted-foreground">
           Nalezeno {row.found} · nových {row.created} · ${row.costUsd.toFixed(2)}
@@ -125,18 +117,11 @@ function ImportProblemsContent() {
     queryKey: queryKeys.platform.importProblems,
     queryFn: getImportProblems,
   })
-  const rows = useMemo(
-    () => (data ? (onlyProblems ? data.rows.filter(hasProblem) : data.rows) : []),
-    [data, onlyProblems],
-  )
+  const rows = useMemo(() => (data ? (onlyProblems ? data.rows.filter(hasProblem) : data.rows) : []), [data, onlyProblems])
 
   return (
     <>
-      <PageHeader
-        title="Zdroje akcí"
-        subtitle={`Čtení za posledních ${data?.days ?? 30} dní`}
-        back
-      />
+      <PageHeader title="Zdroje akcí" subtitle={`Čtení za posledních ${data?.days ?? 30} dní`} back />
       <div className="px-4 py-5 space-y-4 max-w-6xl">
         <Card>
           <CardContent className="space-y-3 p-4">
@@ -149,9 +134,7 @@ function ImportProblemsContent() {
             ) : isError ? (
               <p className="text-sm text-destructive">Přehled se nepodařilo načíst.</p>
             ) : rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {onlyProblems ? 'Žádný zdroj teď problém nemá.' : 'Žádné zdroje.'}
-              </p>
+              <p className="text-sm text-muted-foreground">{onlyProblems ? 'Žádný zdroj teď problém nemá.' : 'Žádné zdroje.'}</p>
             ) : (
               <div>
                 {rows.map((row) => (

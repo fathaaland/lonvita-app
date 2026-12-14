@@ -8,14 +8,12 @@ import {
   getImportOverview,
   runImportSource,
   setImportAiEnabled,
-  setImportSourceEnabled,
   sourceActivity,
   type ImportOverview,
   type ImportOverviewMunicipality,
   type ImportSourceRow,
 } from '@/integrations/payload/import-queries'
 import { PayloadApiError } from '@/integrations/payload/client'
-import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { formatEventDateTime } from '@/lib/date'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -62,11 +60,8 @@ function SourceLine({ source, onChanged }: { source: ImportSourceRow; onChanged:
           >
             {source.label}
           </a>
-          {!source.enabled && <Badge variant="secondary">Vypnuto</Badge>}
           {source.ignore_robots && <Badge variant="outline">Výjimka z robots.txt</Badge>}
-          {failing && (
-            <Badge variant="destructive">{source.consecutive_failures}× po sobě selhalo</Badge>
-          )}
+          {failing && <Badge variant="destructive">{source.consecutive_failures}× po sobě selhalo</Badge>}
         </div>
         {activity ? (
           <p className="flex items-center gap-1.5 text-xs text-primary" role="status">
@@ -82,9 +77,7 @@ function SourceLine({ source, onChanged }: { source: ImportSourceRow; onChanged:
           <p className="text-xs text-muted-foreground">
             {source.last_run_at
               ? `Načteno ${formatEventDateTime(source.last_run_at)}${
-                  source.last_found_count != null
-                    ? ` — ${source.last_found_count} akcí na stránce`
-                    : ''
+                  source.last_found_count != null ? ` — ${source.last_found_count} akcí na stránce` : ''
                 }`
               : 'Ještě nenačteno.'}
           </p>
@@ -94,35 +87,19 @@ function SourceLine({ source, onChanged }: { source: ImportSourceRow; onChanged:
         variant="ghost"
         size="icon"
         className="h-8 w-8 shrink-0"
-        disabled={busy || !source.enabled || Boolean(activity)}
+        disabled={busy || Boolean(activity)}
         onClick={() => act(() => runImportSource(source.id), 'Zdroj se nepodařilo spustit.')}
-        aria-label="Projít teď"
-        title="Projít teď"
+        aria-label="Načíst akce"
+        title="Načíst akce"
       >
         <RefreshCw className="h-4 w-4" />
       </Button>
-      <Switch
-        checked={source.enabled}
-        disabled={busy}
-        onCheckedChange={(enabled) =>
-          act(() => setImportSourceEnabled(source.id, enabled), 'Zdroj se nepodařilo upravit.')
-        }
-        aria-label={source.enabled ? 'Vypnout zdroj' : 'Zapnout zdroj'}
-      />
     </li>
   )
 }
 
-function MunicipalityImport({
-  municipality,
-  onChanged,
-}: {
-  municipality: ImportOverviewMunicipality
-  onChanged: () => void
-}) {
-  const failing = municipality.sources.filter(
-    (s) => s.last_error && s.consecutive_failures > 0,
-  ).length
+function MunicipalityImport({ municipality, onChanged }: { municipality: ImportOverviewMunicipality; onChanged: () => void }) {
+  const failing = municipality.sources.filter((s) => s.last_error && s.consecutive_failures > 0).length
 
   return (
     <Card>
@@ -163,7 +140,7 @@ function MunicipalityImport({
 
 /**
  * Importing events across the platform (docs/import-akci-z-webu.md): the AI switch, and per obec its
- * sources (being read, failing, let past robots.txt — paused or read now from here), what its AI
+ * sources (being read, failing, let past robots.txt — read from here too), what its AI
  * cost us this month, and what waits for its admins. Its package and limits are on its billing page.
  */
 export function ImportAdminTab() {
@@ -182,8 +159,7 @@ export function ImportAdminTab() {
     void load()
   }, [load])
 
-  const active =
-    overview?.municipalities.some((m) => m.sources.some((s) => sourceActivity(s))) ?? false
+  const active = overview?.municipalities.some((m) => m.sources.some((s) => sourceActivity(s))) ?? false
   useEffect(() => {
     if (!active) return
     const timer = setInterval(() => void load(), POLL_EVERY_MS)
@@ -196,9 +172,7 @@ export function ImportAdminTab() {
     setSwitching(true)
     try {
       await setImportAiEnabled(enabled)
-      toast.success(
-        enabled ? 'AI zpracování je zapnuté.' : 'AI zpracování je vypnuté pro všechny obce.',
-      )
+      toast.success(enabled ? 'AI zpracování je zapnuté.' : 'AI zpracování je vypnuté pro všechny obce.')
       await load()
     } catch (error) {
       toast.error(errorText(error, 'Nastavení se nepodařilo uložit.'))
@@ -208,10 +182,7 @@ export function ImportAdminTab() {
   }
 
   const spent = overview.municipalities.reduce((sum, m) => sum + m.spent_usd, 0)
-  const withImport = overview.municipalities.filter(
-    (m) =>
-      m.sources.length > 0 || m.spent_usd > 0 || m.pending_candidates > 0,
-  )
+  const withImport = overview.municipalities.filter((m) => m.sources.length > 0 || m.spent_usd > 0 || m.pending_candidates > 0)
   const rest = overview.municipalities.length - withImport.length
 
   return (
@@ -223,8 +194,8 @@ export function ImportAdminTab() {
             <div className="flex-1">
               <p className="font-bold">Zpracování pomocí AI</p>
               <p className="text-xs text-muted-foreground">
-                Vypnuté: weby i ruční importy se čtou jen z kalendářů iCal a strukturovaných dat,
-                nic se neplatí. Použijte při výpadku nebo když náklady utíkají.
+                Vypnuté: weby i ruční importy se čtou jen z kalendářů iCal a strukturovaných dat, nic se neplatí. Použijte při
+                výpadku nebo když náklady utíkají.
               </p>
             </div>
             <Switch
@@ -238,23 +209,16 @@ export function ImportAdminTab() {
             AI tento měsíc celkem: <span className="font-semibold">{usd(spent)}</span>
             <span className="text-muted-foreground">
               {' '}
-              · běh se zastaví nad limitem tokenů (Balíčky a fakturace) · zdroj se po{' '}
-              {IMPORT_LIMITS.failuresBeforePause} selháních po sobě sám vypne
+              · zdroje se čtou jen po kliknutí, běh se zastaví nad limitem tokenů (Balíčky a fakturace)
             </span>
           </p>
         </CardContent>
       </Card>
 
       {withImport.map((m) => (
-        <MunicipalityImport
-          key={m.id}
-          municipality={m}
-          onChanged={() => void load()}
-        />
+        <MunicipalityImport key={m.id} municipality={m} onChanged={() => void load()} />
       ))}
-      {withImport.length === 0 && (
-        <p className="text-sm text-muted-foreground">Zatím žádná obec import nepoužívá.</p>
-      )}
+      {withImport.length === 0 && <p className="text-sm text-muted-foreground">Zatím žádná obec import nepoužívá.</p>}
       {rest > 0 && <p className="text-xs text-muted-foreground">Obce bez importu: {rest}.</p>}
     </div>
   )

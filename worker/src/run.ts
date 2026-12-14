@@ -57,13 +57,11 @@ if (selected.includes('main')) {
       pattern: schedule.pattern,
       tz: APP_TIME_ZONE,
       ...(schedule.jobType === JOB_NAMES.DATA_RETENTION ? { mode: retentionMode() } : {}),
-      ...(schedule.jobType === JOB_NAMES.EXPORT_AUDIT_TRAIL
-        ? { bucket: process.env.AUDIT_EXPORT_BUCKET?.trim() || null }
-        : {}),
+      ...(schedule.jobType === JOB_NAMES.EXPORT_AUDIT_TRAIL ? { bucket: process.env.AUDIT_EXPORT_BUCKET?.trim() || null } : {}),
     })
   }
   // Schedules taken out of WORKER_SCHEDULES stay in Redis until removed — and would keep firing.
-  // Event sources are read only when somebody asks ("Zkontrolovat teď"), never on a schedule.
+  // Event sources are read only when somebody asks ("Načíst akce"), never on a schedule.
   for (const retired of RETIRED_SCHEDULES) await getQueue().removeJobScheduler(retired)
   // From now on each schedule is watched (lib/health/schedule-runs); kept from the first boot on.
   await noteSchedulesRegistered(WORKER_SCHEDULES.map((schedule) => schedule.jobType)).catch((error) =>
