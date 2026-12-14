@@ -7,6 +7,7 @@ import { TopNav } from './TopNav'
 import { GuestTopBar } from './GuestTopBar'
 import { AccessibilityMenuButton } from './AccessibilityMenuButton'
 import { LonvitaLogo, BrandWave } from './LonvitaLogo'
+import { EmailUndeliverableNotice } from './EmailUndeliverableNotice'
 import { useAuth } from '@/contexts/AuthContext'
 
 interface AppShellProps {
@@ -26,11 +27,7 @@ export function AppShell({ children, noBottomPadding }: AppShellProps) {
   // stays auth-gated since its links (Moje akce, Vytvořit, Profil...) require an account.
   const isWide = !isNarrow
   // TopNav renders nothing for a superadmin, so there's no bar to stop under either.
-  const topBarH = !user
-    ? '[--top-bar-h:57px] sm:[--top-bar-h:65px]'
-    : isSuperAdmin
-      ? ''
-      : 'sm:[--top-bar-h:72px]'
+  const topBarH = !user ? '[--top-bar-h:57px] sm:[--top-bar-h:65px]' : isSuperAdmin ? '' : 'sm:[--top-bar-h:72px]'
 
   return (
     <div
@@ -51,9 +48,7 @@ export function AppShell({ children, noBottomPadding }: AppShellProps) {
       {isWide && !user && <GuestTopBar />}
       {/* The sign-in screens have no top bar — someone arriving from an e-mail link still needs
           to make the text readable before typing anything. */}
-      {isNarrow && (
-        <AccessibilityMenuButton className="fixed right-3 top-3 z-40 bg-background/80 backdrop-blur" />
-      )}
+      {isNarrow && <AccessibilityMenuButton className="fixed right-3 top-3 z-40 bg-background/80 backdrop-blur" />}
       {isNarrow ? (
         <div className="lg:grid lg:grid-cols-2 lg:min-h-screen">
           {/* Desktop/tablet-landscape only — on phones the card's own header carries the branding.
@@ -85,6 +80,7 @@ export function AppShell({ children, noBottomPadding }: AppShellProps) {
                 noBottomPadding ? '' : 'safe-bottom'
               }`}
             >
+              <EmailUndeliverableNotice />
               {children}
             </main>
           </div>
@@ -94,11 +90,10 @@ export function AppShell({ children, noBottomPadding }: AppShellProps) {
           id="obsah"
           tabIndex={-1}
           className={`mx-auto focus:outline-none ${
-            isWide
-              ? 'max-w-[480px] sm:max-w-none sm:w-full sm:px-6 lg:px-10 xl:px-16 2xl:max-w-[1600px]'
-              : 'max-w-[480px]'
+            isWide ? 'max-w-[480px] sm:max-w-none sm:w-full sm:px-6 lg:px-10 xl:px-16 2xl:max-w-[1600px]' : 'max-w-[480px]'
           } ${noBottomPadding ? '' : 'safe-bottom'}`}
         >
+          <EmailUndeliverableNotice />
           {children}
         </main>
       )}
