@@ -18,13 +18,15 @@ import { POST as decideRoute } from '@/app/api/superadmin/package-orders/[id]/de
 import { sendCancellationSms } from '@/collections/shared/notify'
 import { ensureMunicipalityOrganization } from '@/collections/Organizations'
 import { decidePackageOrder, PackageOrderError, requestPackageOrder } from '@/lib/billing/package-orders'
-import { checkScrapingRunsAlerts, scrapingRunsUsageOf } from '@/lib/billing/scraping-runs'
+import { aiCreditOf, checkAiCreditAlerts } from '@/lib/billing/ai-credit'
+import { creditUsdForPrice, DEFAULT_CATALOG, getBillingCatalog } from '@/lib/billing/catalog'
 import { smsUsageOf } from '@/lib/billing/sms'
 import { claimSmsParts } from '@/lib/billing/sms-ledger'
 import { clearSmsReservations } from '@/lib/billing/sms-reservations'
 import { loadImportContext } from '@/lib/import/pipeline'
 import { aiImportNotSubscribed } from '@/lib/import/routes'
 import { aiRefusalFor } from '@/lib/import/usage'
+import { getMunicipalityServices } from '@/lib/services/municipality-services'
 import { getPackageUsage, packageUsageCsv } from '@/lib/services/package-usage'
 import { recordEmailUsage } from '@/lib/usage/email-usage'
 import { recordUsageEvent } from '@/lib/usage/record-usage'
@@ -34,7 +36,7 @@ let payload: Payload
 const STAMP = Date.now()
 
 /**
- * The packages an obec buys hold as sold: the yearly reads of the event import stop the AI once used up
+ * The packages an obec buys hold as sold: the yearly AI credit of the event import stops the AI once used up
  * (until a bigger package or a top-up), what the obec orders is applied only once the platform confirms
  * it, each obec of a mikroregion spends only its own SMS, and the obec sees who of it mails, texts and
  * reads how much.
@@ -75,7 +77,12 @@ describe('Package quotas, orders and the obec’s overview', () => {
     payload.update({ collection: 'municipalities', id, data, overrideAccess: true })
 
   /** A run of the import in which the AI answered (or, `failed`, didn't). */
-  const aiRun = async (municipalityId: number, organizationId: number | null = null, failed = false) => {
+  /** `inputTokens` of Claude Sonnet 5.5 at $2 a million — a quarter of a million is $0.50. */
+  const aiRun = async (
+    municipalityId: number,
+    organizationId: number | null = null,
+    { failed = false, inputTokens = 250_000 }: { failed?: boolean; inputTokens?: number } = {},
+  ) => {
     const run = await payload.create({
       collection: 'import-runs',
       data: {
@@ -93,10 +100,10 @@ describe('Package quotas, orders and the obec’s overview', () => {
       importRunId: run.id,
       status: failed ? 'error' : 'success',
       provider: 'anthropic',
-      model: 'claude-haiku-5-5',
+      model: 'claude-sonnet-5-5',
       operationType: 'event_import',
       source: 'worker',
-      usage: { kind: 'tokens', inputTokens: 1000, outputTokens: 100 },
+      usage: { kind: 'tokens', inputTokens, outputTokens: 0 },
     })
   }
 
@@ -144,7 +151,7 @@ describe('Package quotas, orders and the obec’s overview', () => {
 
   beforeAll(async () => {
     payload = await getPayload({ config: await config })
-    obec = await municipality('obec', { importAiEnabled: true, scrapingRunsOverride: 2, smsEnabled: true })
+    obec = await municipality('obec', { importAiEnabled: true, scrapingCreditUsdOverride: 1, smsEnabled: true })
     admin = await user('admin')
     organizer = await user('organizer')
     await payload.create({
@@ -170,38 +177,59 @@ describe('Package quotas, orders and the obec’s overview', () => {
   })
 
   // ---------------------------------------------------------------------------------------------
-  // Reads with the AI
+  // The AI credit
   // ---------------------------------------------------------------------------------------------
 
-  it('counts a read only when the AI answered — and once the year’s reads are used up, the AI is not asked', async () => {
+  it('a package’s credit is the set share of its price, at the set rate', () => {
+    // 5 400 Kč × 30 % / 22.7 Kč
+    expect(creditUsdForPrice(DEFAULT_CATALOG, DEFAULT_CATALOG.scrapingPackages.s.yearlyPriceCzk)).toBeCloseTo(71.37, 2)
+    expect(creditUsdForPrice({ scrapingAiSharePercent: 100, usdCzkRate: 22.7 }, 5_400)).toBeCloseTo(237.89, 2)
+    // No rate — no credit, never an endless one.
+    expect(creditUsdForPrice({ scrapingAiSharePercent: 30, usdCzkRate: 0 }, 5_400)).toBe(0)
+  })
+
+  it('takes the real cost of each call off the obec’s own credit — used up, the AI is not asked', async () => {
     await aiRun(obec)
-    await aiRun(obec, null, true) // failed before the AI answered — not a read
-    let usage = await scrapingRunsUsageOf(payload, obec, new Date())
-    expect(usage).toMatchObject({ quota: 2, used: 1, remaining: 1 })
+    await aiRun(obec, null, { failed: true, inputTokens: 0 }) // never answered, cost nothing
+    let credit = await aiCreditOf(payload, obec, new Date())
+    expect(credit.totalUsd).toBe(1)
+    expect(credit.usedUsd).toBeCloseTo(0.5)
     expect(await aiRefusalFor(payload, (await loadImportContext(payload, obec))!)).toBeNull()
 
     await aiRun(obec)
-    usage = await scrapingRunsUsageOf(payload, obec, new Date())
-    expect(usage).toMatchObject({ used: 2, remaining: 0 })
+    credit = await aiCreditOf(payload, obec, new Date())
+    expect(credit.remainingUsd).toBeCloseTo(0)
     const context = (await loadImportContext(payload, obec))!
-    expect(context.runsLeft).toBe(0)
-    expect(await aiRefusalFor(payload, context)).toBe('runs_used_up')
+    expect(await aiRefusalFor(payload, context)).toBe('credit_used_up')
 
     // A pasted program or a file is refused straight away, not after the read.
     const refused = await aiImportNotSubscribed(payload, String(obec))
     expect(refused?.status).toBe(403)
-    expect(await refused?.json()).toMatchObject({ code: 'runs_used_up' })
+    expect(await refused?.json()).toMatchObject({ code: 'credit_used_up' })
+  })
+
+  it('one obec’s spending never touches another’s credit, though they share the API key', async () => {
+    const other = await municipality('jiná', { importAiEnabled: true, scrapingCreditUsdOverride: 2 })
+    expect(await aiCreditOf(payload, other, new Date())).toMatchObject({ usedUsd: 0, remainingUsd: 2 })
+    expect((await getPackageUsage(payload, other, new Date())).totals.aiCredit).toBe(0)
+
+    await aiRun(other)
+    expect((await getPackageUsage(payload, other, new Date())).totals.aiCredit).toBe(25)
+    // The first obec is still at its own hundred percent — and still without the AI.
+    expect((await getPackageUsage(payload, obec, new Date())).totals.aiCredit).toBe(100)
+    expect(await aiRefusalFor(payload, (await loadImportContext(payload, other))!)).toBeNull()
+    expect(await aiRefusalFor(payload, (await loadImportContext(payload, obec))!)).toBe('credit_used_up')
   })
 
   it('tells the obec’s admins at 100 % — once', async () => {
     const told = () =>
       payload.count({
         collection: 'notifications',
-        where: { and: [{ user: { equals: admin.id } }, { title: { like: 'roční objem je vyčerpaný' } }] },
+        where: { and: [{ user: { equals: admin.id } }, { title: { like: 'roční kredit na AI je vyčerpaný' } }] },
         overrideAccess: true,
       })
-    await checkScrapingRunsAlerts(payload, obec, new Date())
-    await checkScrapingRunsAlerts(payload, obec, new Date())
+    await checkAiCreditAlerts(payload, obec, new Date())
+    await checkAiCreditAlerts(payload, obec, new Date())
     expect((await told()).totalDocs).toBe(1)
   })
 
@@ -209,7 +237,7 @@ describe('Package quotas, orders and the obec’s overview', () => {
   // Orders
   // ---------------------------------------------------------------------------------------------
 
-  it('the obec’s admin orders more reads; only the platform’s confirmation applies them', async () => {
+  it('the obec’s admin orders more credit; only the platform’s confirmation applies them', async () => {
     // An organizer (no admin role in the obec) orders nothing — they ask the obec.
     expect((await order(organizer, { service: 'scraping', kind: 'runs_topup' })).status).toBe(403)
 
@@ -219,7 +247,7 @@ describe('Package quotas, orders and the obec’s overview', () => {
     // The same once more while it waits — refused.
     expect((await order(admin, { service: 'scraping', kind: 'runs_topup' })).status).toBe(409)
     // Not applied before it's confirmed.
-    expect((await scrapingRunsUsageOf(payload, obec, new Date())).remaining).toBe(0)
+    expect((await aiCreditOf(payload, obec, new Date())).remainingUsd).toBeCloseTo(0)
 
     // Only a platform admin decides.
     expect((await decide(admin, created.id, 'confirm')).status).toBe(403)
@@ -227,8 +255,12 @@ describe('Package quotas, orders and the obec’s overview', () => {
     // Twice is still once.
     expect((await decide({ ...admin, role: 'admin' }, created.id, 'confirm')).status).toBe(409)
 
-    const usage = await scrapingRunsUsageOf(payload, obec, new Date())
-    expect(usage).toMatchObject({ topupRuns: 100, quota: 102, remaining: 100 })
+    const catalog = await getBillingCatalog(payload)
+    const bought = creditUsdForPrice(catalog, catalog.scrapingRunsTopup.priceCzk)
+    expect(bought).toBeGreaterThan(0)
+    const credit = await aiCreditOf(payload, obec, new Date())
+    expect(credit.topupUsd).toBeCloseTo(bought)
+    expect(credit.remainingUsd).toBeCloseTo(bought)
     expect(await aiRefusalFor(payload, (await loadImportContext(payload, obec))!)).toBeNull()
   })
 
@@ -258,6 +290,76 @@ describe('Package quotas, orders and the obec’s overview', () => {
     })
     await decidePackageOrder(payload, { orderId: again.id, userId: admin.id, decision: 'confirm' })
     expect((await smsUsageOf(payload, obec, new Date())).quota).toBe(3_600)
+  })
+
+  /** Asks for and confirms a bigger package or a top-up, as the obec and the platform would. */
+  const buy = async (
+    municipalityId: number,
+    what: { service: 'sms' | 'scraping'; kind: 'upgrade' | 'runs_topup'; toPackage?: 'm' | 'l' },
+  ) => {
+    const asked = await requestPackageOrder(payload, { municipalityId, userId: admin.id, ...what })
+    await decidePackageOrder(payload, { orderId: asked.id, userId: admin.id, decision: 'confirm' })
+    return asked
+  }
+  const percentOf = async (id: number) => (await getPackageUsage(payload, id, new Date())).totals.aiCredit!
+
+  it('a bigger package shows in the overview at once: what was used stays, its share of the credit falls', async () => {
+    const id = await municipality('navýšení', { importAiEnabled: true, scrapingPackage: 's' })
+    // S is $71.37: ten reads of a million tokens are $20 — 28 %.
+    for (let i = 0; i < 10; i++) await aiRun(id, null, { inputTokens: 1_000_000 })
+    const s = creditUsdForPrice(DEFAULT_CATALOG, 5_400)
+    expect(await percentOf(id)).toBeCloseTo((20 / s) * 100, 1)
+
+    await buy(id, { service: 'scraping', kind: 'upgrade', toPackage: 'm' })
+    const m = creditUsdForPrice(DEFAULT_CATALOG, 12_000)
+    expect(await aiCreditOf(payload, id, new Date())).toMatchObject({
+      package: 'm',
+      usedUsd: expect.closeTo(20, 6),
+      totalUsd: expect.closeTo(m, 6),
+    })
+    expect(await percentOf(id)).toBeCloseTo((20 / m) * 100, 1)
+
+    // And a top-up on it adds to the bigger package, not to the old one.
+    await buy(id, { service: 'scraping', kind: 'runs_topup' })
+    const catalog = await getBillingCatalog(payload)
+    const all = m + creditUsdForPrice(catalog, catalog.scrapingRunsTopup.priceCzk)
+    expect((await aiCreditOf(payload, id, new Date())).remainingUsd).toBeCloseTo(all - 20, 6)
+    expect(await percentOf(id)).toBeCloseTo((20 / all) * 100, 1)
+
+    // The superadmin's card reads the same numbers.
+    const services = await getMunicipalityServices(payload, id, new Date())
+    expect(services.scraping).toMatchObject({ package: 'm', creditToppedUp: true, creditUsedUp: false })
+    expect(services.scraping.creditUsedPercent).toBeCloseTo(await percentOf(id), 2)
+  })
+
+  it('an obec with an amount set by hand gets what it paid for on top of it', async () => {
+    const id = await municipality('ručně', {
+      importAiEnabled: true,
+      scrapingPackage: 's',
+      scrapingCreditUsdOverride: 100,
+      smsEnabled: true,
+      smsPackage: 's',
+      smsQuotaOverride: 2_000,
+    })
+    await buy(id, { service: 'scraping', kind: 'upgrade', toPackage: 'l' })
+    expect((await aiCreditOf(payload, id, new Date())).totalUsd).toBe(
+      Math.ceil(100 + creditUsdForPrice(DEFAULT_CATALOG, 26_400 - 5_400)),
+    )
+    await buy(id, { service: 'sms', kind: 'upgrade', toPackage: 'm' })
+    const { smsPackages } = DEFAULT_CATALOG
+    expect((await smsUsageOf(payload, id, new Date())).quota).toBe(2_000 + smsPackages.m.quota - smsPackages.s.quota)
+  })
+
+  it('a top-up already paid for survives the licence year being moved', async () => {
+    const id = await municipality('posun', { importAiEnabled: true, scrapingPackage: 's' })
+    await buy(id, { service: 'scraping', kind: 'runs_topup' })
+    const { topupUsd } = await aiCreditOf(payload, id, new Date())
+    expect(topupUsd).toBeGreaterThan(0)
+    await setObec(id, { licencePeriodStart: new Date(Date.now() - 40 * 86_400_000).toISOString(), licencePeriodEnd: null })
+    expect((await aiCreditOf(payload, id, new Date())).topupUsd).toBeCloseTo(topupUsd)
+    // The next licence year, once paid, starts without it — nothing carries over.
+    await setObec(id, { licencePaidUntil: new Date(Date.now() + 800 * 86_400_000).toISOString() })
+    expect((await aiCreditOf(payload, id, new Date(Date.now() + 400 * 86_400_000))).topupUsd).toBe(0)
   })
 
   it('a suspended obec orders nothing', async () => {
@@ -372,10 +474,16 @@ describe('Package quotas, orders and the obec’s overview', () => {
     // Month by month, per who — the chart's data.
     const thisMonth = usage.months[usage.months.length - 1]
     expect(thisMonth.emails[cafeRow.key]).toBe(30)
-    // The reads of this year (two, both the obec's) and the quotas and pace.
+    // The reads of this year (two, both the obec's) and their share of the credit.
     expect(usage.totals.aiRuns).toBe(2)
-    expect(usage.quotas).toMatchObject({ sms: 3_600, aiRuns: 102 })
-    expect(usage.forecast.aiRuns).toMatchObject({ quota: 102, used: 2 })
+    const { totalUsd } = await aiCreditOf(payload, obec, new Date())
+    expect(usage.totals.aiCredit).toBeCloseTo(100 / totalUsd, 1)
+    expect(usage.rows.find((r) => r.kind === 'obec')!.aiCredit).toBe(usage.totals.aiCredit)
+    expect(cafeRow.aiCredit).toBe(0)
+    expect(usage.quotas).toMatchObject({ sms: 3_600 })
+    expect(usage.forecast.aiCredit).toMatchObject({ quota: 100, used: usage.totals.aiCredit })
+    // Dollars stay with the platform.
+    expect(JSON.stringify(usage)).not.toMatch(/usd|cost/i)
 
     const csv = packageUsageCsv(usage)
     expect(csv).toContain('E-maily')
@@ -395,7 +503,7 @@ describe('Package quotas, orders and the obec’s overview', () => {
     expect(csv.headers.get('content-type')).toContain('text/csv')
     const previous = await get(admin, '?period=previous')
     expect(previous.status).toBe(200)
-    expect((await previous.json()).totals).toMatchObject({ smsParts: 0, aiRuns: 0, emails: 0 })
+    expect((await previous.json()).totals).toMatchObject({ smsParts: 0, aiRuns: 0, aiCredit: 0, emails: 0 })
     expect((await get(organizer, '?format=csv')).status).toBe(403)
   })
 })

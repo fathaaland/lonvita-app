@@ -9,7 +9,7 @@ import { authUser } from '@/lib/auth/request-user'
 
 /**
  * Who of the obec used how much in a licence year — the obec itself and each organizer's organization:
- * SMS, reads with the AI, e-mails about its events, sources switched on, month by month
+ * SMS, its share of the AI credit, e-mails about its events, month by month
  * (lib/services/package-usage). For the obec's admins and the platform's; nobody else sees another's use.
  *
  * GET /api/municipalities/:id/package-usage[?period=previous][&format=csv]

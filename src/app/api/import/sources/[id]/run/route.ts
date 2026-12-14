@@ -12,8 +12,8 @@ import { relationId } from '@/lib/relations'
 import { authUser } from '@/lib/auth/request-user'
 
 /**
- * Reads an event source now instead of at the next scheduled pass — "Projít teď" next to it.
- * For the obec's admin who looks after the source (access/import).
+ * Reads an event source — "Načíst akce" next to it. The only way one is ever read. For whoever looks
+ * after it: the obec's admin, or the organizer for their organization's (access/import).
  *
  * POST /api/import/sources/:id/run → { queued: true }
  */
@@ -23,18 +23,17 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { user } = await authUser(payload, request.headers)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const source = await payload
-    .findByID({ collection: 'event-sources', id, depth: 0, overrideAccess: true })
-    .catch(() => null)
+  const source = await payload.findByID({ collection: 'event-sources', id, depth: 0, overrideAccess: true }).catch(() => null)
   if (!source) return NextResponse.json({ error: 'Zdroj neexistuje.' }, { status: 404 })
   if (!(await mayManageImport(payload, user, source))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
-  if (!source.enabled) return NextResponse.json({ error: 'Zdroj je vypnutý.' }, { status: 409 })
   // A suspended (or read-only) obec takes nothing new on — not even candidates from a free iCal read.
   const obecId = relationId(source.municipality)
   const obec = obecId
-    ? await payload.findByID({ collection: 'municipalities', id: obecId, select: { billingStatus: true }, depth: 0, overrideAccess: true }).catch(() => null)
+    ? await payload
+        .findByID({ collection: 'municipalities', id: obecId, select: { billingStatus: true }, depth: 0, overrideAccess: true })
+        .catch(() => null)
     : null
   if (user.role !== 'admin' && isReadOnly(obec?.billingStatus)) {
     return NextResponse.json({ error: writeRefusedMessage(obec?.billingStatus) }, { status: 403 })
@@ -47,7 +46,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (paused) return paused
   const limited = await aiImportRateLimited(user.id, obecId ?? source.id)
   if (limited) return limited
-  // A full pass may cost an AI read of the page and of its events' own pages — a few a day.
+  // A read may cost an AI read of the page and of its events' own pages — a few a day.
   const perSource = await consumeRateLimit({
     namespace: 'import-source-manual',
     identifier: String(source.id),
@@ -63,7 +62,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
   // A click twice in a row is one read.
   await enqueueImportEvents(
-    { kind: 'source', sourceId: source.id, trigger: 'manual', requestedBy: user.id },
+    { kind: 'source', sourceId: source.id, requestedBy: user.id },
     { deduplication: { id: `import-source-run-${source.id}`, ttl: 60_000 } },
   )
   // The panel shows it waiting until the worker picks it up.

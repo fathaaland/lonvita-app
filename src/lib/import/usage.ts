@@ -18,7 +18,8 @@ import { pragueToday, pragueWallTimeToIso } from './time'
 /**
  * The imports' AI calls on the usage-events ledger (lib/usage — the same accounting hbai-app uses),
  * each counted against the obec. Obce pay a flat fee for imports: the ledger is what their imports
- * cost us. The only cap is technical — the input tokens of one run (meterAi).
+ * cost us, and what their package's AI credit is spent by (lib/billing/ai-credit). One run has a
+ * technical cap too — its input tokens (meterAi).
  */
 
 /** Whose import a call was made for — always against the obec's package; an organizer's import also
@@ -61,8 +62,8 @@ const REFUSALS = {
   disabled: 'Zpracování pomocí AI je dočasně vypnuté — zatím se čtou jen kalendáře iCal a strukturovaná data.',
   unpriced: 'Zpracování pomocí AI je dočasně mimo provoz — zatím se čtou jen kalendáře iCal a strukturovaná data.',
   not_subscribed: 'Obec nemá objednané zpracování pomocí AI — čtou se jen kalendáře iCal a strukturovaná data.',
-  runs_used_up:
-    'Obec vyčerpala roční počet načtení akcí pomocí AI — čtou se jen kalendáře iCal a strukturovaná data. Další načtení objedná admin obce v Nastavení → Služby a náklady.',
+  credit_used_up:
+    'Obec vyčerpala roční kredit na AI — čtou se jen kalendáře iCal a strukturovaná data. Další kredit objedná admin obce v Nastavení → Služby a náklady.',
 } as const
 
 /** Why the AI isn't asked — the obec not paying for it, its limit, the platform's switch, a model with no price — not the
@@ -73,7 +74,7 @@ export const isAiHeldBack = (error: unknown): boolean =>
     error.code === 'disabled' ||
     error.code === 'unpriced' ||
     error.code === 'not_subscribed' ||
-    error.code === 'runs_used_up' ||
+    error.code === 'credit_used_up' ||
     error.code === 'not_configured' ||
     // Our API key or model, not the web (lib/import/ai isConfigurationError).
     error.code === 'misconfigured')
@@ -85,12 +86,12 @@ export type AiRefusal = keyof typeof REFUSALS
  * hide what the imports cost us — so it isn't called at all. */
 export async function aiRefusalFor(
   payload: Payload,
-  municipality: { aiEnabled: boolean; suspended: boolean; runsLeft: number },
+  municipality: { aiEnabled: boolean; suspended: boolean; creditLeftUsd: number },
 ): Promise<AiRefusal | null> {
   if (municipality.suspended) return 'suspended'
   if (!municipality.aiEnabled) return 'not_subscribed'
-  // The year's reads used up (lib/billing/scraping-runs) — until a bigger package or a top-up.
-  if (municipality.runsLeft <= 0) return 'runs_used_up'
+  // The year's AI credit used up (lib/billing/ai-credit) — until a bigger package or a top-up.
+  if (municipality.creditLeftUsd <= 0) return 'credit_used_up'
   if (await isAiSwitchedOff(payload)) return 'disabled'
   // Both the page model and the PDF/image one — a run may call either.
   const unpriced = importModels().filter((model) => !getUsagePricing('anthropic', model))
@@ -193,21 +194,4 @@ export function meterAi<D extends MeteredAi>(
         }
       : {}),
   }
-}
-
-/** What the AI has cost reading `sourceId` since the month began (Prague), in USD — every call on the
- * ledger, the failed ones' zero included. */
-export async function sourceSpendThisMonthUsd(payload: Payload, sourceId: number, now: Date): Promise<number> {
-  const monthStart = pragueWallTimeToIso(`${pragueToday(now).slice(0, 7)}-01`, '00:00')
-  const { docs } = await payload.find({
-    collection: 'usage-events',
-    where: {
-      and: [{ eventSource: { equals: sourceId } }, { createdAt: { greater_than_equal: monthStart } }],
-    },
-    select: { costUsd: true },
-    depth: 0,
-    pagination: false,
-    overrideAccess: true,
-  })
-  return docs.reduce((sum, d) => sum + (d.costUsd ?? 0), 0)
 }

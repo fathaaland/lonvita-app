@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, use, useCallback, useEffect, useState } from 'react'
+import { Suspense, use, useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Bot, Camera, Globe, History, ListChecks, MessageSquare, ShieldCheck } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -11,6 +11,7 @@ import { EventAreaCard } from '@/components/admin/EventAreaCard'
 import { Loading } from '@/components/Loading'
 import { ServicesCostCard } from '@/components/admin/ServicesCostCard'
 import { PackageOrdersCard } from '@/components/admin/PackageOrdersCard'
+import { PackageUsageCard } from '@/components/admin/PackageUsageCard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -39,7 +40,9 @@ import {
   tierRangeLabel,
   type BillingCatalog,
   type PackageKey,
+  creditUsdForPrice,
 } from '@/lib/billing/catalog'
+import { usd } from '@/lib/billing/credit-label'
 import { addDays, pragueToday, pragueWallTimeToIso } from '@/lib/import/time'
 import {
   BILLING_STATUSES,
@@ -60,8 +63,7 @@ type NumberKey =
   | 'licenceCustomYearlyCzk'
   | 'implementationFeeCzk'
   | 'smsQuotaOverride'
-  | 'scrapingMaxSourcesOverride'
-  | 'scrapingRunsOverride'
+  | 'scrapingCreditUsdOverride'
   | 'scrapingMaxInputTokensOverride'
 
 /** The inputs hold text — "" is "not set" (null). */
@@ -89,6 +91,10 @@ type Draft = Omit<
     floorExceptionNote: string
   }
 
+/** The fields of `current` somebody typed over. */
+const changedFrom = (before: Draft, current: Draft): Partial<Draft> =>
+  Object.fromEntries(Object.entries(current).filter(([key, value]) => before[key as keyof Draft] !== value))
+
 const toText = (value: number | null) => (value == null ? '' : String(value))
 const dateInput = (iso: string | null) => (iso ? iso.slice(0, 10) : '')
 
@@ -109,8 +115,7 @@ const toDraft = ({ name: _name, ...s }: BillingSettingsOfObec): Draft => ({
   licenceCustomYearlyCzk: toText(s.licenceCustomYearlyCzk),
   implementationFeeCzk: toText(s.implementationFeeCzk),
   smsQuotaOverride: toText(s.smsQuotaOverride),
-  scrapingMaxSourcesOverride: toText(s.scrapingMaxSourcesOverride),
-  scrapingRunsOverride: toText(s.scrapingRunsOverride),
+  scrapingCreditUsdOverride: toText(s.scrapingCreditUsdOverride),
   scrapingMaxInputTokensOverride: toText(s.scrapingMaxInputTokensOverride),
 })
 
@@ -161,7 +166,7 @@ const FIELD_LABELS: Record<string, string> = {
   importAiEnabled: 'Scraping zapnut',
   scrapingPackage: 'Scraping balíček',
   scrapingMaxSourcesOverride: 'Max. zdrojů (ručně)',
-  scrapingRunsOverride: 'Načtení za rok (ručně)',
+  scrapingCreditUsdOverride: 'Kredit na AI v USD za rok (ručně)',
   scrapingMaxInputTokensOverride: 'Limit tokenů (ručně)',
 }
 
@@ -322,12 +327,20 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
   const [erasureBusy, setErasureBusy] = useState(false)
   const [growthBusy, setGrowthBusy] = useState(false)
 
+  // What the form was filled with — only what differs from it was typed here.
+  const filled = useRef<Draft | null>(null)
+
+  /** Without `resetDraft` what is being typed stays, the rest follows the database: an order confirmed
+   * meanwhile raised the package, and the form must not put the old one back. */
   const load = useCallback(
     (resetDraft: boolean) =>
       getBillingDetail(municipalityId)
         .then((d) => {
           setDetail(d)
-          if (resetDraft) setDraft(toDraft(d.settings))
+          const before = filled.current
+          const fresh = toDraft(d.settings)
+          filled.current = fresh
+          setDraft((current) => (resetDraft || !current || !before ? fresh : { ...fresh, ...changedFrom(before, current) }))
         })
         .catch(() => toast.error('Obec se nepodařilo načíst.')),
     [municipalityId],
@@ -383,8 +396,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
       licenceCustomYearlyCzk: toWhole(draft.licenceCustomYearlyCzk),
       implementationFeeCzk: toWhole(draft.implementationFeeCzk),
       smsQuotaOverride: toWhole(draft.smsQuotaOverride),
-      scrapingMaxSourcesOverride: toWhole(draft.scrapingMaxSourcesOverride),
-      scrapingRunsOverride: toWhole(draft.scrapingRunsOverride),
+      scrapingCreditUsdOverride: toWhole(draft.scrapingCreditUsdOverride),
       scrapingMaxInputTokensOverride: toWhole(draft.scrapingMaxInputTokensOverride),
     }
     if (Object.values(numbers).some((v) => Number.isNaN(v))) {
@@ -399,19 +411,25 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
       toast.error('Konec období musí být po jeho začátku.')
       return
     }
+    const settings = {
+      ...draft,
+      ...numbers,
+      billingNote: draft.billingNote.trim() || null,
+      licencePeriodStart: toDate(draft.licencePeriodStart),
+      licencePeriodEnd: toDate(draft.licencePeriodEnd),
+      licencePaidUntil: paidUntilOf(draft.licencePaidUntil),
+      contractStart: toDate(draft.contractStart),
+      trialEndsAt: paidUntilOf(draft.trialEndsAt),
+      floorExceptionNote: draft.floorExceptionNote.trim() || null,
+    }
+    // Only what was changed here: a package raised in another tab meanwhile stays raised.
+    const changed = Object.keys(filled.current ? changedFrom(filled.current, draft) : draft)
     setSaving(true)
     try {
-      await saveMunicipalityBilling(municipalityId, {
-        ...draft,
-        ...numbers,
-        billingNote: draft.billingNote.trim() || null,
-        licencePeriodStart: toDate(draft.licencePeriodStart),
-        licencePeriodEnd: toDate(draft.licencePeriodEnd),
-        licencePaidUntil: paidUntilOf(draft.licencePaidUntil),
-        contractStart: toDate(draft.contractStart),
-        trialEndsAt: paidUntilOf(draft.trialEndsAt),
-        floorExceptionNote: draft.floorExceptionNote.trim() || null,
-      })
+      await saveMunicipalityBilling(
+        municipalityId,
+        Object.fromEntries(Object.entries(settings).filter(([key]) => changed.includes(key))),
+      )
       await load(true)
       setRefreshKey((k) => k + 1)
       toast.success('Balíček obce uložen.')
@@ -843,33 +861,21 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                     value={draft.scrapingPackage}
                     onChange={set('scrapingPackage')}
                     describe={(k) =>
-                      `do ${catalog.scrapingPackages[k].maxSources} zdrojů, ${catalog.scrapingPackages[k].runsPerYear.toLocaleString('cs-CZ')} načtení/rok · ${czk(catalog.scrapingPackages[k].yearlyPriceCzk)}`
+                      `kredit na AI ${usd(creditUsdForPrice(catalog, catalog.scrapingPackages[k].yearlyPriceCzk))}/rok · ${czk(catalog.scrapingPackages[k].yearlyPriceCzk)}`
                     }
                   />
                 </Field>
                 <div className="grid grid-cols-2 gap-3">
                   <Field
-                    id="max-sources"
-                    label="Vlastní max. zdrojů"
-                    hint="Víc zdrojů než balíček (bez příplatku — ceník 2027 ho nezná)."
+                    id="credit-override"
+                    label="Vlastní kredit na AI (USD za rok)"
+                    hint={`Místo kreditu z balíčku, bez dokoupeného. Letos vyčerpáno ${usd(detail.aiCredit.usedUsd)} z ${usd(detail.aiCredit.totalUsd)}.`}
                   >
                     <NumberInput
-                      id="max-sources"
-                      value={draft.scrapingMaxSourcesOverride}
+                      id="credit-override"
+                      value={draft.scrapingCreditUsdOverride}
                       placeholder="podle balíčku"
-                      onChange={set('scrapingMaxSourcesOverride')}
-                    />
-                  </Field>
-                  <Field
-                    id="runs-override"
-                    label="Vlastní počet načtení za rok"
-                    hint="Jiný roční počet načtení pomocí AI než balíček (bez dokoupených)."
-                  >
-                    <NumberInput
-                      id="runs-override"
-                      value={draft.scrapingRunsOverride}
-                      placeholder="podle balíčku"
-                      onChange={set('scrapingRunsOverride')}
+                      onChange={set('scrapingCreditUsdOverride')}
                     />
                   </Field>
                   <Field
@@ -900,11 +906,15 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
 
         <div className="space-y-4">
           <ServicesCostCard municipalityId={municipalityId} refreshKey={refreshKey} />
+          <PackageUsageCard key={`usage-${refreshKey}`} municipalityId={municipalityId} />
           <PackageOrdersCard
             key={`orders-${refreshKey}`}
             municipalityId={municipalityId}
             platform
-            onChanged={() => setRefreshKey((k) => k + 1)}
+            onChanged={() => {
+              setRefreshKey((k) => k + 1)
+              void load(false)
+            }}
           />
 
           <Section
@@ -953,7 +963,6 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
                       >
                         {s.label}
                       </a>
-                      <Badge variant={s.enabled ? 'outline' : 'secondary'}>{s.enabled ? 'Zapnutý' : 'Vypnutý'}</Badge>
                     </div>
                     <p className="text-xs text-muted-foreground truncate">{s.url}</p>
                     <p className="text-xs text-muted-foreground">

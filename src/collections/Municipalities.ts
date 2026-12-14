@@ -441,12 +441,14 @@ const billingFields: Field[] = [
     access: platformOnlyField,
     admin: { position: 'sidebar' },
   },
-  // How many sources it may have, other than the package's.
-  { name: 'scrapingMaxSourcesOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
-  // How many reads with the AI a licence year it may make, other than the package's (lib/billing/scraping-runs).
-  { name: 'scrapingRunsOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  // How many sources it might have — they aren't limited any more; dropped by a later migration.
+  { name: 'scrapingMaxSourcesOverride', type: 'number', min: 0, access: platformOnlyField, admin: { hidden: true } },
+  // The AI credit (USD) it has a licence year, other than the package's (lib/billing/ai-credit).
+  { name: 'scrapingCreditUsdOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  // The package counted in reads, before the credit — unused; dropped by a later migration.
+  { name: 'scrapingRunsOverride', type: 'number', min: 0, access: platformOnlyField, admin: { hidden: true } },
   {
-    // Which reads alert (80 / 100 %) its admins already got, and for which licence year.
+    // Which AI credit alert (80 / 100 %) its admins already got, and for which licence year.
     name: 'scrapingRunsAlertState',
     type: 'text',
     access: { read: platformAdmin, create: () => false, update: () => false },

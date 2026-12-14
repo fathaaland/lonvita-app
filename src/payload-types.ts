@@ -215,6 +215,10 @@ export interface User {
    */
   emailCodeSentAt?: string | null;
   /**
+   * Od kdy na adresu nejdou doručit e-maily (neexistuje, nebo je příjemce označil za spam). Zmizí po opravě adresy nebo po odebrání ze seznamu Suppressions v Resendu.
+   */
+  emailUndeliverableAt?: string | null;
+  /**
    * When the account was deleted. Its personal data is gone; the row stays so the registrations, attendance and ratings hanging off it keep counting in the overviews.
    */
   anonymizedAt?: string | null;
@@ -357,6 +361,7 @@ export interface Municipality {
   smsAlertState?: string | null;
   scrapingPackage?: ('s' | 'm' | 'l') | null;
   scrapingMaxSourcesOverride?: number | null;
+  scrapingCreditUsdOverride?: number | null;
   scrapingRunsOverride?: number | null;
   scrapingRunsAlertState?: string | null;
   scrapingSlotDay?: number | null;
@@ -1065,7 +1070,6 @@ export interface EventSource {
   organization?: (number | null) | Organization;
   url: string;
   label?: string | null;
-  enabled?: boolean | null;
   createdBy?: (number | null) | User;
   ownerConsentAt?: string | null;
   ignoreRobots?: boolean | null;
@@ -1080,6 +1084,7 @@ export interface EventSource {
   lastErrorCode?: string | null;
   lastFoundCount?: number | null;
   consecutiveFailures?: number | null;
+  enabled?: boolean | null;
   lastContentHash?: string | null;
   etag?: string | null;
   lastModified?: string | null;
@@ -1300,6 +1305,7 @@ export interface PackageOrder {
   kind: 'upgrade' | 'runs_topup';
   fromPackage?: ('s' | 'm' | 'l') | null;
   toPackage?: ('s' | 'm' | 'l') | null;
+  creditUsd?: number | null;
   runs?: number | null;
   priceCzk: number;
   periodKey: string;
@@ -1662,6 +1668,7 @@ export interface UsersSelect<T extends boolean = true> {
   lastSeenAt?: T;
   emailVerifiedAt?: T;
   emailCodeSentAt?: T;
+  emailUndeliverableAt?: T;
   anonymizedAt?: T;
   totpEnabledAt?: T;
   totpSecret?: T;
@@ -1786,6 +1793,7 @@ export interface MunicipalitiesSelect<T extends boolean = true> {
   smsAlertState?: T;
   scrapingPackage?: T;
   scrapingMaxSourcesOverride?: T;
+  scrapingCreditUsdOverride?: T;
   scrapingRunsOverride?: T;
   scrapingRunsAlertState?: T;
   scrapingSlotDay?: T;
@@ -2183,7 +2191,6 @@ export interface EventSourcesSelect<T extends boolean = true> {
   organization?: T;
   url?: T;
   label?: T;
-  enabled?: T;
   createdBy?: T;
   ownerConsentAt?: T;
   ignoreRobots?: T;
@@ -2198,6 +2205,7 @@ export interface EventSourcesSelect<T extends boolean = true> {
   lastErrorCode?: T;
   lastFoundCount?: T;
   consecutiveFailures?: T;
+  enabled?: T;
   lastContentHash?: T;
   etag?: T;
   lastModified?: T;
@@ -2344,6 +2352,7 @@ export interface PackageOrdersSelect<T extends boolean = true> {
   kind?: T;
   fromPackage?: T;
   toPackage?: T;
+  creditUsd?: T;
   runs?: T;
   priceCzk?: T;
   periodKey?: T;
@@ -2553,12 +2562,14 @@ export interface BillingSetting {
       yearlyPriceCzk: number;
     };
   };
-  sourceSetupFeeCzk: number;
+  scrapingAiSharePercent: number;
+  usdCzkRate: number;
   scrapingRunsTopup: {
     runs: number;
     priceCzk: number;
   };
   maxInputTokensPerRun: number;
+  sourceSetupFeeCzk: number;
   scrapingCostAlertUsdPerSource: number;
   implementationFeeCzk?: number | null;
   scrapingExtraSourcePriceCzk?: number | null;
@@ -2714,7 +2725,8 @@ export interface BillingSettingsSelect<T extends boolean = true> {
               yearlyPriceCzk?: T;
             };
       };
-  sourceSetupFeeCzk?: T;
+  scrapingAiSharePercent?: T;
+  usdCzkRate?: T;
   scrapingRunsTopup?:
     | T
     | {
@@ -2722,6 +2734,7 @@ export interface BillingSettingsSelect<T extends boolean = true> {
         priceCzk?: T;
       };
   maxInputTokensPerRun?: T;
+  sourceSetupFeeCzk?: T;
   scrapingCostAlertUsdPerSource?: T;
   implementationFeeCzk?: T;
   scrapingExtraSourcePriceCzk?: T;

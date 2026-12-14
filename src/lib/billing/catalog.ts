@@ -4,15 +4,15 @@ import type { Payload, PayloadRequest } from 'payload'
  * What the platform sells an obec (Ceník platformy Lonvita, platný od 1. 11. 2026; interní podklad
  * 13. 11. 2026): a yearly licence priced by the band of the obec's INHABITANTS (ČSÚ, 1. 1. of the year
  * the contract is signed), with a one-off implementation fee per band, plus two add-ons — SMS (a yearly
- * quota of SMS parts) and loading events from websites (a number of sources read weekly). All prices
+ * quota of SMS parts) and loading events from websites (an AI credit, any number of sources, read only when asked). All prices
  * are Kč without VAT, yearly. They live in the BillingSettings global — the superadmin changes them
  * without a deploy; these are its defaults (and the fallback while the global hasn't been saved).
  *
  * Internal, never shown to an obec: each band's floor (the lowest price we sell it for), the growth
  * band (active users over ACTIVE_USERS_INCLUDED_PERCENT of the inhabitants move the obec one band up
  * from the next period, lib/billing/licence-tier), and the standard discounts (lib/billing/licence-price).
- * The AI's tokens are never billed — `scrapingCostAlertUsdPerSource` only tells the platform when an
- * obec's runs cost far more than they should.
+ * The AI's tokens are never billed: a package comes with a credit for them, a share of its price
+ * (lib/billing/ai-credit), of which an obec sees only the percentage used.
  */
 
 export const PACKAGE_KEYS = ['s', 'm', 'l'] as const
@@ -31,9 +31,7 @@ export type LicenceTier = {
 }
 
 export type SmsPackage = { quota: number; yearlyPriceCzk: number }
-/** `runsPerYear` — reads with the AI the obec (its organizers included) may make in a licence year:
- * a source read, a pasted program or an uploaded file are one each (lib/billing/scraping-runs). */
-export type ScrapingPackage = { maxSources: number; runsPerYear: number; yearlyPriceCzk: number }
+export type ScrapingPackage = { yearlyPriceCzk: number }
 
 export type BillingCatalog = {
   licenceTiers: LicenceTier[]
@@ -51,16 +49,16 @@ export type BillingCatalog = {
    * (lib/billing/sms smsHardLimitOf). Past it nobody is texted, whatever one cancellation would need. */
   smsOverageCapPercent: number
   scrapingPackages: Record<PackageKey, ScrapingPackage>
-  /** Each new web address, once. */
-  sourceSetupFeeCzk: number
-  /** The add-on an obec may buy on top of its package for the rest of the licence year: this many
-   * more reads for this price (lib/billing/package-orders). */
-  scrapingRunsTopup: { runs: number; priceCzk: number }
+  /** The part of a scraping package's (and a top-up's) price that becomes the obec's AI credit, in % —
+   * the rest is the platform's margin (lib/billing/ai-credit). */
+  scrapingAiSharePercent: number
+  /** Kč for one USD — what that part is worth at the AI provider. */
+  usdCzkRate: number
+  /** The add-on an obec may buy on top of its package for the rest of the licence year: more AI credit
+   * for this price (lib/billing/package-orders). */
+  scrapingRunsTopup: { priceCzk: number }
   /** The technical safety net on one scraping run — never billed. */
   maxInputTokensPerRun: number
-  /** What the AI may cost an obec a month per source it may have, in USD, before the platform is
-   * told — never billed, never blocks anything (lib/billing/scraping-cost). */
-  scrapingCostAlertUsdPerSource: number
 }
 
 export const DEFAULT_CATALOG: BillingCatalog = {
@@ -85,19 +83,16 @@ export const DEFAULT_CATALOG: BillingCatalog = {
   },
   smsOveragePriceCzk: 2.5,
   smsOverageCapPercent: 50,
-  // Reads: each source about once a week (3 × 52 = 156 for S), with room to spare for pasted programs.
   scrapingPackages: {
-    s: { maxSources: 3, runsPerYear: 200, yearlyPriceCzk: 5_400 },
-    m: { maxSources: 10, runsPerYear: 600, yearlyPriceCzk: 12_000 },
-    l: { maxSources: 25, runsPerYear: 1_500, yearlyPriceCzk: 26_400 },
+    s: { yearlyPriceCzk: 5_400 },
+    m: { yearlyPriceCzk: 12_000 },
+    l: { yearlyPriceCzk: 26_400 },
   },
-  sourceSetupFeeCzk: 500,
-  scrapingRunsTopup: { runs: 100, priceCzk: 1_500 },
+  scrapingAiSharePercent: 30,
+  usdCzkRate: 22.7,
+  scrapingRunsTopup: { priceCzk: 1_500 },
   // A list read in a browser (several pages of it) plus up to 30 detail pages and their posters.
   maxInputTokensPerRun: 250_000,
-  // A source's posters stop being read at IMPORT_LIMITS.posterMonthlyUsdPerSource ($2, about 50 Kč);
-  // past that the platform is told.
-  scrapingCostAlertUsdPerSource: 2.5,
 }
 
 type StoredPackage = Record<string, number | null | undefined> | null | undefined
@@ -117,10 +112,10 @@ export type StoredCatalog = {
   referenceImplementationDiscountPercent?: number | null
   smsOveragePriceCzk?: number | null
   smsOverageCapPercent?: number | null
-  sourceSetupFeeCzk?: number | null
+  scrapingAiSharePercent?: number | null
+  usdCzkRate?: number | null
   scrapingRunsTopup?: StoredPackage
   maxInputTokensPerRun?: number | null
-  scrapingCostAlertUsdPerSource?: number | null
   smsPackages?: Partial<Record<PackageKey, StoredPackage>> | null
   scrapingPackages?: Partial<Record<PackageKey, StoredPackage>> | null
 }
@@ -159,10 +154,10 @@ export function catalogFrom(stored: StoredCatalog | null | undefined): BillingCa
     smsOveragePriceCzk: stored.smsOveragePriceCzk ?? d.smsOveragePriceCzk,
     smsOverageCapPercent: stored.smsOverageCapPercent ?? d.smsOverageCapPercent,
     scrapingPackages: packages(stored.scrapingPackages, d.scrapingPackages),
-    sourceSetupFeeCzk: stored.sourceSetupFeeCzk ?? d.sourceSetupFeeCzk,
+    scrapingAiSharePercent: stored.scrapingAiSharePercent ?? d.scrapingAiSharePercent,
+    usdCzkRate: stored.usdCzkRate ?? d.usdCzkRate,
     scrapingRunsTopup: pick(stored.scrapingRunsTopup, d.scrapingRunsTopup),
     maxInputTokensPerRun: stored.maxInputTokensPerRun ?? d.maxInputTokensPerRun,
-    scrapingCostAlertUsdPerSource: stored.scrapingCostAlertUsdPerSource ?? d.scrapingCostAlertUsdPerSource,
   }
 }
 
@@ -170,6 +165,12 @@ export async function getBillingCatalog(payload: Payload, req?: PayloadRequest):
   const stored = await payload.findGlobal({ slug: 'billing-settings', depth: 0, overrideAccess: true, req }).catch(() => null)
   return catalogFrom(stored as StoredCatalog | null)
 }
+
+/** The AI credit (USD) that comes with something sold for `priceCzk`. */
+export const creditUsdForPrice = (
+  catalog: Pick<BillingCatalog, 'scrapingAiSharePercent' | 'usdCzkRate'>,
+  priceCzk: number,
+): number => (catalog.usdCzkRate > 0 ? (priceCzk * catalog.scrapingAiSharePercent) / 100 / catalog.usdCzkRate : 0)
 
 /** The band (0-based index) an obec of `population` inhabitants falls in. */
 export function tierForPopulation(tiers: LicenceTier[], population: number): number {
@@ -189,19 +190,6 @@ export function tierRangeLabel(tiers: LicenceTier[], index: number): string {
 export const isPackageKey = (value: unknown): value is PackageKey =>
   typeof value === 'string' && (PACKAGE_KEYS as readonly string[]).includes(value)
 
-/** What the obec's loading of events costs a year — its package; a limit the platform raised for it
- * or reading twice a week are no longer sold (Ceník 2027), so they cost nothing extra. */
+/** What the obec's loading of events costs a year — its package. */
 export const scrapingYearlyPriceOf = (catalog: BillingCatalog, pkg: PackageKey): number =>
   catalog.scrapingPackages[pkg].yearlyPriceCzk
-
-/** A smaller package that would still cover the obec's `enabledSources` — a hint for the platform. */
-export function cheaperScrapingPackage(catalog: BillingCatalog, current: PackageKey, enabledSources: number): PackageKey | null {
-  const now = scrapingYearlyPriceOf(catalog, current)
-  let best: { key: PackageKey; czk: number } | null = null
-  for (const key of PACKAGE_KEYS) {
-    const czk = scrapingYearlyPriceOf(catalog, key)
-    if (key === current || czk >= now || catalog.scrapingPackages[key].maxSources < enabledSources) continue
-    if (!best || czk < best.czk) best = { key, czk }
-  }
-  return best?.key ?? null
-}

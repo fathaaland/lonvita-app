@@ -14,7 +14,6 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
 import { enqueueSms } from '@/lib/queue/queues'
 import { sendCancellationSms } from '@/collections/shared/notify'
 import { cancellationSmsText, smsUsageOf } from '@/lib/billing/sms'
-import { sourcesWithinPackage } from '@/lib/billing/scraping'
 import { claimSmsParts } from '@/lib/billing/sms-ledger'
 import { clearSmsReservations, releaseSmsReservation, smsPartsHeld } from '@/lib/billing/sms-reservations'
 
@@ -38,14 +37,19 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
   const setObec = (data: Record<string, unknown>) =>
     payload.update({ collection: 'municipalities', id: obec.id, data, overrideAccess: true })
 
-  const queuedSms = () =>
-    vi.mocked(enqueueSms).mock.calls.map(([data]) => data as { requestId?: string; overage?: boolean })
+  const queuedSms = () => vi.mocked(enqueueSms).mock.calls.map(([data]) => data as { requestId?: string; overage?: boolean })
 
   beforeAll(async () => {
     payload = await getPayload({ config: await config })
     obec = await payload.create({
       collection: 'municipalities',
-      data: { name: `Enforcement obec ${STAMP}`, lat: 49.4, lng: 15.2, eventRadiusKm: 15, rulesForCreation: 'approved_organizers' },
+      data: {
+        name: `Enforcement obec ${STAMP}`,
+        lat: 49.4,
+        lng: 15.2,
+        eventRadiusKm: 15,
+        rulesForCreation: 'approved_organizers',
+      },
       overrideAccess: true,
     })
     admin = (await payload.create({
@@ -81,7 +85,9 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
   }, 120_000)
 
   afterAll(async () => {
-    await payload.delete({ collection: 'event-sources', where: { municipality: { equals: obec.id } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'event-sources', where: { municipality: { equals: obec.id } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'profiles', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'municipalities', id: obec.id, overrideAccess: true }).catch(() => {})
     for (const id of userIds) await payload.delete({ collection: 'users', id, overrideAccess: true }).catch(() => {})
@@ -99,7 +105,7 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
       smsPackage: 's',
       smsQuotaOverride: null,
       scrapingPackage: 's',
-      scrapingMaxSourcesOverride: null,
+      scrapingCreditUsdOverride: null,
       scrapingMaxInputTokensOverride: null,
       licencePeriodStart: null,
       licencePeriodEnd: null,
@@ -114,7 +120,7 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
         smsPackage: 'l',
         smsQuotaOverride: 1_000_000,
         scrapingPackage: 'l',
-        scrapingMaxSourcesOverride: 1000,
+        scrapingCreditUsdOverride: 1_000_000,
         scrapingMaxInputTokensOverride: 10_000_000,
         licencePeriodStart: '2020-01-01T00:00:00.000Z',
         licencePeriodEnd: '2020-01-02T00:00:00.000Z',
@@ -128,16 +134,14 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
     expect(after.smsPackage).toBe('s')
     expect(after.smsQuotaOverride ?? null).toBeNull()
     expect(after.scrapingPackage).toBe('s')
-    expect(after.scrapingMaxSourcesOverride ?? null).toBeNull()
+    expect(after.scrapingCreditUsdOverride ?? null).toBeNull()
     expect(after.scrapingMaxInputTokensOverride ?? null).toBeNull()
     expect(after.licencePeriodStart ?? null).toBeNull()
     await setObec({ billingStatus: 'active' })
   })
 
   it('its admin cannot make itself a platform admin', async () => {
-    await payload
-      .update({ collection: 'users', id: admin.id, data: { role: 'admin' } as never, ...asAdmin() })
-      .catch(() => null)
+    await payload.update({ collection: 'users', id: admin.id, data: { role: 'admin' } as never, ...asAdmin() }).catch(() => null)
     const me = await payload.findByID({ collection: 'users', id: admin.id, overrideAccess: true })
     expect(me.role).toBe('user')
   })
@@ -152,82 +156,60 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
       payload.create({ collection: 'sms-messages', data: { municipality: obec.id, parts: 1 }, ...asAdmin() }),
     ).rejects.toThrow()
     await expect(payload.delete({ collection: 'sms-messages', id: sms.id, ...asAdmin() })).rejects.toThrow()
-    await expect(payload.update({ collection: 'sms-messages', id: sms.id, data: { parts: 0 } as never, ...asAdmin() })).rejects.toThrow()
-    // A bulk delete by query answers with no errors thrown but must delete nothing.
-    await payload.delete({ collection: 'sms-messages', where: { municipality: { equals: obec.id } }, ...asAdmin() }).catch(() => null)
-    expect((await payload.count({ collection: 'sms-messages', where: { id: { equals: sms.id } }, overrideAccess: true })).totalDocs).toBe(1)
-
-    await payload.delete({ collection: 'usage-events', where: { municipality: { equals: obec.id } }, ...asAdmin() }).catch(() => null)
     await expect(
-      payload.create({ collection: 'active-user-snapshots', data: { municipality: obec.id, month: '2020-01', activeUsers: 0 } as never, ...asAdmin() }),
+      payload.update({ collection: 'sms-messages', id: sms.id, data: { parts: 0 } as never, ...asAdmin() }),
     ).rejects.toThrow()
-    await expect(payload.updateGlobal({ slug: 'billing-settings', data: { smsOveragePriceCzk: 0 } as never, ...asAdmin() })).rejects.toThrow()
+    // A bulk delete by query answers with no errors thrown but must delete nothing.
+    await payload
+      .delete({ collection: 'sms-messages', where: { municipality: { equals: obec.id } }, ...asAdmin() })
+      .catch(() => null)
+    expect(
+      (await payload.count({ collection: 'sms-messages', where: { id: { equals: sms.id } }, overrideAccess: true })).totalDocs,
+    ).toBe(1)
+
+    await payload
+      .delete({ collection: 'usage-events', where: { municipality: { equals: obec.id } }, ...asAdmin() })
+      .catch(() => null)
+    await expect(
+      payload.create({
+        collection: 'active-user-snapshots',
+        data: { municipality: obec.id, month: '2020-01', activeUsers: 0 } as never,
+        ...asAdmin(),
+      }),
+    ).rejects.toThrow()
+    await expect(
+      payload.updateGlobal({ slug: 'billing-settings', data: { smsOveragePriceCzk: 0 } as never, ...asAdmin() }),
+    ).rejects.toThrow()
     await expect(payload.findGlobal({ slug: 'billing-settings', ...asAdmin() })).rejects.toThrow()
     await expect(payload.find({ collection: 'sms-messages', ...asAdmin() })).rejects.toThrow()
   })
 
   // ---------------------------------------------------------------------------------------------
-  // Scraping: the package caps the sources — however they're switched on
+  // Scraping: as many sources as the obec likes — the AI credit is the only limit
   // ---------------------------------------------------------------------------------------------
 
-  it('a bulk switch-on cannot go past the package', async () => {
-    await setObec({ importAiEnabled: true, billingStatus: 'active', scrapingMaxSourcesOverride: 2 })
-    const ids: number[] = []
-    for (let i = 0; i < 4; i++) {
-      const s = await payload.create({
+  it('takes any number of sources, whatever the package — none without the import or when suspended', async () => {
+    await setObec({ importAiEnabled: true, billingStatus: 'active', scrapingPackage: 's' })
+    const add = (i: number | string) =>
+      payload.create({
         collection: 'event-sources',
-        data: { municipality: obec.id, url: `https://bulk-${STAMP}-${i}.cz/akce`, enabled: false },
-        overrideAccess: true,
+        data: { municipality: obec.id, url: `https://many-${STAMP}-${i}.cz/akce`, ownerConsent: true } as never,
+        ...asAdmin(),
       })
-      ids.push(s.id)
-    }
-    await payload
-      .update({ collection: 'event-sources', where: { id: { in: ids } }, data: { enabled: true }, ...asAdmin() })
-      .catch(() => null)
-    const enabled = await payload.count({
-      collection: 'event-sources',
-      where: { and: [{ municipality: { equals: obec.id } }, { enabled: { equals: true } }] },
-      overrideAccess: true,
-    })
-    expect(enabled.totalDocs).toBeLessThanOrEqual(2)
-    await payload.delete({ collection: 'event-sources', where: { id: { in: ids } }, overrideAccess: true })
-  })
+    // More than the biggest package ever allowed.
+    for (let i = 0; i < 30; i++) await add(i)
+    const count = async () =>
+      (await payload.count({ collection: 'event-sources', where: { municipality: { equals: obec.id } }, overrideAccess: true }))
+        .totalDocs
+    expect(await count()).toBe(30)
 
-  it('two sources added at the same moment cannot go past the package together', async () => {
-    await setObec({ importAiEnabled: true, billingStatus: 'active', scrapingMaxSourcesOverride: 1 })
-    await payload.delete({ collection: 'event-sources', where: { municipality: { equals: obec.id } }, overrideAccess: true })
-    const results = await Promise.allSettled(
-      [0, 1, 2, 3].map((i) =>
-        payload.create({
-          collection: 'event-sources',
-          data: { municipality: obec.id, url: `https://race-${STAMP}-${i}.cz/akce`, ownerConsent: true } as never,
-          ...asAdmin(),
-        }),
-      ),
-    )
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
-    await payload.delete({ collection: 'event-sources', where: { municipality: { equals: obec.id } }, overrideAccess: true })
-  })
-
-  it('only the oldest sources up to the package are readable — none without scraping or when suspended', async () => {
-    await setObec({ importAiEnabled: true, billingStatus: 'active', scrapingMaxSourcesOverride: 5 })
-    const ids: number[] = []
-    for (let i = 0; i < 4; i++) {
-      const s = await payload.create({
-        collection: 'event-sources',
-        data: { municipality: obec.id, url: `https://covered-${STAMP}-${i}.cz/akce` },
-        overrideAccess: true,
-      })
-      ids.push(s.id)
-    }
-    await setObec({ scrapingMaxSourcesOverride: 2 })
-    expect([...(await sourcesWithinPackage(payload, obec.id))].sort((a, b) => a - b)).toEqual(ids.slice(0, 2))
     await setObec({ billingStatus: 'suspended' })
-    expect((await sourcesWithinPackage(payload, obec.id)).size).toBe(0)
+    await expect(add('suspended')).rejects.toThrow()
     await setObec({ billingStatus: 'active', importAiEnabled: false })
-    expect((await sourcesWithinPackage(payload, obec.id)).size).toBe(0)
+    await expect(add('off')).rejects.toThrow()
+    expect(await count()).toBe(30)
     await setObec({ importAiEnabled: true })
-    await payload.delete({ collection: 'event-sources', where: { id: { in: ids } }, overrideAccess: true })
+    await payload.delete({ collection: 'event-sources', where: { municipality: { equals: obec.id } }, overrideAccess: true })
   })
 
   // ---------------------------------------------------------------------------------------------
@@ -240,7 +222,15 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
   const freshObec = (name: string, data: Record<string, unknown>) =>
     payload.create({
       collection: 'municipalities',
-      data: { name: `Enforcement ${name} ${STAMP}`, lat: 49.4, lng: 15.2, eventRadiusKm: 15, rulesForCreation: 'approved_organizers', smsEnabled: true, ...data } as never,
+      data: {
+        name: `Enforcement ${name} ${STAMP}`,
+        lat: 49.4,
+        lng: 15.2,
+        eventRadiusKm: 15,
+        rulesForCreation: 'approved_organizers',
+        smsEnabled: true,
+        ...data,
+      } as never,
       overrideAccess: true,
     })
 
@@ -272,7 +262,9 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
     expect(text).toMatch(/^Lonvita: zrusena akce .+$/)
     expect(text).not.toMatch(/https?:|www\.|zly\.cz|phish/)
     expect(cancellationSmsText('Žluťoučký kůň')).toBe('Lonvita: zrusena akce Zlutoucky kun')
-    expect(cancellationSmsText('Bingo [klub] €5', '2026-12-05T13:00:00.000Z')).toBe('Lonvita: zrusena akce Bingo (klub) EUR5 5.12. 14:00')
+    expect(cancellationSmsText('Bingo [klub] €5', '2026-12-05T13:00:00.000Z')).toBe(
+      'Lonvita: zrusena akce Bingo (klub) EUR5 5.12. 14:00',
+    )
     const long = cancellationSmsText('dlouhy nazev '.repeat(30), '2026-12-05T13:00:00.000Z')
     expect(long.length).toBeLessThanOrEqual(160)
     expect(long).toMatch(/\.\.\. 5\.12\. 14:00$/)
@@ -314,9 +306,7 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
       const order = [...smsRecipients].reverse()
       await cancel(fresh.id, order, 'order')
       // Quota 2 + 50 % → three SMS, the first three of the order.
-      expect(queuedSms().map((s) => s.requestId)).toEqual(
-        order.slice(0, 3).map((id) => `event-cancelled-order-${STAMP}-${id}`),
-      )
+      expect(queuedSms().map((s) => s.requestId)).toEqual(order.slice(0, 3).map((id) => `event-cancelled-order-${STAMP}-${id}`))
     } finally {
       await dropObec(fresh.id)
     }
@@ -388,7 +378,9 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
       const usage = await smsUsageOf(payload, fresh.id, new Date())
       expect([usage.usedParts, usage.overageParts, usage.hardLimit]).toEqual([7, 2, 7])
       // The next cancellation started with nothing left — refused, never recorded.
-      expect(await claimSmsParts(payload, { municipalityId: fresh.id, requestId: `event-cancelled-lw2-${STAMP}-1`, parts: 1 })).toEqual({
+      expect(
+        await claimSmsParts(payload, { municipalityId: fresh.id, requestId: `event-cancelled-lw2-${STAMP}-1`, parts: 1 }),
+      ).toEqual({
         decision: 'skip',
         reason: 'quota_used_up',
       })
@@ -402,7 +394,9 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
     try {
       const claims = await Promise.all(
         ['a', 'b'].flatMap((x) =>
-          [1, 2, 3].map((i) => claimSmsParts(payload, { municipalityId: fresh.id, requestId: `event-cancelled-l2${x}-${STAMP}-${i}`, parts: 1 })),
+          [1, 2, 3].map((i) =>
+            claimSmsParts(payload, { municipalityId: fresh.id, requestId: `event-cancelled-l2${x}-${STAMP}-${i}`, parts: 1 }),
+          ),
         ),
       )
       const sent = claims.filter((c) => c.decision === 'send').length
@@ -423,10 +417,24 @@ describe('Billing enforcement — the obec gets what it pays for', () => {
       expect(first.decision === 'send' && again.decision === 'send' && first.rowId === again.rowId).toBe(true)
       expect((await smsUsageOf(payload, fresh.id, new Date())).usedParts).toBe(2)
 
-      await payload.update({ collection: 'municipalities', id: fresh.id, data: { billingStatus: 'suspended' }, overrideAccess: true })
-      expect(await claimSmsParts(payload, { municipalityId: fresh.id, requestId: `event-cancelled-ls-${STAMP}-1`, parts: 1 })).toEqual({ decision: 'skip', reason: 'suspended' })
-      await payload.update({ collection: 'municipalities', id: fresh.id, data: { billingStatus: 'active', smsEnabled: false }, overrideAccess: true })
-      expect(await claimSmsParts(payload, { municipalityId: fresh.id, requestId: `event-cancelled-ln-${STAMP}-1`, parts: 1 })).toEqual({ decision: 'skip', reason: 'no_sms' })
+      await payload.update({
+        collection: 'municipalities',
+        id: fresh.id,
+        data: { billingStatus: 'suspended' },
+        overrideAccess: true,
+      })
+      expect(
+        await claimSmsParts(payload, { municipalityId: fresh.id, requestId: `event-cancelled-ls-${STAMP}-1`, parts: 1 }),
+      ).toEqual({ decision: 'skip', reason: 'suspended' })
+      await payload.update({
+        collection: 'municipalities',
+        id: fresh.id,
+        data: { billingStatus: 'active', smsEnabled: false },
+        overrideAccess: true,
+      })
+      expect(
+        await claimSmsParts(payload, { municipalityId: fresh.id, requestId: `event-cancelled-ln-${STAMP}-1`, parts: 1 }),
+      ).toEqual({ decision: 'skip', reason: 'no_sms' })
     } finally {
       await dropObec(fresh.id)
     }

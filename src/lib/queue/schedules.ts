@@ -22,7 +22,7 @@ export type WorkerSchedule = {
 }
 
 /** Schedules that used to run, removed from Redis on start (worker/src/run.ts). */
-export const RETIRED_SCHEDULES: string[] = [JOB_NAMES.SCAN_EVENT_SOURCES]
+export const RETIRED_SCHEDULES: string[] = ['scan-event-sources']
 
 /**
  * Everything the worker runs on the clock. Registered on boot (run.ts) by scheduler id — idempotent:

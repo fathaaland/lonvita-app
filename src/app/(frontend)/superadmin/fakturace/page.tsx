@@ -20,8 +20,9 @@ import {
   type BillingRow,
 } from '@/integrations/payload/billing-queries'
 import { PayloadApiError } from '@/integrations/payload/client'
-import { catalogFrom, PACKAGE_KEYS, PACKAGE_LABELS, type BillingCatalog } from '@/lib/billing/catalog'
+import { catalogFrom, creditUsdForPrice, PACKAGE_KEYS, PACKAGE_LABELS, type BillingCatalog } from '@/lib/billing/catalog'
 import { pragueMonthKey } from '@/lib/billing/period'
+import { usd } from '@/lib/billing/credit-label'
 import { BILLING_STATUS_LABELS } from '@/lib/billing/status'
 
 const num = (value: number | null) => (value == null ? '—' : value.toLocaleString('cs-CZ'))
@@ -226,12 +227,6 @@ function CatalogEditor() {
             value={catalog.referenceImplementationDiscountPercent}
             onChange={(v) => update({ referenceImplementationDiscountPercent: v ?? 0 })}
           />
-          <Amount
-            id="source-fee"
-            label="Zřízení zdroje (Kč bez DPH, jednorázově)"
-            value={catalog.sourceSetupFeeCzk}
-            onChange={(v) => update({ sourceSetupFeeCzk: v ?? 0 })}
-          />
         </div>
 
         <div className="space-y-2">
@@ -268,56 +263,54 @@ function CatalogEditor() {
         </div>
 
         <div className="space-y-2">
-          <p className="font-semibold text-sm">Scraping balíčky (max. zdrojů, načtení za rok, Kč/rok bez DPH)</p>
+          <p className="font-semibold text-sm">Scraping balíčky (Kč/rok bez DPH a kredit na AI, zdrojů neomezeně)</p>
           {PACKAGE_KEYS.map((k) => (
-            <div key={k} className="grid grid-cols-[3rem_1fr_1fr_1fr] gap-2 items-end">
+            <div key={k} className="grid grid-cols-[3rem_1fr_1fr] gap-2 items-end">
               <span className="text-sm font-semibold pb-2.5">{PACKAGE_LABELS[k]}</span>
-              <Amount
-                id={`scr-max-${k}`}
-                label={k === 's' ? 'Zdrojů' : undefined}
-                value={catalog.scrapingPackages[k].maxSources}
-                onChange={(v) => setScraping(k, { maxSources: v ?? 0 })}
-              />
-              <Amount
-                id={`scr-runs-${k}`}
-                label={k === 's' ? 'Načtení/rok' : undefined}
-                value={catalog.scrapingPackages[k].runsPerYear}
-                onChange={(v) => setScraping(k, { runsPerYear: v ?? 0 })}
-              />
               <Amount
                 id={`scr-price-${k}`}
                 label={k === 's' ? 'Cena Kč/rok' : undefined}
                 value={catalog.scrapingPackages[k].yearlyPriceCzk}
                 onChange={(v) => setScraping(k, { yearlyPriceCzk: v ?? 0 })}
               />
+              <p className="text-sm text-muted-foreground tabular-nums pb-2.5">
+                kredit {usd(creditUsdForPrice(catalog, catalog.scrapingPackages[k].yearlyPriceCzk))}
+              </p>
             </div>
           ))}
           <div className="grid grid-cols-2 gap-3">
             <Amount
-              id="topup-runs"
-              label="Doplněk — načtení navíc"
-              value={catalog.scrapingRunsTopup.runs}
-              onChange={(v) => update({ scrapingRunsTopup: { ...catalog.scrapingRunsTopup, runs: v ?? 0 } })}
+              id="ai-share"
+              label="Část ceny balíčku na kredit AI (%, interní)"
+              value={catalog.scrapingAiSharePercent}
+              onChange={(v) => update({ scrapingAiSharePercent: v ?? 0 })}
+            />
+            <Amount
+              id="usd-czk"
+              label="Kurz Kč za 1 USD (interní)"
+              value={catalog.usdCzkRate}
+              onChange={(v) => update({ usdCzkRate: v ?? 0 })}
             />
             <Amount
               id="topup-price"
-              label="Doplněk — cena (Kč bez DPH)"
+              label="Kredit navíc — cena (Kč bez DPH)"
               value={catalog.scrapingRunsTopup.priceCzk}
-              onChange={(v) => update({ scrapingRunsTopup: { ...catalog.scrapingRunsTopup, priceCzk: v ?? 0 } })}
+              onChange={(v) => update({ scrapingRunsTopup: { priceCzk: v ?? 0 } })}
             />
+            <p className="text-sm text-muted-foreground tabular-nums self-end pb-2.5">
+              přidá {usd(creditUsdForPrice(catalog, catalog.scrapingRunsTopup.priceCzk))}
+            </p>
           </div>
+          <p className="text-xs text-muted-foreground">
+            Obce čerpají AI přes jeden společný klíč, každá do výše svého kreditu. Vidí jen procenta, nikdy dolary. Změna kurzu
+            nebo podílu se hned projeví na kreditu všech obcí.
+          </p>
           <div className="grid grid-cols-2 gap-3">
             <Amount
               id="max-tokens"
               label="Technický limit vstupních tokenů na běh (neúčtuje se)"
               value={catalog.maxInputTokensPerRun}
               onChange={(v) => update({ maxInputTokensPerRun: v ?? 0 })}
-            />
-            <Amount
-              id="cost-alert"
-              label="Hlídání nákladů AI (USD/měsíc za zdroj, interní)"
-              value={catalog.scrapingCostAlertUsdPerSource}
-              onChange={(v) => update({ scrapingCostAlertUsdPerSource: v ?? 0 })}
             />
           </div>
         </div>
@@ -451,7 +444,7 @@ function Overview() {
                     <td className="py-2 pr-3 whitespace-nowrap">
                       {r.scrapingPackage ? (
                         <>
-                          {r.scrapingPackage} · {r.enabledSources}/{r.maxSources}
+                          {r.scrapingPackage}
                           <span className="block text-xs text-muted-foreground">{num(r.scrapingYearlyCzk)} Kč/rok</span>
                         </>
                       ) : (
@@ -465,12 +458,7 @@ function Overview() {
                       {(r.smsOverageCzkMonth ?? 0) > 0 && (
                         <span className="block">přečerpání SMS {num(r.smsOverageCzkMonth)} Kč</span>
                       )}
-                      {r.sourcesSetUpMonth > 0 && (
-                        <span className="block">
-                          zřízení {r.sourcesSetUpMonth}× zdroj {num(r.sourceSetupCzkMonth)} Kč
-                        </span>
-                      )}
-                      {!(r.smsOverageCzkMonth ?? 0) && r.sourcesSetUpMonth === 0 && '—'}
+                      {!(r.smsOverageCzkMonth ?? 0) && '—'}
                     </td>
                     <td className="py-2 text-right tabular-nums">{num(r.yearlyTotalCzk)}</td>
                   </tr>

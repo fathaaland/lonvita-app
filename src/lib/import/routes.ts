@@ -3,7 +3,7 @@ import { APIError, type Payload } from 'payload'
 
 import { logger, serializeError } from '@/lib/logger'
 import { servicesHeld } from '@/lib/billing/status'
-import { scrapingRunsUsageOf } from '@/lib/billing/scraping-runs'
+import { aiCreditOf } from '@/lib/billing/ai-credit'
 import { readOperationalSwitches } from '@/lib/operational-switches'
 import { consumeRateLimit } from '@/lib/security/rate-limit'
 
@@ -13,9 +13,10 @@ import { consumeRateLimit } from '@/lib/security/rate-limit'
  * the obec's package. */
 const AI_IMPORT_LIMIT = { max: 20, windowSeconds: 60 * 60 }
 
-/** The same reads per obec and day, everyone of its admins and organizers together — one account (or
- * a handful) can't run the obec's package dry, nor the platform's AI bill. */
-const AI_IMPORT_OBEC_DAILY_LIMIT = { max: 40, windowSeconds: 24 * 60 * 60 }
+/** The same reads per obec and day, everyone of its admins and organizers together — only a
+ * brake on abuse. Spending is limited by the obec's AI credit; sources are unlimited, so this has to
+ * let an obec read all of them in one day. */
+const AI_IMPORT_OBEC_DAILY_LIMIT = { max: 200, windowSeconds: 24 * 60 * 60 }
 
 export async function aiImportRateLimited(
   userId: number | string,
@@ -59,13 +60,12 @@ export async function aiImportNotSubscribed(payload: Payload, municipalityId: st
   if (!municipality.importAiEnabled) {
     return NextResponse.json({ error: 'Obec nemá objednaný import akcí pomocí AI.' }, { status: 403 })
   }
-  // The year's reads used up (lib/billing/scraping-runs) — told now rather than after the read.
-  if ((await scrapingRunsUsageOf(payload, Number(municipalityId), new Date())).remaining <= 0) {
+  // The year's AI credit used up (lib/billing/ai-credit) — told now rather than after the read.
+  if ((await aiCreditOf(payload, Number(municipalityId), new Date())).remainingUsd <= 0) {
     return NextResponse.json(
       {
-        error:
-          'Obec vyčerpala roční počet načtení akcí pomocí AI. Další načtení objedná admin obce v Nastavení → Služby a náklady.',
-        code: 'runs_used_up',
+        error: 'Obec vyčerpala roční kredit na AI. Další kredit objedná admin obce v Nastavení → Služby a náklady.',
+        code: 'credit_used_up',
       },
       { status: 403 },
     )

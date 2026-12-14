@@ -36,10 +36,14 @@ const waitingCount = (n: number) => `${n} ${n === 1 ? 'žádost' : n >= 2 && n <
 const notifyNewAdminOfWaitingRequests: CollectionAfterChangeHook = async ({ doc, previousDoc, req }) => {
   if (doc.role !== 'municipality_admin') return doc
   const municipalityId = requiredRelationNumber(doc.municipality)
-  if (previousDoc?.role === 'municipality_admin' && requiredRelationNumber(previousDoc.municipality) === municipalityId) return doc
+  if (previousDoc?.role === 'municipality_admin' && requiredRelationNumber(previousDoc.municipality) === municipalityId)
+    return doc
 
   const now = new Date().toISOString()
-  const count = (collection: 'organizer-requests' | 'co-organizing-requests' | 'event-deletion-requests' | 'review-complaints', where: Where[]) =>
+  const count = (
+    collection: 'organizer-requests' | 'co-organizing-requests' | 'event-deletion-requests' | 'review-complaints',
+    where: Where[],
+  ) =>
     req.payload
       .count({ collection, where: { and: [{ municipality: { equals: municipalityId } }, ...where] }, overrideAccess: true, req })
       .then((r) => r.totalDocs)
@@ -305,11 +309,7 @@ export const UserRoles: CollectionConfig = {
         const existing = await req.payload.find({
           collection: 'user-roles',
           where: {
-            and: [
-              { user: { equals: userId } },
-              { role: { equals: role } },
-              { municipality: { equals: municipality } },
-            ],
+            and: [{ user: { equals: userId } }, { role: { equals: role } }, { municipality: { equals: municipality } }],
           },
           limit: 1,
         })
@@ -345,17 +345,16 @@ export const UserRoles: CollectionConfig = {
           const organizerHere = await req.payload.count({
             collection: 'user-roles',
             where: {
-              and: [
-                { user: { equals: userId } },
-                { role: { equals: 'organizer' } },
-                { municipality: { equals: municipality } },
-              ],
+              and: [{ user: { equals: userId } }, { role: { equals: 'organizer' } }, { municipality: { equals: municipality } }],
             },
             overrideAccess: true,
             req,
           })
           if (organizerHere.totalDocs > 0) {
-            throw new APIError('Uživatel je v obci organizátorem. Nejdřív mu tu roli odeberte, potom ho jmenujte adminem obce.', 400)
+            throw new APIError(
+              'Uživatel je v obci organizátorem. Nejdřív mu tu roli odeberte, potom ho jmenujte adminem obce.',
+              400,
+            )
           }
 
           const elsewhere = await req.payload.find({
@@ -439,28 +438,31 @@ export const UserRoles: CollectionConfig = {
       async ({ doc, previousDoc, req }) => {
         if (doc.role !== 'municipality_admin') return doc
         const municipalityId = requiredRelationNumber(doc.municipality)
-        if (previousDoc?.role === 'municipality_admin' && requiredRelationNumber(previousDoc.municipality) === municipalityId) return doc
+        if (previousDoc?.role === 'municipality_admin' && requiredRelationNumber(previousDoc.municipality) === municipalityId)
+          return doc
 
         const userId = requiredRelationNumber(doc.user)
         const [registrations, invitations] = await allForReq(req, [
-          () => req.payload.find({
-            collection: 'registrations',
-            where: { and: [{ user: { equals: userId } }, { status: { in: ['pending', 'approved'] } }] },
-            select: { event: true },
-            depth: 0,
-            pagination: false,
-            overrideAccess: true,
-            req,
-          }),
-          () => req.payload.find({
-            collection: 'volunteer-invitations',
-            where: { and: [{ volunteer: { equals: userId } }, { status: { equals: 'pending' } }] },
-            select: { event: true },
-            depth: 0,
-            pagination: false,
-            overrideAccess: true,
-            req,
-          }),
+          () =>
+            req.payload.find({
+              collection: 'registrations',
+              where: { and: [{ user: { equals: userId } }, { status: { in: ['pending', 'approved'] } }] },
+              select: { event: true },
+              depth: 0,
+              pagination: false,
+              overrideAccess: true,
+              req,
+            }),
+          () =>
+            req.payload.find({
+              collection: 'volunteer-invitations',
+              where: { and: [{ volunteer: { equals: userId } }, { status: { equals: 'pending' } }] },
+              select: { event: true },
+              depth: 0,
+              pagination: false,
+              overrideAccess: true,
+              req,
+            }),
         ])
         const eventIds = [...new Set([...registrations.docs, ...invitations.docs].map((r) => requiredRelationNumber(r.event)))]
         if (eventIds.length === 0) return doc
@@ -493,8 +495,7 @@ export const UserRoles: CollectionConfig = {
       async ({ doc, previousDoc, req }) => {
         if (doc.role !== 'organizer' || previousDoc?.role === 'organizer') return doc
         const requested = req.context?.organization as
-      | { name?: string; type?: OrganizationType; description?: string | null }
-      | undefined
+          { name?: string; type?: OrganizationType; description?: string | null } | undefined
         await ensureOrganization(req, {
           owner: requiredRelationNumber(doc.user),
           municipality: requiredRelationNumber(doc.municipality),
@@ -513,8 +514,7 @@ export const UserRoles: CollectionConfig = {
           actor: req.user?.id ?? null,
           targetCollection: 'user-roles',
           targetId: doc.id,
-          municipality:
-            typeof doc.municipality === 'object' ? doc.municipality.id : doc.municipality,
+          municipality: typeof doc.municipality === 'object' ? doc.municipality.id : doc.municipality,
           metadata: { grantedTo: requiredRelationNumber(doc.user), role: doc.role },
         })
       },
@@ -524,27 +524,26 @@ export const UserRoles: CollectionConfig = {
     // revokeCommunityRole in superadmin-queries.ts), which previously left no audit record.
     afterDelete: [
       forgetPublicFaces,
-      // An organizer who lost the role no longer imports there — their organization's sources stop
-      // being read on the obec's package (access/import; the worker checks it again before a read).
-      async ({ doc, req }) => {
-        if (doc.role !== 'organizer') return
-        const organizationId = await findOrganizationId(req, requiredRelationNumber(doc.user), requiredRelationNumber(doc.municipality))
-        if (!organizationId) return
-        await req.payload.update({
-          collection: 'event-sources',
-          where: { and: [{ organization: { equals: organizationId } }, { enabled: { equals: true } }] },
-          data: { enabled: false },
-          overrideAccess: true,
-          req,
-        })
-      },
       // Someone else took the role away (the obec's admin, or the platform admin) — the holder hears
       // it, rather than finding out from a "Vytvořit" button that's no longer there.
       async ({ doc, req, context }) => {
-        if (context?.accountDeleted || context?.deletingMunicipality || context?.forceDelete || !req.user || String(req.user.id) === String(requiredRelationNumber(doc.user))) return
+        if (
+          context?.accountDeleted ||
+          context?.deletingMunicipality ||
+          context?.forceDelete ||
+          !req.user ||
+          String(req.user.id) === String(requiredRelationNumber(doc.user))
+        )
+          return
         if (doc.role !== 'organizer' && doc.role !== 'municipality_admin') return
         const municipality = await req.payload
-          .findByID({ collection: 'municipalities', id: requiredRelationNumber(doc.municipality), depth: 0, overrideAccess: true, req })
+          .findByID({
+            collection: 'municipalities',
+            id: requiredRelationNumber(doc.municipality),
+            depth: 0,
+            overrideAccess: true,
+            req,
+          })
           .catch(() => null)
         const obec = municipality ? `obci ${municipality.name}` : 'obci'
         const what = doc.role === 'organizer' ? 'roli organizátora' : 'roli admina obce'
@@ -576,8 +575,7 @@ export const UserRoles: CollectionConfig = {
           actor: req.user?.id ?? null,
           targetCollection: 'user-roles',
           targetId: doc.id,
-          municipality:
-            typeof doc.municipality === 'object' ? doc.municipality.id : doc.municipality,
+          municipality: typeof doc.municipality === 'object' ? doc.municipality.id : doc.municipality,
           metadata: { revokedFrom: requiredRelationNumber(doc.user), role: doc.role },
         })
       },

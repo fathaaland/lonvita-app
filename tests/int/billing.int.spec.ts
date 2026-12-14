@@ -10,21 +10,10 @@ vi.mock('@/lib/queue/queues', async (importOriginal) => ({
   enqueueEmail: vi.fn(async () => undefined),
 }))
 
-import {
-  countActiveUsers,
-  takeActiveUserSnapshot,
-} from '@/lib/billing/active-users'
-import {
-  catalogFrom,
-  cheaperScrapingPackage,
-  DEFAULT_CATALOG,
-  scrapingYearlyPriceOf,
-  tierForPopulation,
-  tierRangeLabel,
-} from '@/lib/billing/catalog'
+import { countActiveUsers, takeActiveUserSnapshot } from '@/lib/billing/active-users'
+import { catalogFrom, DEFAULT_CATALOG, scrapingYearlyPriceOf, tierForPopulation, tierRangeLabel } from '@/lib/billing/catalog'
 import { licencePeriodOf, pragueMonthKey } from '@/lib/billing/period'
 import { billingCsv, billingRowsFor } from '@/lib/billing/report'
-import { checkScrapingCost } from '@/lib/billing/scraping-cost'
 import { getMunicipalityServices, withoutPrices } from '@/lib/services/municipality-services'
 
 let payload: Payload
@@ -60,12 +49,8 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
   })
 
   afterAll(async () => {
-    await payload
-      .delete({ collection: 'profiles', where: { user: { in: userIds } }, overrideAccess: true })
-      .catch(() => {})
-    await payload
-      .delete({ collection: 'municipalities', id: obec.id, overrideAccess: true })
-      .catch(() => {})
+    await payload.delete({ collection: 'profiles', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
+    await payload.delete({ collection: 'municipalities', id: obec.id, overrideAccess: true }).catch(() => {})
     for (const id of userIds) {
       await payload.delete({ collection: 'users', id, overrideAccess: true }).catch(() => {})
     }
@@ -106,13 +91,11 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
     expect(old.licenceTiers).toEqual(DEFAULT_CATALOG.licenceTiers)
   })
 
-  it('prices loading events by the package alone — no extra source nor twice-weekly surcharge; suggests a smaller package', () => {
+  it('prices loading events by the package alone', () => {
     const c = DEFAULT_CATALOG
     expect(scrapingYearlyPriceOf(c, 's')).toBe(5_400)
     expect(scrapingYearlyPriceOf(c, 'm')).toBe(12_000)
-    expect(cheaperScrapingPackage(c, 'l', 3)).toBe('s')
-    expect(cheaperScrapingPackage(c, 'l', 8)).toBe('m')
-    expect(cheaperScrapingPackage(c, 'm', 10)).toBeNull()
+    expect(scrapingYearlyPriceOf(c, 'l')).toBe(26_400)
   })
 
   it('repeats a set licence period once it is over — the SMS never fall outside every period', () => {
@@ -129,9 +112,9 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
     const monthEnd = { licencePeriodStart: '2025-01-31T00:00:00.000Z', licencePeriodEnd: '2025-02-28T00:00:00.000Z' }
     expect(licencePeriodOf(monthEnd, new Date('2025-05-15T00:00:00Z')).start.toISOString()).toBe('2025-04-30T00:00:00.000Z')
     // A start alone is a year.
-    expect(licencePeriodOf({ licencePeriodStart: '2025-03-01T00:00:00.000Z' }, new Date('2027-03-02T00:00:00Z')).start.toISOString()).toBe(
-      '2027-03-01T00:00:00.000Z',
-    )
+    expect(
+      licencePeriodOf({ licencePeriodStart: '2025-03-01T00:00:00.000Z' }, new Date('2027-03-02T00:00:00Z')).start.toISOString(),
+    ).toBe('2027-03-01T00:00:00.000Z')
   })
 
   it('counts the active users of the obec — home obec, signed in or at an event in 90 days — each once', async () => {
@@ -139,7 +122,11 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
     const daysAgo = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString()
     const resident = async (name: string, lastSeenAt: string | null, municipality: number | null = obec.id) => {
       const u = await makeUser(name)
-      await payload.create({ collection: 'profiles', data: { user: u.id, fullName: name, municipality } as never, overrideAccess: true })
+      await payload.create({
+        collection: 'profiles',
+        data: { user: u.id, fullName: name, municipality } as never,
+        overrideAccess: true,
+      })
       if (lastSeenAt) await payload.db.updateOne({ collection: 'users', id: u.id, data: { lastSeenAt } })
       return u
     }
@@ -148,12 +135,20 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
     const attended = await resident('at-an-event', daysAgo(200)) // counts — at an event 10 days ago
     await resident('elsewhere', daysAgo(1), null) // another home obec: doesn't
     const organizer = await makeUser('organizer-here') // a role here, lives elsewhere: doesn't
-    await payload.create({ collection: 'user-roles', data: { user: organizer.id, municipality: obec.id, role: 'organizer' }, overrideAccess: true })
+    await payload.create({
+      collection: 'user-roles',
+      data: { user: organizer.id, municipality: obec.id, role: 'organizer' },
+      overrideAccess: true,
+    })
     await payload.db.updateOne({ collection: 'users', id: organizer.id, data: { lastSeenAt: daysAgo(1) } })
     const gone = await resident('deleted', daysAgo(1)) // anonymized: doesn't
     await payload.db.updateOne({ collection: 'users', id: gone.id, data: { anonymizedAt: daysAgo(0) } })
 
-    const category = await payload.create({ collection: 'event-categories', data: { name: `Billing active ${STAMP}` }, overrideAccess: true })
+    const category = await payload.create({
+      collection: 'event-categories',
+      data: { name: `Billing active ${STAMP}` },
+      overrideAccess: true,
+    })
     const event = await payload.create({
       collection: 'events',
       data: {
@@ -230,7 +225,7 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
       quota: 3600,
       yearlyPriceCzk: 9000,
     })
-    expect(services.scraping).toMatchObject({ enabled: true, package: 'l', maxSources: 25 })
+    expect(services.scraping).toMatchObject({ enabled: true, package: 'l', creditUsedPercent: 0 })
     expect(services.yearlyTotalCzk).toBe(33_000 + 9000 + 26_400)
 
     const forObec = withoutPrices(services)
@@ -290,10 +285,7 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
       const entries = await payload.find({
         collection: 'audit-log',
         where: {
-          and: [
-            { action: { equals: 'municipalities.billing-change' } },
-            { targetId: { equals: String(obec.id) } },
-          ],
+          and: [{ action: { equals: 'municipalities.billing-change' } }, { targetId: { equals: String(obec.id) } }],
         },
         overrideAccess: true,
       })
@@ -363,115 +355,58 @@ describe('Billing — licence bands, packages and the superadmin overview', () =
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`)
   })
 
-  it("puts in the month's overview everything to bill — SMS overage, first set-ups (no surcharge for extra sources) — and the AI cost", async () => {
+  it("puts in the month's overview everything to bill — SMS overage, the package alone however many sources — and the AI cost", async () => {
     const fresh = await payload.create({
       collection: 'municipalities',
       data: {
-        name: `Billing items ${STAMP}`, lat: 49.4, lng: 15.2, eventRadiusKm: 15, rulesForCreation: 'approved_organizers',
-        smsEnabled: true, importAiEnabled: true, scrapingPackage: 'm', scrapingMaxSourcesOverride: 14,
+        name: `Billing items ${STAMP}`,
+        lat: 49.4,
+        lng: 15.2,
+        eventRadiusKm: 15,
+        rulesForCreation: 'approved_organizers',
+        smsEnabled: true,
+        importAiEnabled: true,
+        scrapingPackage: 'm',
       } as never,
       overrideAccess: true,
     })
-    const url = (i: number) => `https://items-${STAMP}-${i}.cz/akce`
-    const setUpEntries = async () =>
-      (
-        await payload.count({
-          collection: 'audit-log',
-          where: { and: [{ action: { equals: 'event-sources.create' } }, { municipality: { equals: fresh.id } }] },
+    try {
+      await payload.create({
+        collection: 'sms-messages',
+        data: { municipality: fresh.id, parts: 3, overage: true },
+        overrideAccess: true,
+      })
+      for (let i = 0; i < 12; i++) {
+        await payload.create({
+          collection: 'event-sources',
+          data: { municipality: fresh.id, url: `https://items-${STAMP}-${i}.cz/akce` },
           overrideAccess: true,
         })
-      ).totalDocs
-    const waitForEntries = async (n: number) => {
-      for (let i = 0; i < 50 && (await setUpEntries()) < n; i++) await new Promise((r) => setTimeout(r, 100))
-    }
-    try {
-      await payload.create({ collection: 'sms-messages', data: { municipality: fresh.id, parts: 3, overage: true }, overrideAccess: true })
-      // 11 switched on — the package has 10, the platform allowed 14: no surcharge (Ceník 2027).
-      const sources = []
-      for (let i = 0; i < 11; i++) {
-        sources.push(await payload.create({ collection: 'event-sources', data: { municipality: fresh.id, url: url(i) }, overrideAccess: true }))
       }
-      // One deleted and added again — set up once, billed once.
-      await payload.delete({ collection: 'event-sources', id: sources[0].id, overrideAccess: true })
-      await payload.create({ collection: 'event-sources', data: { municipality: fresh.id, url: url(0) }, overrideAccess: true })
-      await waitForEntries(12)
-      // One set up already last year: taken down and set up again this month — no fee again.
-      await payload.create({
-        collection: 'audit-log',
-        data: {
-          action: 'event-sources.create', targetCollection: 'event-sources', targetId: 'old',
-          municipality: fresh.id, metadata: { url: `https://old-${STAMP}.cz/akce` }, createdAt: '2025-03-01T10:00:00.000Z',
-        } as never,
-        overrideAccess: true,
-      })
-      const oldAgain = await payload.create({
-        collection: 'event-sources',
-        data: { municipality: fresh.id, url: `https://old-${STAMP}.cz/akce`, enabled: false },
-        overrideAccess: true,
-      })
-      await waitForEntries(14)
-      expect(oldAgain.enabled).toBe(false)
       await payload.create({
         collection: 'usage-events',
         data: {
-          municipality: fresh.id, provider: 'anthropic', model: 'claude-haiku-5-5', operationType: 'event_import',
-          source: 'worker', usageKind: 'tokens', status: 'success', costUsd: 0.04,
+          municipality: fresh.id,
+          provider: 'anthropic',
+          model: 'claude-haiku-5-5',
+          operationType: 'event_import',
+          source: 'worker',
+          usageKind: 'tokens',
+          status: 'success',
+          costUsd: 0.04,
         } as never,
         overrideAccess: true,
       })
       const now = new Date()
       const rows = await billingRowsFor(payload, pragueMonthKey(now), now)
       expect(rows.find((r) => r.municipalityId === fresh.id)).toMatchObject({
-        enabledSources: 11,
-        maxSources: 14,
         scrapingYearlyCzk: 12_000,
         smsOveragePartsMonth: 3,
         smsOverageCzkMonth: 7.5,
-        sourcesSetUpMonth: 11,
-        sourceSetupCzkMonth: 11 * 500,
         aiCostUsdMonth: 0.04,
       })
     } finally {
       await payload.delete({ collection: 'event-sources', where: { municipality: { equals: fresh.id } }, overrideAccess: true })
-      await payload.delete({ collection: 'municipalities', id: fresh.id, overrideAccess: true })
-    }
-  })
-
-  it('tells the platform once a month when an obec\'s AI cost passes its threshold — and blocks nothing', async () => {
-    const platform = await makeUser('platform-cost')
-    await payload.update({ collection: 'users', id: platform.id, data: { role: 'admin' }, overrideAccess: true })
-    const fresh = await payload.create({
-      collection: 'municipalities',
-      data: { name: `Billing cost ${STAMP}`, lat: 49.4, lng: 15.2, eventRadiusKm: 15, rulesForCreation: 'approved_organizers', importAiEnabled: true, scrapingPackage: 's' } as never,
-      overrideAccess: true,
-    })
-    const alerts = async () =>
-      (
-        await payload.find({
-          collection: 'notifications',
-          where: { and: [{ user: { equals: platform.id } }, { link: { equals: `/superadmin/obce/${fresh.id}` } }] },
-          overrideAccess: true,
-        })
-      ).totalDocs
-    const spend = (costUsd: number) =>
-      payload.create({
-        collection: 'usage-events',
-        data: {
-          municipality: fresh.id, provider: 'anthropic', model: 'claude-haiku-5-5', operationType: 'event_import',
-          source: 'worker', usageKind: 'tokens', status: 'success', costUsd,
-        } as never,
-        overrideAccess: true,
-      })
-    try {
-      // S: 3 sources × $2.5 = $7.5 a month.
-      await spend(5)
-      await checkScrapingCost(payload, fresh.id, new Date())
-      expect(await alerts()).toBe(0)
-      await spend(5)
-      await checkScrapingCost(payload, fresh.id, new Date())
-      await checkScrapingCost(payload, fresh.id, new Date())
-      expect(await alerts()).toBe(1)
-    } finally {
       await payload.delete({ collection: 'municipalities', id: fresh.id, overrideAccess: true })
     }
   })

@@ -48,9 +48,7 @@ const hash = (value: string) => createHash('sha1').update(value).digest('hex').s
  * the 10:30 mass, are two events. Matching by a similar name on the same day catches the rest — a
  * time that changed or that a read left out (pipeline).
  */
-export function externalKeyOf(
-  event: Pick<ExtractedEvent, 'externalId' | 'detailUrl' | 'title' | 'start'>,
-): string {
+export function externalKeyOf(event: Pick<ExtractedEvent, 'externalId' | 'detailUrl' | 'title' | 'start'>): string {
   if (event.externalId) return `id:${hash(`${event.externalId}|${event.start.date}`)}`
   const when = `${event.start.date}|${event.start.time ?? ''}`
   if (event.detailUrl) return `url:${hash(`${pageOf(event.detailUrl)}|${when}`)}`
@@ -69,9 +67,7 @@ const pageOf = (detailUrl: string): string => {
  * which one it is. The weekly yoga whose dates share one page shares one ref too: the pipeline
  * follows a ref only when one event of the pass and one known candidate have it.
  */
-export function sourceRefOf(
-  event: Pick<ExtractedEvent, 'externalId' | 'detailUrl'>,
-): string | null {
+export function sourceRefOf(event: Pick<ExtractedEvent, 'externalId' | 'detailUrl'>): string | null {
   if (event.externalId) return `id:${hash(event.externalId)}`
   if (event.detailUrl) return `url:${hash(pageOf(event.detailUrl))}`
   return null
@@ -85,9 +81,7 @@ const NOISE = /aktualiz|posledni (zmena|uprava)|vygenerovan|dnes je|pocasi|navst
 
 /**
  * The part of a page's text that says when events are — every line with a date or a time, with the
- * lines around it (the name above, the place below). Its fingerprint is what decides whether the AI
- * reads the page again: news, a weather box or a visit counter changing elsewhere don't make it.
- * A change it misses (a place on a line of its own, far from the date) the weekly full pass catches.
+ * lines around it (the name above, the place below). None on a page whose events a script fills in.
  */
 export function eventLinesOf(text: string): string {
   const lines = text.split('\n').map((l) => l.trim())
@@ -107,18 +101,12 @@ export function eventLinesOf(text: string): string {
 }
 
 /** The place as one line — "Sokolovna, Nádražní 12" — or null when the source names none. */
-export function locationTextOf(
-  event: Pick<ExtractedEvent, 'locationName' | 'address'>,
-): string | null {
+export function locationTextOf(event: Pick<ExtractedEvent, 'locationName' | 'address'>): string | null {
   const name = event.locationName?.trim()
   const address = event.address?.trim()
-  if (name && address && !normalizeText(name).includes(normalizeText(address)))
-    return `${name}, ${address}`.slice(0, 300)
+  if (name && address && !normalizeText(name).includes(normalizeText(address))) return `${name}, ${address}`.slice(0, 300)
   return (name || address || null)?.slice(0, 300) ?? null
 }
-
-export const contentHash = (value: string | Buffer): string =>
-  createHash('sha256').update(value).digest('hex')
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g
 // Czech numbers as written: +420 / 00420 optional, nine digits in groups (777 123 456, 777123456).

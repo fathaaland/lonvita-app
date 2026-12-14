@@ -1,6 +1,6 @@
 import type { Payload, Where } from 'payload'
 import { scrapingLimitsOf } from '@/lib/billing/scraping'
-import { scrapingRunsUsageOf } from '@/lib/billing/scraping-runs'
+import { aiCreditOf } from '@/lib/billing/ai-credit'
 
 import { pragueDateKey } from '@/lib/date'
 import { logger, serializeError } from '@/lib/logger'
@@ -19,20 +19,11 @@ import {
 } from './ai'
 import { IMPORT_LIMITS, type ExtractedEvent, type ImportOrigin, type ImportWarning } from './contracts'
 import { createPageRenderer, type RenderedPage, type RenderOptions } from './browser'
-import {
-  assertRobotsAllow,
-  decodeBody,
-  fetchPublic,
-  sniffFileType,
-  type FetchedResource,
-  type HttpValidators,
-  type RobotsCache,
-} from './fetch'
+import { assertRobotsAllow, decodeBody, fetchPublic, sniffFileType, type FetchedResource, type RobotsCache } from './fetch'
 import { geocodeWithNominatim, locateEvent, type GeocodeFn, type MunicipalityArea, type Point } from './geocode'
 import { extractJsonLdEvents, feedToText, findCalendarFeeds, findMainImage, htmlToText, looksLikeFeed } from './html'
 import { looksLikeIcal, parseIcal } from './ical'
 import {
-  contentHash,
   eventLinesOf,
   externalKeyOf,
   locationTextOf,
@@ -50,8 +41,7 @@ import { servicesHeld } from '@/lib/billing/status'
 /**
  * From an input to candidates the obec's admin approves (docs/import-akci-z-webu.md):
  * 1. readUrl — what an address holds: an iCal feed, a page that embeds a Google Calendar or declares
- *    schema.org Events (no AI needed for either), or a page, feed, PDF or image the AI reads — skipped
- *    when the page hasn't changed since the last pass;
+ *    schema.org Events (no AI needed for either), or a page, feed, PDF or image the AI reads;
  * 2. storeCandidates — upcoming events only, each matched against what's already known about it (the
  *    same key, or a similar name on the same day), completed from its own page where the list left the
  *    place or time out, pinned on the map inside the obec's area, checked against the obec's events
@@ -63,7 +53,7 @@ export type ImportDeps = {
   fetchUrl: (
     url: string,
     /** `ignoreRobots`: the site's operator let us in past its robots.txt (waiveRobotsFor). */
-    options?: { validators?: HttpValidators | null; ignoreRobots?: boolean },
+    options?: { ignoreRobots?: boolean },
   ) => Promise<FetchedResource>
   extractWithAi: (input: AiInput, context: AiContext) => Promise<ExtractedEvent[]>
   extractDetailsWithAi: typeof extractEventDetailsWithAi
@@ -148,18 +138,7 @@ export type SourceFormat = 'ical' | 'jsonld' | 'api' | 'html' | 'feed' | 'pdf' |
 export type ReadResult = {
   events: ExtractedEvent[]
   format: SourceFormat
-  /** Fingerprint of what was read — the next pass skips the AI when it's the same. */
-  contentHash: string
-  /** The same as last time: nothing was extracted, nothing needs to be. */
-  unchanged: boolean
-  /** What the server identifies this version by — asked back next time (fetch HttpValidators). */
-  validators: HttpValidators | null
 }
-
-/** Formats the AI reads — the ones worth asking the server whether anything changed at all. A
- * calendar or schema.org page costs nothing to read, and its page staying the same says nothing
- * about the Google Calendar it embeds. */
-const AI_FORMATS = new Set<SourceFormat>(['html', 'feed', 'pdf', 'image'])
 
 export class ImportReadError extends Error {
   constructor(message: string) {
@@ -174,36 +153,9 @@ const requireAi = (deps: ImportDeps) => {
   }
 }
 
-/** What the address holds, as events (see the module comment). A page the AI read last time is
- * asked for only if it changed (`previous.validators`) — the server answering it didn't, nothing is
- * downloaded at all. */
-export async function readUrl(
-  url: string,
-  {
-    previousHash,
-    aiContext,
-    previous,
-  }: {
-    previousHash?: string | null
-    aiContext: AiContext
-    previous?: { format?: SourceFormat | null; validators?: HttpValidators | null }
-  },
-  deps: ImportDeps,
-): Promise<ReadResult> {
-  const lastFormat = previous?.format ?? null
-  const ask = previousHash && lastFormat && AI_FORMATS.has(lastFormat) && previous?.validators ? previous.validators : null
-  const resource = await deps.fetchUrl(url, ask ? { validators: ask } : undefined)
-  if (resource.notModified && ask && lastFormat && previousHash) {
-    return {
-      events: [],
-      format: lastFormat,
-      contentHash: previousHash,
-      unchanged: true,
-      validators: resource.validators ?? ask,
-    }
-  }
-  const read = await readResource(resource, { previousHash, aiContext }, deps)
-  return { ...read, validators: resource.validators ?? null }
+/** What the address holds, as events (see the module comment). */
+export async function readUrl(url: string, { aiContext }: { aiContext: AiContext }, deps: ImportDeps): Promise<ReadResult> {
+  return readResource(await deps.fetchUrl(url), aiContext, deps)
 }
 
 /** The marks of a page whose content a script fills in once it runs — its list a template here. */
@@ -237,48 +189,30 @@ function readIcal(text: string, now: Date, until?: string): ExtractedEvent[] {
   }
 }
 
-async function readResource(
-  resource: FetchedResource,
-  { previousHash, aiContext }: { previousHash?: string | null; aiContext: AiContext },
-  deps: ImportDeps,
-): Promise<Omit<ReadResult, 'validators'>> {
+async function readResource(resource: FetchedResource, aiContext: AiContext, deps: ImportDeps): Promise<ReadResult> {
+  const found = (events: ExtractedEvent[], format: SourceFormat): ReadResult => ({
+    events: keepOwnLinks(events, resource.url),
+    format,
+  })
   // By its bytes — a server sending its PDF as application/octet-stream would otherwise have it read
   // as a page, and binary noise sent to the AI.
   const mimeType = sniffFileType(resource.body)
 
   if (mimeType) {
-    const hash = contentHash(resource.body)
-    const format = mimeType === 'application/pdf' ? 'pdf' : 'image'
-    if (hash === previousHash) return { events: [], format, contentHash: hash, unchanged: true }
     requireAi(deps)
     const fileName = decodeURIComponent(new URL(resource.url).pathname.split('/').pop() || 'soubor')
     const events = await deps.extractWithAi({ kind: 'file', data: resource.body, mimeType, fileName }, aiContext)
-    return { events: keepOwnLinks(events, resource.url), format, contentHash: hash, unchanged: false }
+    return found(events, mimeType === 'application/pdf' ? 'pdf' : 'image')
   }
 
   const text = decodeBody(resource)
-  if (looksLikeIcal(text)) {
-    return {
-      events: keepOwnLinks(readIcal(text, deps.now(), aiContext.until), resource.url),
-      format: 'ical',
-      contentHash: contentHash(text),
-      unchanged: false,
-    }
-  }
+  if (looksLikeIcal(text)) return found(readIcal(text, deps.now(), aiContext.until), 'ical')
 
   if (looksLikeFeed(text) && !/<html[\s>]/i.test(text.slice(0, 1000))) {
     const feedText = feedToText(text, resource.url)
-    const hash = contentHash(eventLinesOf(feedText) || feedText)
-    if (hash === previousHash) return { events: [], format: 'feed', contentHash: hash, unchanged: true }
-    if (!feedText.trim()) return { events: [], format: 'feed', contentHash: hash, unchanged: false }
+    if (!feedText.trim()) return found([], 'feed')
     requireAi(deps)
-    const events = await deps.extractWithAi({ kind: 'text', text: feedText, sourceUrl: resource.url }, aiContext)
-    return {
-      events: keepOwnLinks(events, resource.url),
-      format: 'feed',
-      contentHash: hash,
-      unchanged: false,
-    }
+    return found(await deps.extractWithAi({ kind: 'text', text: feedText, sourceUrl: resource.url }, aiContext), 'feed')
   }
 
   // The page's own calendar feed, when it has one — exact, and nothing to pay for.
@@ -299,22 +233,10 @@ async function readResource(
       })
     }
   }
-  if (feedRead)
-    return {
-      events: keepOwnLinks(fromFeeds, resource.url),
-      format: 'ical',
-      contentHash: contentHash(text),
-      unchanged: false,
-    }
+  if (feedRead) return found(fromFeeds, 'ical')
 
   const declared = extractJsonLdEvents(text, resource.url)
-  if (declared.length > 0)
-    return {
-      events: keepOwnLinks(declared, resource.url),
-      format: 'jsonld',
-      contentHash: contentHash(text),
-      unchanged: false,
-    }
+  if (declared.length > 0) return found(declared, 'jsonld')
 
   // As a person sees it: the list scrolled to its end, "Načíst další" clicked, its further pages
   // followed (lib/import/browser). Where there's no browser, as the server sent it.
@@ -323,37 +245,23 @@ async function readResource(
   const fromApi = rendered?.[0]?.data
     ? eventsFromApiData(rendered[0].data, { from: pragueToday(deps.now()), until: aiContext.until })
     : []
-  if (fromApi.length > 0) {
-    const hash = contentHash(JSON.stringify(fromApi))
-    if (hash === previousHash) return { events: [], format: 'api', contentHash: hash, unchanged: true }
-    return { events: keepOwnLinks(fromApi, resource.url), format: 'api', contentHash: hash, unchanged: false }
-  }
+  if (fromApi.length > 0) return found(fromApi, 'api')
   const pageText = rendered
     ? rendered
         .map((p, i) => (i === 0 ? '' : `\n\n--- Další stránka seznamu: ${p.url} ---\n\n`) + htmlToText(p.html, p.url))
         .join('')
         .slice(0, IMPORT_LIMITS.aiTextMaxChars)
     : htmlToText(text, resource.url)
-  const datedLines = eventLinesOf(pageText)
   // A page that fills its calendar in the browser (knockout, Vue, Angular…) holds only the empty
-  // template — not a date on it. Read as it is, it'd be "0 events" every night, at the AI's price.
-  if (!datedLines && !rendered && rendersInBrowser(text)) {
+  // template — not a date on it. Read as it is, it'd be "0 events" every time, at the AI's price.
+  if (!rendered && rendersInBrowser(text) && !eventLinesOf(pageText)) {
     throw new ImportReadError(
       'Stránka načítá akce až v prohlížeči (JavaScriptem), takže je import nevidí. Zkuste adresu, kde je program přímo v textu stránky (třeba program kulturního domu), nebo kalendář iCal.',
     )
   }
-  // Only what says when events are decides whether the AI reads the page again (eventLinesOf).
-  const hash = contentHash(datedLines || pageText)
-  if (hash === previousHash) return { events: [], format: 'html', contentHash: hash, unchanged: true }
-  if (!pageText.trim()) return { events: [], format: 'html', contentHash: hash, unchanged: false }
+  if (!pageText.trim()) return found([], 'html')
   requireAi(deps)
-  const events = await deps.extractWithAi({ kind: 'text', text: pageText, sourceUrl: resource.url }, aiContext)
-  return {
-    events: keepOwnLinks(events, resource.url),
-    format: 'html',
-    contentHash: hash,
-    unchanged: false,
-  }
+  return found(await deps.extractWithAi({ kind: 'text', text: pageText, sourceUrl: resource.url }, aiContext), 'html')
 }
 
 export type StoreInput = {
@@ -368,11 +276,6 @@ export type StoreInput = {
   /** The last day events are taken up to — a source's window (IMPORT_LIMITS.sourceWindowDays).
    * Unset: IMPORT_LIMITS.horizonDays. */
   until?: string
-  /** The weekly or a hand-started pass — taken-over events are checked on their own pages too. */
-  fullPass?: boolean
-  /** Read the main image (poster) of the detail pages opened for new and incomplete events
-   * (IMPORT_LIMITS.postersPerRun) — off once the source's AI went over its month's budget. */
-  readPosters?: boolean
   /** What the source was read as — a calendar's titles are exact enough to sync (lib/import/sync). */
   format?: SourceFormat
 }
@@ -414,8 +317,8 @@ const worthOpening = (event: ExtractedEvent): boolean => Boolean(event.detailUrl
 /** The fuller of two descriptions — the list's one line or the event page's own words. */
 const fuller = (a: string | null, b: string | null): string | null => (!a ? b : !b ? a : b.length > a.length ? b : a)
 
-/** The posters one run may still have read — null where none are (a pass checking taken-over
- * events, a source over its month's AI budget). */
+/** The posters one run may still have read — null where none are (checking taken-over events, a
+ * pasted program or file). */
 export type PosterBudget = { left: number } | null
 
 /** `event` with the gaps filled from `details`: what's already known stays, the fuller description
@@ -568,6 +471,7 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
   const horizon = input.until ?? addDays(pragueToday(now), IMPORT_LIMITS.horizonDays)
   const { municipality } = input
   const organizationId = input.organizationId ?? null
+  const fromSource = input.origin === 'source'
   const ownKey = (key: string) => (organizationId ? `org${organizationId}:${key}` : key)
   const result: StoreResult = { created: 0, updated: 0, createdIds: [], synced: 0, needsReview: 0 }
 
@@ -708,7 +612,7 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
 
   const toSync: SyncPair[] = []
   let detailBudget = IMPORT_LIMITS.detailPagesPerRun
-  const posters: PosterBudget = input.readPosters ? { left: IMPORT_LIMITS.postersPerRun } : null
+  const posters: PosterBudget = fromSource ? { left: IMPORT_LIMITS.postersPerRun } : null
   let syncDetailBudget = IMPORT_LIMITS.syncDetailPagesPerRun
 
   // The pages of the events new to this pass, opened a few at a time ahead of the loop below — the
@@ -748,7 +652,7 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
         if (!input.sourceId || !existing.event) continue
         let event = extracted
         const incomplete = !locationTextOf(event) || !event.start.time
-        if (input.fullPass && incomplete && worthOpening(event) && syncDetailBudget > 0) {
+        if (incomplete && worthOpening(event) && syncDetailBudget > 0) {
           syncDetailBudget--
           event = await completeFromDetailPage(event, municipality.name, deps)
         }
@@ -759,14 +663,14 @@ export async function storeCandidates(payload: Payload, input: StoreInput, deps:
       // Rejected: left alone for good. Still undecided: kept in step with the source.
       if (existing.status !== 'pending') continue
       // One still waiting with a gap the list doesn't fill (found before its page was read, or the
-      // page couldn't be read then) — completed from its page on a full pass, as a new one would be.
+      // page couldn't be read then) — completed from its page, as a new one would be.
       const gaps = new Set((existing.warnings as string[] | null) ?? [])
       const lacking = !existing.description || gaps.has('time_missing') || LOCATION_WARNINGS.some((w) => gaps.has(w))
       if (opened.has(extracted)) {
         extracted = await opened.get(extracted)!
         const completed = timesOf(extracted, now)
         if (completed) ({ startsAt, endsAt } = completed)
-      } else if (input.fullPass && lacking && worthOpening(extracted) && detailBudget > 0) {
+      } else if (fromSource && lacking && worthOpening(extracted) && detailBudget > 0) {
         detailBudget--
         extracted = await completeFromDetailPage(extracted, municipality.name, deps, posters)
         const completed = timesOf(extracted, now)
@@ -1028,8 +932,8 @@ export async function loadImportContext(
   suspended: boolean
   /** The technical safety net on one run (BillingSettings.maxInputTokensPerRun or the obec's own). */
   maxInputTokensPerRun: number
-  /** Reads with the AI left this licence year (lib/billing/scraping-runs) — none left, no AI. */
-  runsLeft: number
+  /** What's left of the AI credit this licence year, USD (lib/billing/ai-credit) — nothing left, no AI. */
+  creditLeftUsd: number
 } | null> {
   const municipality = await payload
     .findByID({ collection: 'municipalities', id: municipalityId, depth: 0, overrideAccess: true })
@@ -1056,6 +960,6 @@ export async function loadImportContext(
     aiEnabled: municipality.importAiEnabled === true,
     suspended: servicesHeld(municipality.billingStatus),
     maxInputTokensPerRun: (await scrapingLimitsOf(payload, municipality.id)).maxInputTokensPerRun,
-    runsLeft: (await scrapingRunsUsageOf(payload, municipality.id, new Date())).remaining,
+    creditLeftUsd: (await aiCreditOf(payload, municipality.id, new Date())).remainingUsd,
   }
 }
