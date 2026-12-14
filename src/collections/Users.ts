@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type {
   CollectionAfterChangeHook,
   CollectionAfterOperationHook,
+  CollectionBeforeChangeHook,
   CollectionBeforeDeleteHook,
   CollectionBeforeLoginHook,
   CollectionBeforeOperationHook,
@@ -79,8 +80,7 @@ const requireLoginCaptcha: CollectionBeforeOperationHook = async ({ args, operat
   if (operation !== 'login') return args
   const ip = getClientIp(req.headers)
   const token = (req.data as { turnstileToken?: unknown } | undefined)?.turnstileToken
-  if (token === undefined && (await loginFailuresOf(ip)) < LOGIN_FAILURES_BEFORE_CAPTCHA)
-    return args
+  if (token === undefined && (await loginFailuresOf(ip)) < LOGIN_FAILURES_BEFORE_CAPTCHA) return args
   if ((await verifyTurnstile(token, ip, 'login')) === 'failed') {
     throw new APIError(TURNSTILE_REQUIRED_MESSAGE, 428)
   }
@@ -222,29 +222,18 @@ const UNAUDITED_USER_FIELDS = new Set([
 /** Whether the update sets a password — read before the operation, while `data.password` is still
  * the plain field (Payload hashes and drops it on the way in). */
 const notePasswordSet: CollectionBeforeOperationHook = ({ args, operation, context }) => {
-  if (
-    operation === 'update' &&
-    typeof (args as { data?: { password?: unknown } }).data?.password === 'string'
-  ) {
+  if (operation === 'update' && typeof (args as { data?: { password?: unknown } }).data?.password === 'string') {
     context.auditPasswordSet = true
   }
   return args
 }
 
-const auditAccountChange: CollectionAfterChangeHook = ({
-  doc,
-  previousDoc,
-  operation,
-  req,
-  context,
-}) => {
+const auditAccountChange: CollectionAfterChangeHook = ({ doc, previousDoc, operation, req, context }) => {
   if (operation !== 'update' || !req.user || req.payloadAPI !== 'REST') return doc
   const current = doc as Record<string, unknown>
   const previous = (previousDoc ?? {}) as Record<string, unknown>
   const changedFields = Object.keys(current).filter(
-    (key) =>
-      !UNAUDITED_USER_FIELDS.has(key) &&
-      JSON.stringify(current[key]) !== JSON.stringify(previous[key]),
+    (key) => !UNAUDITED_USER_FIELDS.has(key) && JSON.stringify(current[key]) !== JSON.stringify(previous[key]),
   )
   const passwordSet = context.auditPasswordSet === true
   if (changedFields.length === 0 && !passwordSet) return doc
@@ -261,6 +250,14 @@ const auditAccountChange: CollectionAfterChangeHook = ({
     source: req,
   })
   return doc
+}
+
+/** A corrected address starts clean — what Resend said was about the old one. */
+const forgetUndeliverableAddress: CollectionBeforeChangeHook = ({ data, originalDoc, operation }) => {
+  if (operation === 'update' && data.email && originalDoc?.email && data.email !== originalDoc.email) {
+    data.emailUndeliverableAt = null
+  }
+  return data
 }
 
 /** Unlocking an account locked after failed sign-ins — a security decision, on the record. */
@@ -391,6 +388,19 @@ export const Users: CollectionConfig = {
       admin: { readOnly: true, position: 'sidebar', description: 'Kdy byl naposledy odeslán ověřovací kód.' },
     },
     {
+      // Since when Resend delivers nothing to this address (lib/email/deliverability, written straight
+      // on the row by the webhook). The person sees it as a notice in the app.
+      name: 'emailUndeliverableAt',
+      type: 'date',
+      access: { create: () => false, update: () => false },
+      admin: {
+        readOnly: true,
+        position: 'sidebar',
+        description:
+          'Od kdy na adresu nejdou doručit e-maily (neexistuje, nebo je příjemce označil za spam). Zmizí po opravě adresy nebo po odebrání ze seznamu Suppressions v Resendu.',
+      },
+    },
+    {
       // Set once by shared/anonymizeUser — never by a client.
       name: 'anonymizedAt',
       type: 'date',
@@ -419,6 +429,7 @@ export const Users: CollectionConfig = {
     beforeLogin: [refuseAnonymizedLogin, requireAdminSecondFactor],
     beforeOperation: [requireLoginCaptcha, lockPlatformRole, notePasswordSet],
     beforeValidate: [setGeneratedPasswordIfMissing],
+    beforeChange: [forgetUndeliverableAddress],
     beforeDelete: [cleanupUserRelations],
     afterLogin: [logLoginSuccess],
     afterLogout: [logLogout],
