@@ -2,25 +2,18 @@ import type { Payload } from 'payload'
 
 import type { Municipality } from '@/payload-types'
 import { countActiveUsers } from '@/lib/billing/active-users'
-import {
-  cheaperScrapingPackage,
-  getBillingCatalog,
-  isPackageKey,
-  scrapingYearlyPriceOf,
-  tierRangeLabel,
-  type PackageKey,
-} from '@/lib/billing/catalog'
+import { getBillingCatalog, isPackageKey, scrapingYearlyPriceOf, tierRangeLabel, type PackageKey } from '@/lib/billing/catalog'
 import { licenceQuote } from '@/lib/billing/licence-price'
 import { licencePeriodOf } from '@/lib/billing/period'
 import { billingStatusOf, nextBillingStepAt, type BillingStatus } from '@/lib/billing/status'
 import { scrapingLimitsOf } from '@/lib/billing/scraping'
-import { scrapingRunsUsageOf } from '@/lib/billing/scraping-runs'
+import { aiCreditOf, creditPercent } from '@/lib/billing/ai-credit'
 import { countSmsParts, smsHardLimitOf, smsQuotaOf } from '@/lib/billing/sms'
 
 /**
  * What the obec has bought and how much of it it used (Ceník 2027, lib/billing): the yearly licence by
  * the band of its inhabitants (plus the growth band), the SMS package (a yearly quota of parts) and the
- * package for loading events (a number of sources). E-mails come with the licence. The platform sees
+ * package for loading events (an AI credit). E-mails come with the licence. The platform sees
  * the prices and the contract; the obec only its packages and use (withoutPrices).
  */
 export type MunicipalityServices = {
@@ -86,22 +79,16 @@ export type MunicipalityServices = {
   scraping: {
     enabled: boolean
     package: PackageKey
-    maxSources: number
-    enabledSources: number
-    totalSources: number
     maxInputTokensPerRun: number
-    /** Reads with the AI this licence year (lib/billing/scraping-runs): the package's plus top-ups. */
-    runsQuota: number
-    runsUsed: number
-    runsTopup: number
-    /** What the package itself allows (the platform may allow more, at no extra price). */
-    packageMaxSources: number
+    /** How much of this licence year's AI credit is used, in % (lib/billing/ai-credit) — never dollars. */
+    creditUsedPercent: number
+    /** Nothing left: the AI isn't asked any more. */
+    creditUsedUp: boolean
+    /** The obec bought more of it this year. */
+    creditToppedUp: boolean
     yearlyPriceCzk: number | null
     /** The first wave's first year — package S free. */
     freeThisYear: boolean
-    setupFeeCzk: number | null
-    /** A smaller package that would cover its sources — a hint for the platform, never for the obec. */
-    cheaperPackage: PackageKey | null
   }
   /** Licence + the add-ons it has on, a year — none for the obec's own view. */
   yearlyTotalCzk: number | null
@@ -150,20 +137,11 @@ export async function getMunicipalityServices(
     overrideAccess: true,
   })) as BillingDoc
   const period = licencePeriodOf(m, now)
-  const [activeUsers, smsUsed, scraping, runs, sources] = await Promise.all([
+  const [activeUsers, smsUsed, scraping, credit] = await Promise.all([
     countActiveUsers(payload, municipalityId, now),
     countSmsParts(payload, municipalityId, period.start, period.end),
     scrapingLimitsOf(payload, municipalityId, { catalog }),
-    scrapingRunsUsageOf(payload, municipalityId, now, { catalog }),
-    payload.find({
-      collection: 'event-sources',
-      // The obec's and its organizers' — all on its package.
-      where: { municipality: { equals: municipalityId } },
-      select: { enabled: true },
-      depth: 0,
-      pagination: false,
-      overrideAccess: true,
-    }),
+    aiCreditOf(payload, municipalityId, now, { catalog }),
   ])
 
   const tiers = catalog.licenceTiers
@@ -177,7 +155,6 @@ export async function getMunicipalityServices(
   const smsPackage = isPackageKey(m.smsPackage) ? m.smsPackage : 's'
   const smsEnabled = m.smsEnabled === true
   const smsPrice = catalog.smsPackages[smsPackage].yearlyPriceCzk
-  const enabledSources = sources.docs.filter((s) => s.enabled).length
   const scrapingFree = quote.scrapingSFree && scraping.package === 's'
   const scrapingPrice = scrapingFree ? 0 : scrapingYearlyPriceOf(catalog, scraping.package)
 
@@ -228,18 +205,12 @@ export async function getMunicipalityServices(
     scraping: {
       enabled: scraping.enabled,
       package: scraping.package,
-      maxSources: scraping.maxSources,
-      enabledSources,
-      totalSources: sources.docs.length,
       maxInputTokensPerRun: scraping.maxInputTokensPerRun,
-      runsQuota: runs.quota,
-      runsUsed: runs.used,
-      runsTopup: runs.topupRuns,
-      packageMaxSources: catalog.scrapingPackages[scraping.package].maxSources,
+      creditUsedPercent: creditPercent(credit.usedUsd, credit.totalUsd),
+      creditUsedUp: credit.remainingUsd <= 0,
+      creditToppedUp: credit.topupUsd > 0,
       yearlyPriceCzk: scrapingPrice,
       freeThisYear: scrapingFree,
-      setupFeeCzk: catalog.sourceSetupFeeCzk,
-      cheaperPackage: cheaperScrapingPackage(catalog, scraping.package, enabledSources),
     },
     yearlyTotalCzk:
       quote.priceCzk === null ? null : quote.priceCzk + (smsEnabled ? smsPrice : 0) + (scraping.enabled ? scrapingPrice : 0),
@@ -262,6 +233,6 @@ export const withoutPrices = (s: MunicipalityServices): MunicipalityServices => 
     nextTierPending: null,
   },
   sms: { ...s.sms, yearlyPriceCzk: null, overagePriceCzk: null },
-  scraping: { ...s.scraping, yearlyPriceCzk: null, setupFeeCzk: null, cheaperPackage: null },
+  scraping: { ...s.scraping, yearlyPriceCzk: null },
   yearlyTotalCzk: null,
 })

@@ -1,6 +1,7 @@
 import { buildQuery, buildWhereParams, del, get, noteApiChange, patch, post, PayloadApiError } from './client'
 import type { PayloadListResponse } from './client'
 import { IMPORT_LIMITS, type ImportWarning, type SyncNotice } from '@/lib/import/contracts'
+import { MAX_READ_LIMIT } from '@/lib/api/read-bounds'
 import { relationId } from '@/lib/relations'
 
 /** Importing events from obce's websites, files and pasted programs (docs/import-akci-z-webu.md).
@@ -19,7 +20,6 @@ export type ImportSourceRow = {
   id: string
   url: string
   label: string
-  enabled: boolean
   format: string | null
   last_run_at: string | null
   last_success_at: string | null
@@ -27,7 +27,7 @@ export type ImportSourceRow = {
   /** What kind of failure (ImportFetchError code…) — 'robots_disallowed' offers the waiver. */
   last_error_code: string | null
   last_found_count: number | null
-  /** Failed reads in a row — the source switches itself off at IMPORT_LIMITS.failuresBeforePause. */
+  /** Failed reads in a row. */
   consecutive_failures: number
   /** Read past the web's robots.txt — the obec runs it (EventSources.ignoreRobots). */
   ignore_robots: boolean
@@ -42,7 +42,6 @@ export type PayloadSource = {
   id: number
   url: string
   label?: string | null
-  enabled?: boolean | null
   format?: string | null
   lastRunAt?: string | null
   lastSuccessAt?: string | null
@@ -60,7 +59,6 @@ export const mapSource = (s: PayloadSource): ImportSourceRow => ({
   id: String(s.id),
   url: s.url,
   label: s.label || new URL(s.url).hostname,
-  enabled: s.enabled !== false,
   format: s.format ?? null,
   last_run_at: s.lastRunAt ?? null,
   last_success_at: s.lastSuccessAt ?? null,
@@ -79,25 +77,17 @@ const isFresh = (iso: string | null, now: number) =>
 
 /** What the source is up to: being read, waiting for the worker, or neither. A state older than
  * IMPORT_LIMITS.runStaleMinutes is a worker that died midway — it's shown as finished. */
-export function sourceActivity(
-  source: ImportSourceRow,
-  now = Date.now(),
-): 'running' | 'queued' | null {
-  if (!source.enabled) return null
+export function sourceActivity(source: ImportSourceRow, now = Date.now()): 'running' | 'queued' | null {
   if (isFresh(source.running_since, now)) return 'running'
   const queuedAfterLastRun =
-    source.queued_at &&
-    (!source.last_run_at || new Date(source.queued_at) > new Date(source.last_run_at))
+    source.queued_at && (!source.last_run_at || new Date(source.queued_at) > new Date(source.last_run_at))
   return queuedAfterLastRun && isFresh(source.queued_at, now) ? 'queued' : null
 }
 
-export async function listImportSources(
-  municipalityId: string,
-  organizationId?: string | null,
-): Promise<ImportSourceRow[]> {
+export async function listImportSources(municipalityId: string, organizationId?: string | null): Promise<ImportSourceRow[]> {
   const where = buildWhereParams(ownerWhere(municipalityId, organizationId))
   const result = await get<PayloadListResponse<PayloadSource>>(
-    `/event-sources?${where}&${buildQuery({ depth: 0, limit: 50, sort: 'createdAt' })}`,
+    `/event-sources?${where}&${buildQuery({ depth: 0, limit: MAX_READ_LIMIT, sort: 'createdAt' })}`,
   )
   return result.docs.map(mapSource)
 }
@@ -107,25 +97,22 @@ export async function addImportSource(
   url: string,
   { label }: { label?: string } = {},
 ): Promise<ImportSourceRow> {
-  const doc = await post<PayloadSource>('/event-sources', {
-    municipality: Number(municipalityId),
-    url,
-    label: label?.trim() || undefined,
-    // The form asks first: the web is theirs, or its operator lets them take events from it.
-    ownerConsent: true,
-  }, { idempotent: true })
+  const doc = await post<PayloadSource>(
+    '/event-sources',
+    {
+      municipality: Number(municipalityId),
+      url,
+      label: label?.trim() || undefined,
+      // The form asks first: the web is theirs, or its operator lets them take events from it.
+      ownerConsent: true,
+    },
+    { idempotent: true },
+  )
   return mapSource(doc)
 }
 
-export async function setImportSourceEnabled(sourceId: string, enabled: boolean): Promise<void> {
-  await patch(`/event-sources/${sourceId}`, { enabled })
-}
-
-/** The obec runs the web: read it past its robots.txt (and right away), or stop doing so. */
-export async function setImportSourceIgnoreRobots(
-  sourceId: string,
-  ignoreRobots: boolean,
-): Promise<void> {
+/** The obec runs the web: read it past its robots.txt, or stop doing so. */
+export async function setImportSourceIgnoreRobots(sourceId: string, ignoreRobots: boolean): Promise<void> {
   await patch(`/event-sources/${sourceId}`, { ignoreRobots })
 }
 
@@ -138,21 +125,19 @@ export async function runImportSource(sourceId: string): Promise<void> {
 }
 
 /** A pasted program on its way — `jobId` finds how it went (getImportRunByJob). */
-export async function importFromText(
-  municipalityId: string,
-  text: string,
-): Promise<{ jobId: string | null }> {
-  const result = await post<{ jobId?: string | null }>('/import/text', {
-    municipalityId: Number(municipalityId),
-    text,
-  }, { idempotent: true })
+export async function importFromText(municipalityId: string, text: string): Promise<{ jobId: string | null }> {
+  const result = await post<{ jobId?: string | null }>(
+    '/import/text',
+    {
+      municipalityId: Number(municipalityId),
+      text,
+    },
+    { idempotent: true },
+  )
   return { jobId: result?.jobId ?? null }
 }
 
-export async function importFromFile(
-  municipalityId: string,
-  file: File,
-): Promise<{ jobId: string | null }> {
+export async function importFromFile(municipalityId: string, file: File): Promise<{ jobId: string | null }> {
   const form = new FormData()
   form.append('municipalityId', municipalityId)
   form.append('file', file)
@@ -208,14 +193,10 @@ const latestRun = async (where: WhereClause): Promise<ImportRunRow | null> => {
 export const getImportRunByJob = (jobId: string) => latestRun({ jobId: { equals: jobId } })
 
 /** The source's last read — what the panel says once it's done. */
-export const getLatestSourceRun = (sourceId: string) =>
-  latestRun({ source: { equals: sourceId } })
+export const getLatestSourceRun = (sourceId: string) => latestRun({ source: { equals: sourceId } })
 
 /** Pasted programs and files of the owner being read right now — still shown after a reload. */
-export async function listRunningManualImports(
-  municipalityId: string,
-  organizationId?: string | null,
-): Promise<ImportRunRow[]> {
+export async function listRunningManualImports(municipalityId: string, organizationId?: string | null): Promise<ImportRunRow[]> {
   const since = new Date(Date.now() - IMPORT_LIMITS.runStaleMinutes * 60_000).toISOString()
   const result = await get<PayloadListResponse<PayloadRun>>(
     `/import-runs?${buildWhereParams({
@@ -350,23 +331,15 @@ export type ImportApprovalEdits = {
   priceCents: number | null
 }
 
-export async function approveImportCandidate(
-  id: string,
-  edits?: ImportApprovalEdits,
-): Promise<{ eventId: string }> {
+export async function approveImportCandidate(id: string, edits?: ImportApprovalEdits): Promise<{ eventId: string }> {
   const result = await post<{ eventId: number }>(`/import/candidates/${id}/approve`, edits ?? {})
   return { eventId: String(result.eventId) }
 }
 
-export async function approveImportCandidates(
-  ids: string[],
-): Promise<{ id: string; eventId?: string; error?: string }[]> {
-  const result = await post<{ results: { id: number; eventId?: number; error?: string }[] }>(
-    '/import/candidates/approve',
-    {
-      ids: ids.map(Number),
-    },
-  )
+export async function approveImportCandidates(ids: string[]): Promise<{ id: string; eventId?: string; error?: string }[]> {
+  const result = await post<{ results: { id: number; eventId?: number; error?: string }[] }>('/import/candidates/approve', {
+    ids: ids.map(Number),
+  })
   return result.results.map((r) => ({
     id: String(r.id),
     eventId: r.eventId ? String(r.eventId) : undefined,
@@ -405,10 +378,7 @@ type PayloadSyncCandidate = {
   noticedAt?: string | null
 }
 
-export async function listSyncNotices(
-  municipalityId: string,
-  organizationId?: string | null,
-): Promise<ImportSyncRow[]> {
+export async function listSyncNotices(municipalityId: string, organizationId?: string | null): Promise<ImportSyncRow[]> {
   const where = buildWhereParams({
     ...ownerWhere(municipalityId, organizationId),
     status: { equals: 'approved' },
@@ -479,4 +449,3 @@ export async function getImportOverview(): Promise<ImportOverview> {
 export async function setImportAiEnabled(aiEnabled: boolean): Promise<void> {
   await post('/globals/import-settings', { aiEnabled })
 }
-

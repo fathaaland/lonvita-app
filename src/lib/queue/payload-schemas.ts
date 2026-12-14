@@ -18,7 +18,6 @@ import {
   type PasswordResetJobData,
   type RegistrationDigestJobData,
   type ReminderSmsJobData,
-  type ScanEventSourcesJobData,
   type SmsJobData,
 } from './contracts'
 
@@ -105,7 +104,6 @@ const importEvents: Schema<ImportEventsJobData> = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('source'),
     sourceId: id,
-    trigger: z.enum(['daily', 'weekly', 'manual', 'new_source']).optional(),
     requestedBy: id.nullish(),
   }),
   z.object({
@@ -139,9 +137,6 @@ export const JOB_PAYLOAD_SCHEMAS: Record<JobName, z.ZodTypeAny> = {
   [JOB_NAMES.PASSWORD_RESET]: passwordReset,
   [JOB_NAMES.ATTENDANCE_REMINDER]: z.object({ eventId: id }) satisfies Schema<AttendanceReminderJobData>,
   [JOB_NAMES.REGISTRATION_DIGEST]: z.object({ eventId: id, windowStart: z.number() }) satisfies Schema<RegistrationDigestJobData>,
-  [JOB_NAMES.SCAN_EVENT_SOURCES]: z.object({
-    trigger: z.enum(['daily', 'weekly']).optional(),
-  }) satisfies Schema<ScanEventSourcesJobData>,
   [JOB_NAMES.IMPORT_EVENTS]: importEvents,
   // Scheduled sweeps — nothing in the payload is read.
   [JOB_NAMES.CLEANUP_NOTIFICATIONS]: none,

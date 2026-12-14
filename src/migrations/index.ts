@@ -75,6 +75,7 @@ import * as migration_20261207_170000_admin_totp from './20261207_170000_admin_t
 import * as migration_20261207_213718_notification_about_users from './20261207_213718_notification_about_users';
 import * as migration_20261211_150535_package_orders_email_usage from './20261211_150535_package_orders_email_usage';
 import * as migration_20261212_101707_email_undeliverable from './20261212_101707_email_undeliverable';
+import * as migration_20261213_134358_ai_credit from './20261213_134358_ai_credit';
 
 export const migrations = [
   {
@@ -460,6 +461,11 @@ export const migrations = [
   {
     up: migration_20261212_101707_email_undeliverable.up,
     down: migration_20261212_101707_email_undeliverable.down,
-    name: '20261212_101707_email_undeliverable'
+    name: '20261212_101707_email_undeliverable',
+  },
+  {
+    up: migration_20261213_134358_ai_credit.up,
+    down: migration_20261213_134358_ai_credit.down,
+    name: '20261213_134358_ai_credit'
   },
 ];

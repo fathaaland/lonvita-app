@@ -9,12 +9,10 @@ import type {
 import { APIError } from 'payload'
 
 import { scrapingLimitsOf, sourceRefusal } from '@/lib/billing/scraping'
-import { lockRowOrRefuse } from '@/lib/db-lock'
 
 import { canAccessImportRecords, importOwnerFor } from './access/import'
 import { getAdministeredMunicipalityIds } from './access/shared'
 import { auditDeletion, writeAuditLog } from './shared/auditLog'
-import { IMPORT_LIMITS } from '@/lib/import/contracts'
 import { ImportFetchError, normalizeSourceUrl } from '@/lib/import/fetch'
 import { relationId } from '@/lib/relations'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
@@ -31,13 +29,12 @@ const canCreateSource: Access = async ({ req, data }) => {
 /** The client names the obec, the address, a label, and confirms the web is theirs or they may take
  * events from it — the rest is the system's, the owner included: the obec for its admin, their
  * organization for an organizer (importOwnerFor). The address must be a public web address (fetch
- * normalizeSourceUrl), once per owner, and an obec keeps at most IMPORT_LIMITS.sourcesPerMunicipality
- * of them, its organizers' counted in. */
+ * normalizeSourceUrl), once per owner. How many there are isn't limited — reading them is, by the
+ * obec's AI credit (lib/billing/ai-credit). */
 const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operation }) => {
   if (operation !== 'create' || !data) return data
   const raw = typeof data.url === 'string' ? data.url : ''
-  if (!raw.trim() || raw.length > SOURCE_URL_MAX_LENGTH)
-    throw new APIError('Zadejte adresu stránky s akcemi.', 400)
+  if (!raw.trim() || raw.length > SOURCE_URL_MAX_LENGTH) throw new APIError('Zadejte adresu stránky s akcemi.', 400)
   let url: string
   try {
     url = normalizeSourceUrl(raw).toString()
@@ -46,10 +43,7 @@ const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operatio
   }
   // Trusted internal writes (no user — seeds, tests) aren't anyone's word.
   if (req.user && data.ownerConsent !== true) {
-    throw new APIError(
-      'Potvrďte, že web provozujete, nebo že vám jeho provozovatel převzetí akcí dovolil.',
-      400,
-    )
+    throw new APIError('Potvrďte, že web provozujete, nebo že vám jeho provozovatel převzetí akcí dovolil.', 400)
   }
 
   const municipalityId = relationId(data.municipality)
@@ -60,41 +54,22 @@ const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operatio
     : { organization: relationId(data.organization) ? Number(relationId(data.organization)) : null }
   if (!owner) throw new APIError('Zdroje akcí tu přidává admin obce nebo její schválený organizátor.', 403)
 
-  const existing = await req.payload.find({
+  const existing = await req.payload.count({
     collection: 'event-sources',
-    where: { municipality: { equals: municipalityId } },
-    select: { url: true, organization: true },
-    depth: 0,
-    pagination: false,
+    where: {
+      and: [
+        { municipality: { equals: municipalityId } },
+        { url: { equals: url } },
+        owner.organization ? { organization: { equals: owner.organization } } : { organization: { exists: false } },
+      ],
+    },
     overrideAccess: true,
     req,
   })
-  const own = existing.docs.filter((s) => (relationId(s.organization) ?? null) === (owner.organization ? String(owner.organization) : null))
-  if (own.some((s) => s.url === url)) throw new APIError('Tenhle zdroj už máte.', 400)
-  const limit = IMPORT_LIMITS.sourcesPerMunicipality
-  if (existing.docs.length >= limit) {
-    throw new APIError(`Obec může mít nejvýš ${limit} zdrojů akcí.`, 400)
-  }
-  if (owner.organization && own.length >= IMPORT_LIMITS.sourcesPerOrganization) {
-    throw new APIError(`Organizace může mít nejvýš ${IMPORT_LIMITS.sourcesPerOrganization} zdrojů akcí.`, 400)
-  }
-  // The obec's scraping package (lib/billing/scraping) — trusted internal writes (seeds, tests) aside.
-  if (req.user && data.enabled !== false) {
-    // Two admins (or two tabs) adding at once would each count the other's source as not there yet.
-    await lockRowOrRefuse(req, 'municipalities', Number(municipalityId))
-    // The obec's package covers its organizers' sources too — one count for all of them.
-    const enabledNow = await req.payload.count({
-      collection: 'event-sources',
-      where: {
-        and: [{ municipality: { equals: municipalityId } }, { enabled: { equals: true } }],
-      },
-      overrideAccess: true,
-      req,
-    })
-    const refusal = sourceRefusal(
-      await scrapingLimitsOf(req.payload, Number(municipalityId), { req }),
-      enabledNow.totalDocs,
-    )
+  if (existing.totalDocs > 0) throw new APIError('Tenhle zdroj už máte.', 400)
+  // The obec has to have the service (lib/billing/scraping) — trusted internal writes (seeds, tests) aside.
+  if (req.user) {
+    const refusal = sourceRefusal(await scrapingLimitsOf(req.payload, Number(municipalityId), { req }))
     if (refusal) throw new APIError(refusal, 400)
   }
 
@@ -104,10 +79,9 @@ const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operatio
     organization: owner.organization,
     url,
     label: label || new URL(url).hostname.replace(/^www\./, ''),
-    enabled: data.enabled !== false,
     createdBy: req.user?.id ?? null,
     ownerConsentAt: req.user ? new Date().toISOString() : null,
-    // Not read until somebody asks ("Zkontrolovat teď") — nothing in the import runs on its own.
+    // Not read until somebody asks ("Načíst akce") — nothing in the import runs on its own.
     queuedAt: null,
   }
 }
@@ -116,7 +90,7 @@ const prepareSource: CollectionBeforeValidateHook = async ({ data, req, operatio
 const ROBOTS_ERROR_CODES = new Set(['robots_disallowed', 'robots_unavailable'])
 
 /** Who let the import past the web's robots.txt, and when — set with the switch, cleared with it.
- * Neither that nor switching a source back on reads it: only "Zkontrolovat teď" does. */
+ * That doesn't read it: only "Načíst akce" does. */
 const recordSourceChange: CollectionBeforeChangeHook = async ({ data, originalDoc, operation, req }) => {
   if (operation !== 'update' || !data) return data
   const now = new Date().toISOString()
@@ -132,10 +106,7 @@ const recordSourceChange: CollectionBeforeChangeHook = async ({ data, originalDo
     req.user.role !== 'admin' &&
     !ROBOTS_ERROR_CODES.has(originalDoc?.lastErrorCode ?? '')
   ) {
-    throw new APIError(
-      'Výjimku z robots.txt jde zapnout jen u zdroje, který robots.txt zablokoval.',
-      400,
-    )
+    throw new APIError('Výjimku z robots.txt jde zapnout jen u zdroje, který robots.txt zablokoval.', 400)
   }
   // Only the obec vouches for running a web (its own) — an organizer's say-so isn't enough to read
   // past a site's robots.txt.
@@ -145,38 +116,15 @@ const recordSourceChange: CollectionBeforeChangeHook = async ({ data, originalDo
       throw new APIError('Výjimku z robots.txt může zapnout jen správce obce pro web obce.', 403)
     }
   }
-  const enabled = Boolean(data.enabled ?? originalDoc?.enabled)
-  const switchedOn = enabled && !originalDoc?.enabled
-  // Switching one back on counts against the package like adding one (the system's own writes aside).
-  if (switchedOn && req.user) {
-    const municipalityId = Number(relationId(originalDoc?.municipality))
-    await lockRowOrRefuse(req, 'municipalities', municipalityId)
-    const others = await req.payload.count({
-      collection: 'event-sources',
-      where: {
-        and: [
-          { municipality: { equals: municipalityId } },
-          { enabled: { equals: true } },
-          { id: { not_equals: originalDoc?.id } },
-        ],
-      },
-      overrideAccess: true,
-      req,
-    })
-    const refusal = sourceRefusal(await scrapingLimitsOf(req.payload, municipalityId, { req }), others.totalDocs)
-    if (refusal) throw new APIError(refusal, 400)
-  }
   return {
     ...data,
-    ...(waiverChanged
-      ? { ignoreRobotsAt: waived ? now : null, ignoreRobotsBy: waived ? (req.user?.id ?? null) : null }
-      : {}),
+    ...(waiverChanged ? { ignoreRobotsAt: waived ? now : null, ignoreRobotsBy: waived ? (req.user?.id ?? null) : null } : {}),
   }
 }
 
-/** One source at a time through the API — a bulk update by `where` would check each against the
- * package on its own, none seeing the others switched on in the same request. The panel only ever
- * changes one; a platform admin and the system's own writes may still change many. */
+/** One source at a time through the API: letting the import past a web's robots.txt is somebody's word
+ * about that one web, not about everything a `where` happens to match. The panel only ever changes
+ * one; a platform admin and the system's own writes may still change many. */
 const refuseBulkUpdate: CollectionBeforeOperationHook = async ({ args, operation, req }) => {
   if (operation !== 'update') return args
   const { id, overrideAccess } = args as { id?: number | string; overrideAccess?: boolean }
@@ -187,7 +135,7 @@ const refuseBulkUpdate: CollectionBeforeOperationHook = async ({ args, operation
 }
 
 /** Who added a source, and who let it past its web's robots.txt — kept in the audit log. Reading it
- * is left to its owner ("Zkontrolovat teď"): nothing in the import runs on its own. */
+ * is left to its owner ("Načíst akce"): nothing in the import runs on its own. */
 const auditSourceChange: CollectionAfterChangeHook = async ({ doc, operation, previousDoc, req }) => {
   if (operation === 'update' && Boolean(doc.ignoreRobots) !== Boolean(previousDoc?.ignoreRobots)) {
     // The owner's word that they run the web (the obec, or the organizer's organization) — kept with who gave it.
@@ -226,9 +174,10 @@ const hiddenSystemField = {
 /**
  * A page events are read from — the obec's own web calendar, the cultural centre's program, a public
  * Google Calendar — kept by an obec, looked after by its admins, or by one of its organizers for
- * their organization (access/import); either way within the obec's scraping package. The
- * worker reads it only when its owner asks ("Zkontrolovat teď" — never on a schedule); what it finds waits for the owner in EventImportCandidates, and events already taken over
- * from it are kept in step with it (lib/import/sync).
+ * their organization (access/import) — as many as they like. The worker reads it only when its owner
+ * asks ("Načíst akce" — never on a schedule), on the obec's AI credit; what it finds waits for the
+ * owner in EventImportCandidates, and events already taken over from it are kept in step with it
+ * (lib/import/sync).
  */
 export const EventSources: CollectionConfig = {
   slug: 'event-sources',
@@ -238,9 +187,8 @@ export const EventSources: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'label',
-    defaultColumns: ['label', 'municipality', 'organization', 'enabled', 'lastRunAt', 'lastError'],
-    description:
-      "Web pages and calendars an obec's (or its organizers') events are imported from (docs/import-akci-z-webu.md).",
+    defaultColumns: ['label', 'municipality', 'organization', 'lastRunAt', 'lastError'],
+    description: "Web pages and calendars an obec's (or its organizers') events are imported from (docs/import-akci-z-webu.md).",
   },
   access: {
     read: canAccessImportRecords,
@@ -276,7 +224,6 @@ export const EventSources: CollectionConfig = {
       access: { update: () => false },
     },
     { name: 'label', type: 'text', maxLength: 120 },
-    { name: 'enabled', type: 'checkbox', defaultValue: true },
     {
       name: 'createdBy',
       type: 'relationship',
@@ -332,7 +279,7 @@ export const EventSources: CollectionConfig = {
     },
     { name: 'lastRunAt', type: 'date', access: systemField, admin: { position: 'sidebar' } },
     {
-      // A read asked for (a new source, "Projít teď", switched back on) and not started yet.
+      // A read asked for ("Načíst akce") and not started yet.
       name: 'queuedAt',
       type: 'date',
       access: systemField,
@@ -363,21 +310,11 @@ export const EventSources: CollectionConfig = {
       access: systemField,
       admin: { position: 'sidebar' },
     },
-    {
-      // A fingerprint of the dated lines last read — a page changed elsewhere isn't sent to the AI again.
-      name: 'lastContentHash',
-      type: 'text',
-      access: hiddenSystemField,
-      admin: { hidden: true },
-    },
-    {
-      // What the server said identifies the version last read (ETag, Last-Modified) — asked back,
-      // an unchanged page isn't even downloaded (lib/import/pipeline readUrl).
-      name: 'etag',
-      type: 'text',
-      access: hiddenSystemField,
-      admin: { hidden: true },
-    },
+    // From when sources were read on a schedule: the on/off switch, and what told an unchanged page.
+    // Unused — nothing reads them; dropped by a later migration (code first, migration second).
+    { name: 'enabled', type: 'checkbox', defaultValue: true, access: hiddenSystemField, admin: { hidden: true } },
+    { name: 'lastContentHash', type: 'text', access: hiddenSystemField, admin: { hidden: true } },
+    { name: 'etag', type: 'text', access: hiddenSystemField, admin: { hidden: true } },
     { name: 'lastModified', type: 'text', access: hiddenSystemField, admin: { hidden: true } },
   ],
   hooks: {

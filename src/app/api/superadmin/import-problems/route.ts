@@ -16,7 +16,6 @@ export type ImportProblemRow = {
   url: string
   municipalityId: number | null
   municipalityName: string | null
-  enabled: boolean
   format: string | null
   lastRunAt: string | null
   lastSuccessAt: string | null
@@ -54,7 +53,6 @@ export async function GET(request: Request) {
           label: true,
           url: true,
           municipality: true,
-          enabled: true,
           format: true,
           lastRunAt: true,
           lastSuccessAt: true,
@@ -101,7 +99,6 @@ export async function GET(request: Request) {
         url: s.url,
         municipalityId,
         municipalityName: municipalityId ? (names.get(municipalityId) ?? null) : null,
-        enabled: s.enabled !== false,
         format: s.format ?? null,
         lastRunAt: s.lastRunAt ?? null,
         lastSuccessAt: s.lastSuccessAt ?? null,
