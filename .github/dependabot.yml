@@ -26,8 +26,11 @@ updates:
       # Payload on its own PR: a new version may change the schema and need a migration.
       payload:
         patterns: ['payload', '@payloadcms/*']
+      # Without the exclusion @payloadcms/* landed here and `payload` alone in its group — Payload
+      # refuses to start with mixed versions (PR #77, #78).
       minor-and-patch:
         update-types: [minor, patch]
+        exclude-patterns: ['payload', '@payloadcms/*']
   - package-ecosystem: github-actions
     directory: /
     schedule:
