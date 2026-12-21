@@ -63,6 +63,14 @@ function normalizeRecipients(to: string | string[]): string[] {
   return Array.isArray(to) ? to : [to]
 }
 
+/**
+ * A rejected address or content says the same thing on every try, so the job is given up at once. An
+ * invalid API key also comes as `validation_error` ("API key is invalid"), but nothing is wrong with
+ * the e-mail: it goes through once the key is replaced, so it keeps its tries.
+ */
+const isRejectedForGood = (error: { name: string; message: string; statusCode?: number | null }): boolean =>
+  error.name === 'validation_error' && error.statusCode !== 401 && !/\bapi key\b/i.test(error.message)
+
 export const processEmailJob = async (payload: EmailJobData, context?: QueueJobContext): Promise<EmailJobResult> => {
   const { to, subject, body, replyTo, from, headers } = payload
   const recipients = normalizeRecipients(to)
@@ -128,9 +136,8 @@ export const processEmailJob = async (payload: EmailJobData, context?: QueueJobC
       providerError: error.message,
       providerErrorName: error.name,
     })
-    // A rejected address (a reserved test domain like example.com, a malformed one) says the same
-    // thing on every try — the queue gives the job up at once instead of repeating it.
-    if (error.name === 'validation_error') throw new UnrecoverableError(`Resend error: ${error.message}`)
+    // E.g. a reserved test domain like example.com, or a malformed address.
+    if (isRejectedForGood(error)) throw new UnrecoverableError(`Resend error: ${error.message}`)
     throw new Error(`Resend error: ${error.message}`)
   }
 
@@ -243,7 +250,7 @@ export const processEmailBatchJob = async (
       providerError: error?.message,
       providerErrorName: error?.name,
     })
-    if (error?.name === 'validation_error') throw new UnrecoverableError(`Resend error: ${error.message}`)
+    if (error && isRejectedForGood(error)) throw new UnrecoverableError(`Resend error: ${error.message}`)
     throw new Error(`Resend error: ${error?.message ?? 'no response data'}`)
   }
 
