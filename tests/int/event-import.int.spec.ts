@@ -55,6 +55,7 @@ import type { User } from '@/payload-types'
 
 import { processImportEventsJob } from '../../worker/src/processors/import-events.processor'
 import { ImportAiError, ImportAiUnavailableError, MISCONFIGURED_MESSAGE } from '@/lib/import/ai'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 const STAMP = Date.now()
 const today = pragueToday()
@@ -2114,6 +2115,7 @@ describe('Import — candidates, approval and access', () => {
       data: { user: organizer.id, fullName: 'Kavárník', municipality: obec.id },
       overrideAccess: true,
     })
+    await acceptOrganizerTerms(payload, organizer.id)
     // Created with the organizer role in the obec (Organizations grantOrganizerRole).
     const cafe = await payload.create({
       collection: 'organizations',

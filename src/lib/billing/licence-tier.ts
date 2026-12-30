@@ -2,6 +2,7 @@ import type { Payload } from 'payload'
 
 import { recordAuditLog } from '@/collections/shared/auditLog'
 import { escapeHtml, getMunicipalityAdminUserIds, sendNotificationToMany } from '@/collections/shared/notify'
+import { pragueWallTimeToIso } from '@/lib/import/time'
 import { logger, serializeError } from '@/lib/logger'
 
 import { listActiveUserSnapshots } from './active-users'
@@ -15,9 +16,11 @@ import { licencePeriodOf, pragueMonthKey } from './period'
  *   inhabitants entered mid-year counts from the next year.
  * - Growth band: active users (lib/billing/active-users) up to activeUsersIncludedPercent of the
  *   inhabitants are in the price. Evaluated each autumn from the end-of-September and end-of-October
- *   snapshots: over it, the next licence year is one band higher than this one (never more than one a
- *   year; its price capped at growthCapCzk); not over it, back to the band by size. Never below the band
- *   by size, never during the year, never back. A raise is only a proposal until a superadmin approves
+ *   snapshots: over it, the next licence year is one band above the band by size (its price capped at
+ *   growthCapCzk); not over it, the band by size.
+ * - The contract (smlouva čl. 6.11): a band never moves by more than one a year, up or down, whatever the
+ *   reason — an obec whose size jumped two bands gets there in two years — and a raise counts only if
+ *   the obec was told in time (announceBy). Never during the year. A raise is only a proposal until a superadmin approves
  *   it (decideGrowthBand) — fake accounts in a self-chosen home obec mustn't raise its price on their
  *   own; only then is the obec told. Not approved by the year's start, the band stays as it was.
  *   Decided only once both snapshots are in (one alone is too easy to skew), from the two months
@@ -28,6 +31,16 @@ import { licencePeriodOf, pragueMonthKey } from './period'
  */
 
 export type TierReviewResult = { fixed: number; evaluated: number; raised: number; failed: number }
+
+/** The last moment the obec may be told of a raise for the licence year starting at `start` — the 15th of
+ * the month it's decided in, for a calendar year 15. 11. (smlouva čl. 6.11: by then and at least 30 days ahead). */
+export function announceBy(start: Date): Date {
+  const { fromMonth } = growthEvaluationOf(pragueMonthKey(start))
+  return new Date(pragueWallTimeToIso(`${fromMonth}-16`, null))
+}
+
+/** `tier` no more than one band from `current`. */
+const withinOneBand = (tier: number, current: number): number => Math.min(current + 1, Math.max(current - 1, tier))
 
 /** How many months before the next licence year the growth band is decided — for a calendar year
  * in November, from the snapshots of the end of September and October (taken 1. 10. and 1. 11.). */
@@ -96,14 +109,25 @@ export async function reviewLicenceTiers(payload: Payload, now: Date = new Date(
       await reviewOne(payload, catalog, m, now, result)
     } catch (error) {
       result.failed++
-      logger.error('Licence tier review failed', { event: 'billing.tier_review_failed', municipalityId: m.id, ...serializeError(error) })
+      logger.error('Licence tier review failed', {
+        event: 'billing.tier_review_failed',
+        municipalityId: m.id,
+        ...serializeError(error),
+      })
     }
   }
-  if (result.fixed || result.evaluated || result.failed) logger.info('Licence tiers reviewed', { event: 'billing.tiers_reviewed', ...result })
+  if (result.fixed || result.evaluated || result.failed)
+    logger.info('Licence tiers reviewed', { event: 'billing.tiers_reviewed', ...result })
   return result
 }
 
-async function reviewOne(payload: Payload, catalog: BillingCatalog, m: TierDoc, now: Date, result: TierReviewResult): Promise<void> {
+async function reviewOne(
+  payload: Payload,
+  catalog: BillingCatalog,
+  m: TierDoc,
+  now: Date,
+  result: TierReviewResult,
+): Promise<void> {
   // The contract's own terms, or a licence nobody renewed — nothing for the job to decide.
   if (m.licenceTier != null || m.licenceCustomYearlyCzk != null) return
   if (typeof m.population !== 'number') return
@@ -120,14 +144,15 @@ async function reviewOne(payload: Payload, catalog: BillingCatalog, m: TierDoc, 
   if (m.licenceBilledTierPeriod !== period.key || current == null) {
     const decidedFor = m.licenceNextTierPeriod === period.key && m.licenceNextTier != null
     const approved = decidedFor && (m.licenceNextTierApproval ?? 'approved') === 'approved'
-    const decided = approved ? m.licenceNextTier! : decidedFor ? Math.min(m.licenceNextTier!, current ?? base) : base
+    // The first year is by size; after it a raise the obec wasn't told of never counts.
+    const decided = approved ? m.licenceNextTier! : Math.min(decidedFor ? m.licenceNextTier! : base, current ?? base)
     if (decidedFor && !approved) {
-      logger.warn('Growth band not approved by the licence year\'s start — the band stays', {
+      logger.warn("Growth band not approved by the licence year's start — the band stays", {
         event: 'billing.licence_tier_unapproved',
         municipalityId: m.id,
       })
     }
-    current = Math.min(top, Math.max(base, decided))
+    current = Math.min(top, current == null ? base : withinOneBand(decided, current))
     await payload.update({
       collection: 'municipalities',
       id: m.id,
@@ -156,8 +181,16 @@ async function reviewOne(payload: Payload, catalog: BillingCatalog, m: TierDoc, 
 
   const included = Math.floor((m.population * catalog.activeUsersIncludedPercent) / 100)
   const over = average > included
-  const nextTier = over ? Math.min(top, current + 1) : base
+  const nextTier = withinOneBand(over ? Math.min(top, base + 1) : base, current)
   const raised = nextTier > current
+  // Too late to tell the obec — the band stays for another year.
+  if (raised && now >= announceBy(next.start)) {
+    logger.warn('Licence band not raised — the time to announce it has passed', {
+      event: 'billing.licence_tier_announcement_missed',
+      municipalityId: m.id,
+    })
+    return
+  }
   await payload.update({
     collection: 'municipalities',
     id: m.id,
@@ -183,13 +216,16 @@ async function reviewOne(payload: Payload, catalog: BillingCatalog, m: TierDoc, 
   if (raised) {
     result.raised++
     // The platform decides (decideGrowthBand); the obec hears nothing until then.
-    logger.warn(`Growth band proposed: licence band ${current} → ${nextTier} from the next licence year (${average} active users, ${included} included) — awaiting approval`, {
-      event: 'billing.licence_tier_raised',
-      municipalityId: m.id,
-    })
+    logger.warn(
+      `Growth band proposed: licence band ${current} → ${nextTier} from the next licence year (${average} active users, ${included} included) — awaiting approval`,
+      {
+        event: 'billing.licence_tier_raised',
+        municipalityId: m.id,
+      },
+    )
     return
   }
-  await announceNextTier(payload, catalog, m.id, { current, nextTier, average, included, from: next.start })
+  await announceNextTier(payload, catalog, m.id, { current, nextTier, base, average, included, from: next.start })
 }
 
 /** The obec sees no prices — only what changes and why. */
@@ -197,18 +233,30 @@ async function announceNextTier(
   payload: Payload,
   catalog: BillingCatalog,
   municipalityId: number,
-  { current, nextTier, average, included, from: start }: { current: number; nextTier: number; average: number; included: number; from: Date },
+  {
+    current,
+    nextTier,
+    base,
+    average,
+    included,
+    from: start,
+  }: { current: number; nextTier: number; base: number; average: number; included: number; from: Date },
 ): Promise<void> {
   const tiers = catalog.licenceTiers
   const raised = nextTier > current
   const from = start.toLocaleDateString('cs-CZ', { timeZone: 'Europe/Prague' })
-  const title = raised ? 'Od dalšího období vyšší licenční pásmo' : 'Od dalšího období zpět pásmo podle velikosti obce'
-  const message = raised
-    ? `Průměrný počet aktivních uživatelů obce na konci posledních dvou měsíců (${average}) přesáhl ${catalog.activeUsersIncludedPercent} % ` +
-      `obyvatel, které jsou v ceně licence (${included}). Od ${from} bude obec v pásmu pro ${tierRangeLabel(tiers, nextTier)} obyvatel, ` +
-      'o jedno výš než teď. Uživatelé se nijak neomezují. Novou cenu vám pošle provozovatel Lonvity.'
-    : `Počet aktivních uživatelů obce (${average}) je opět v ceně licence (${included}). ` +
-      `Od ${from} bude obec v pásmu podle své velikosti (${tierRangeLabel(tiers, nextTier)} obyvatel).`
+  const band = tierRangeLabel(tiers, nextTier)
+  const title = raised ? 'Od dalšího období vyšší licenční pásmo' : 'Od dalšího období nižší licenční pásmo'
+  const message =
+    raised && nextTier <= base
+      ? `Počet obyvatel obce odpovídá vyššímu licenčnímu pásmu. Od ${from} bude obec v pásmu pro ${band} obyvatel, ` +
+        'o jedno výš než teď. Novou cenu vám pošle provozovatel Lonvity.'
+      : raised
+        ? `Průměrný počet aktivních uživatelů obce na konci posledních dvou měsíců (${average}) přesáhl ${catalog.activeUsersIncludedPercent} % ` +
+          `obyvatel, které jsou v ceně licence (${included}). Od ${from} bude obec v pásmu pro ${band} obyvatel, ` +
+          'o jedno výš než teď. Uživatelé se nijak neomezují. Novou cenu vám pošle provozovatel Lonvity.'
+        : `Od ${from} bude obec v pásmu pro ${band} obyvatel, o jedno níž než teď — podle počtu obyvatel a aktivních uživatelů ` +
+          `(${average}, v ceně licence jich je ${included}).`
   await sendNotificationToMany(payload, await getMunicipalityAdminUserIds(payload, municipalityId), {
     category: 'obec_billing',
     title,
@@ -242,6 +290,9 @@ export async function decideGrowthBand(
   const period = licencePeriodOf(m, now)
   const next = licencePeriodOf({ ...m, licencePaidUntil: null }, period.paidEnd)
   if (m.licenceNextTierPeriod !== next.key) return { ok: false, error: 'Návrh pásma se týká období, které už začalo.' }
+  if (decision === 'approve' && now >= announceBy(next.start)) {
+    return { ok: false, error: 'Lhůta pro oznámení vyššího pásma obci už uplynula — obec zůstane v dosavadním pásmu.' }
+  }
 
   await payload.update({
     collection: 'municipalities',
@@ -264,6 +315,7 @@ export async function decideGrowthBand(
     await announceNextTier(payload, catalog, municipalityId, {
       current,
       nextTier: m.licenceNextTier,
+      base: tierForPopulation(catalog.licenceTiers, m.population),
       average: m.licenceNextTierUsers ?? 0,
       included,
       from: next.start,

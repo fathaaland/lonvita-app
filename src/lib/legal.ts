@@ -12,7 +12,24 @@ export const LEGAL_ENTITY = {
   privacyEmail: 'info@lonvita.cz',
 } as const
 
+/** The privacy policy's version. */
 export const LEGAL_DOCUMENT_VERSION = '1.3'
+
+/**
+ * The version of the terms of use (content/terms-of-use) — what a new `platform_terms` consent says
+ * the person agreed to. Raise it with every change of the text. '1.0' in older rows is the short text
+ * before the full terms.
+ */
+export const TERMS_VERSION = '2.0'
+export const TERMS_EFFECTIVE_FROM = '1. 1. 2027'
+
+/** The version of the processing terms (content/processing-terms) an organizer accepts. */
+export const PROCESSING_TERMS_VERSION = '1.0'
+export const PROCESSING_TERMS_EFFECTIVE_FROM = '1. 1. 2027'
+
+/** The documents an e-mail can carry in full (lib/legal-html) — the confirmation of what was accepted. */
+export const LEGAL_ATTACHMENTS = ['terms', 'processing_terms'] as const
+export type LegalAttachment = (typeof LEGAL_ATTACHMENTS)[number]
 
 export const legalIsDraft = Object.values(LEGAL_ENTITY).some((value) => value.startsWith('[DOPLNIT'))
 
@@ -29,11 +46,28 @@ export const legalIsDraft = Object.values(LEGAL_ENTITY).some((value) => value.st
  */
 export const PROCESSORS: { name: string; purpose: string; where: string; transfer?: string }[] = [
   { name: 'Vercel Inc.', purpose: 'provoz webové aplikace', where: 'EU (Frankfurt)' },
-  { name: 'Railway Corp.', purpose: 'provoz úloh na pozadí (e-maily, SMS, mazání dat, zálohy databáze)', where: 'EU (Nizozemsko)' },
-  { name: 'Upstash, Inc.', purpose: 'fronta úloh — po dobu odeslání drží e-mailové a SMS zprávy včetně adresy a telefonního čísla', where: 'EU (Frankfurt)' },
+  {
+    name: 'Railway Corp.',
+    purpose: 'provoz úloh na pozadí (e-maily, SMS, mazání dat, zálohy databáze)',
+    where: 'EU (Nizozemsko)',
+  },
+  {
+    name: 'Upstash, Inc.',
+    purpose: 'fronta úloh — po dobu odeslání drží e-mailové a SMS zprávy včetně adresy a telefonního čísla',
+    where: 'EU (Frankfurt)',
+  },
   { name: 'Neon, Inc.', purpose: 'databáze', where: 'EU (Frankfurt)' },
-  { name: 'Cloudflare, Inc.', purpose: 'úložiště fotografií, souborů, šifrovaných záloh databáze a neměnné kopie záznamů o činnosti; ochrana formulářů (Turnstile)', where: 'USA / EU' },
-  { name: 'Functional Software, Inc. (Sentry)', purpose: 'hlášení chyb aplikace — bez osobních údajů, ty se před odesláním odstraňují', where: 'EU (Německo)' },
+  {
+    name: 'Cloudflare, Inc.',
+    purpose:
+      'úložiště fotografií, souborů, šifrovaných záloh databáze a neměnné kopie záznamů o činnosti; ochrana formulářů (Turnstile)',
+    where: 'USA / EU',
+  },
+  {
+    name: 'Functional Software, Inc. (Sentry)',
+    purpose: 'hlášení chyb aplikace — bez osobních údajů, ty se před odesláním odstraňují',
+    where: 'EU (Německo)',
+  },
   {
     name: 'Resend, Inc.',
     purpose: 'odesílání e-mailů',

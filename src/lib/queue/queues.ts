@@ -5,7 +5,15 @@ import { Queue } from 'bullmq'
 import { getCorrelationId } from '@/lib/logger/correlation'
 import { currentJobTrace, type JobTrace } from './trace'
 
-import { EMAIL_BATCH_MAX, EMAIL_QUEUE_NAME, HEAVY_QUEUE_NAME, JOB_NAMES, JOB_VERSION, QUEUE_NAME, SMS_QUEUE_NAME } from './contracts'
+import {
+  EMAIL_BATCH_MAX,
+  EMAIL_QUEUE_NAME,
+  HEAVY_QUEUE_NAME,
+  JOB_NAMES,
+  JOB_VERSION,
+  QUEUE_NAME,
+  SMS_QUEUE_NAME,
+} from './contracts'
 import { deliveryJobOptions, queueOptions } from './options'
 
 import type { DeduplicationOptions, DefaultJobOptions } from 'bullmq'
@@ -17,6 +25,7 @@ import type {
   EventCancelledJobData,
   EventUpdatedJobData,
   ExportReadyJobData,
+  ResidentMessageJobData,
   FeedbackRequestJobData,
   GenerateExportJobData,
   ImportEventsJobData,
@@ -90,7 +99,12 @@ export const BULK_PRIORITY = 10
 
 const enqueueJob = (job: QueueJobEnvelope, options?: EnqueueOptions, queue: AppQueue = getQueue()) => {
   const trace = options?.trace ?? currentJobTrace()
-  const traced = { ...job, v: options?.jobVersion ?? job.v ?? JOB_VERSION, correlationId: options?.correlationId ?? getCorrelationId(), ...(trace ? { trace } : {}) }
+  const traced = {
+    ...job,
+    v: options?.jobVersion ?? job.v ?? JOB_VERSION,
+    correlationId: options?.correlationId ?? getCorrelationId(),
+    ...(trace ? { trace } : {}),
+  }
 
   return withTimeout(
     queue.add(job.jobType, traced, {
@@ -171,7 +185,14 @@ export const planEmailBatches = (
     const batch = slice.map(({ id, ...own }) => ({ ...own, ...(jobIdPrefix ? { key: `${jobIdPrefix}-email-${id}` } : {}) }))
     return {
       data: { ...content, recipients: batch },
-      ...(jobIdPrefix ? { jobId: emailBatchJobId(jobIdPrefix, batch.map((r) => r.key!)) } : {}),
+      ...(jobIdPrefix
+        ? {
+            jobId: emailBatchJobId(
+              jobIdPrefix,
+              batch.map((r) => r.key!),
+            ),
+          }
+        : {}),
     }
   })
 
@@ -192,6 +213,10 @@ export async function enqueueFeedbackRequest(data: FeedbackRequestJobData, optio
 
 export async function enqueueGenerateExport(data: GenerateExportJobData, options?: EnqueueOptions) {
   return enqueueJob({ jobType: JOB_NAMES.GENERATE_EXPORT, payload: data }, options, getHeavyQueue())
+}
+
+export async function enqueueResidentMessage(data: ResidentMessageJobData, options?: EnqueueOptions) {
+  return enqueueJob({ jobType: JOB_NAMES.RESIDENT_MESSAGE, payload: data }, options)
 }
 
 export async function enqueueExportReady(data: ExportReadyJobData, options?: EnqueueOptions) {
@@ -238,7 +263,6 @@ export async function enqueueComplianceCheck(options?: EnqueueOptions) {
     { deduplication: { id: 'compliance-check-manual', ttl: 60_000 }, ...options },
   )
 }
-
 
 export async function enqueueRegistrationDigest(data: RegistrationDigestJobData, options?: EnqueueOptions) {
   return enqueueJob({ jobType: JOB_NAMES.REGISTRATION_DIGEST, payload: data }, options)

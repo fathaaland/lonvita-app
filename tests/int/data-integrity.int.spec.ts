@@ -7,6 +7,7 @@ import { describe, it, beforeAll, afterAll, expect, vi } from 'vitest'
 
 import { MULTI_DAY_END_MESSAGE } from '@/lib/date'
 import { PHONE_TAKEN_MESSAGE } from '@/lib/phone'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 let payload: Payload
 
@@ -27,6 +28,7 @@ const createUser = async (name: string): Promise<TestUser> => {
     overrideAccess: true,
   })) as TestUser
   users.push(user)
+  await acceptOrganizerTerms(payload, user.id)
   return user
 }
 
@@ -40,7 +42,13 @@ const createProfile = (user: TestUser, municipality?: { id: number }) =>
 const createMunicipality = async (name: string) => {
   const municipality = await payload.create({
     collection: 'municipalities',
-    data: { name: `Integrity ${name} ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+    data: {
+      name: `Integrity ${name} ${STAMP}`,
+      rulesForCreation: 'approved_organizers',
+      lat: 49.5661,
+      lng: 15.9403,
+      eventRadiusKm: 15,
+    },
     overrideAccess: true,
   })
   municipalityIds.push(municipality.id)
@@ -82,11 +90,13 @@ beforeAll(async () => {
 afterAll(async () => {
   const userIds = users.map((u) => u.id)
   for (const id of municipalityIds) {
-    await payload.db.updateMany({
-      collection: 'events',
-      where: { municipality: { equals: id } },
-      data: { status: 'cancelled' },
-    }).catch(() => {})
+    await payload.db
+      .updateMany({
+        collection: 'events',
+        where: { municipality: { equals: id } },
+        data: { status: 'cancelled' },
+      })
+      .catch(() => {})
     await payload.delete({ collection: 'municipalities', id, overrideAccess: true }).catch(() => {})
   }
   await payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
@@ -182,7 +192,9 @@ describe('An obec admin appointed after an organizer asked', () => {
     })
     const roles = await payload.count({
       collection: 'user-roles',
-      where: { and: [{ user: { equals: applicant.id } }, { municipality: { equals: obec.id } }, { role: { equals: 'organizer' } }] },
+      where: {
+        and: [{ user: { equals: applicant.id } }, { municipality: { equals: obec.id } }, { role: { equals: 'organizer' } }],
+      },
       overrideAccess: true,
     })
     expect(roles.totalDocs).toBe(1)
@@ -318,7 +330,11 @@ describe('Deleting takes what belongs to it along', () => {
   })
 
   it('an obec takes its events, roles and organizations along; residents keep their accounts', async () => {
-    await payload.db.updateMany({ collection: 'events', where: { municipality: { equals: obec.id } }, data: { status: 'cancelled' } })
+    await payload.db.updateMany({
+      collection: 'events',
+      where: { municipality: { equals: obec.id } },
+      data: { status: 'cancelled' },
+    })
 
     await payload.delete({ collection: 'municipalities', id: obec.id, overrideAccess: true })
 

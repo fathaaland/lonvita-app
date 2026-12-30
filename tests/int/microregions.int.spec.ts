@@ -6,6 +6,7 @@ import { describe, it, beforeAll, afterAll, expect } from 'vitest'
 
 import { inSameRegion, regionMunicipalityIds } from '@/lib/microregions'
 import { municipalityOrganizationIds } from '@/collections/Organizations'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 // Mikroregion: obce sharing one view — each other's events, volunteers and co-organizing; everything
 // else stays with the obec. One region per obec; an obec without one stands alone.
@@ -46,11 +47,7 @@ describe('Mikroregiony', () => {
       overrideAccess: true,
     })
 
-  const makeUser = async (
-    name: string,
-    municipality: { id: number },
-    profile: Record<string, unknown> = {},
-  ) => {
+  const makeUser = async (name: string, municipality: { id: number }, profile: Record<string, unknown> = {}) => {
     const user = (await payload.create({
       collection: 'users',
       data: { email: `region-${name}-${STAMP}@test.local`, password: 'test1234', role: 'user' },
@@ -68,6 +65,7 @@ describe('Mikroregiony', () => {
       overrideAccess: true,
     })
     users.push(user)
+    await acceptOrganizerTerms(payload, user.id)
     return user
   }
 
@@ -80,11 +78,7 @@ describe('Mikroregiony', () => {
       volunteerContactEmail: `region-${name}-contact-${STAMP}@test.local`,
     })
 
-  const grant = (
-    user: TestUser,
-    municipality: { id: number },
-    role: 'municipality_admin' | 'organizer',
-  ) =>
+  const grant = (user: TestUser, municipality: { id: number }, role: 'municipality_admin' | 'organizer') =>
     payload.create({
       collection: 'user-roles',
       data: { user: user.id, municipality: municipality.id, role, volunteerAccess: true },
@@ -230,28 +224,16 @@ describe('Mikroregiony', () => {
         overrideAccess: true,
       })
       .catch(() => {})
-    await payload
-      .delete({ collection: 'profiles', where: { user: { in: userIds } }, overrideAccess: true })
-      .catch(() => {})
-    await payload
-      .delete({ collection: 'user-roles', where: { user: { in: userIds } }, overrideAccess: true })
-      .catch(() => {})
-    await payload
-      .delete({ collection: 'users', where: { id: { in: userIds } }, overrideAccess: true })
-      .catch(() => {})
-    await payload
-      .delete({ collection: 'event-categories', id: category.id, overrideAccess: true })
-      .catch(() => {})
+    await payload.delete({ collection: 'profiles', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
+    await payload.delete({ collection: 'user-roles', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
+    await payload.delete({ collection: 'users', where: { id: { in: userIds } }, overrideAccess: true }).catch(() => {})
+    await payload.delete({ collection: 'event-categories', id: category.id, overrideAccess: true }).catch(() => {})
     for (const m of [main, village, outsider])
-      await payload
-        .delete({ collection: 'municipalities', id: m.id, overrideAccess: true })
-        .catch(() => {})
+      await payload.delete({ collection: 'municipalities', id: m.id, overrideAccess: true }).catch(() => {})
   })
 
   it('knows which obce belong together — an obec without a region stands alone', async () => {
-    expect((await regionMunicipalityIds(payload, main.id)).sort()).toEqual(
-      [String(main.id), String(village.id)].sort(),
-    )
+    expect((await regionMunicipalityIds(payload, main.id)).sort()).toEqual([String(main.id), String(village.id)].sort())
     expect(await regionMunicipalityIds(payload, outsider.id)).toEqual([String(outsider.id)])
     expect(await inSameRegion(payload, village.id, main.id)).toBe(true)
     expect(await inSameRegion(payload, outsider.id, main.id)).toBe(false)
@@ -302,28 +284,20 @@ describe('Mikroregiony', () => {
       data: { name: `Lone ${STAMP}`, municipalities: [outsider.id] },
       overrideAccess: true,
     })
-    expect(
-      Number(
-        typeof lone.mainMunicipality === 'object'
-          ? lone.mainMunicipality?.id
-          : lone.mainMunicipality,
-      ),
-    ).toBe(outsider.id)
+    expect(Number(typeof lone.mainMunicipality === 'object' ? lone.mainMunicipality?.id : lone.mainMunicipality)).toBe(
+      outsider.id,
+    )
     await payload.delete({ collection: 'microregions', id: lone.id, overrideAccess: true })
   })
 
   it('invites organizations and obce of the region to co-organize — not from outside it', async () => {
     const villageOrg = await organizationOf(villageOrganizer, village)
     const request = await invite(villageOrg.id)
-    expect(
-      Number(
-        typeof request.municipality === 'object' ? request.municipality.id : request.municipality,
-      ),
-    ).toBe(village.id)
+    expect(Number(typeof request.municipality === 'object' ? request.municipality.id : request.municipality)).toBe(village.id)
 
-    const villageObecOrg = (
-      await municipalityOrganizationIds({ payload, context: {} } as never, [village.id])
-    ).get(String(village.id))!
+    const villageObecOrg = (await municipalityOrganizationIds({ payload, context: {} } as never, [village.id])).get(
+      String(village.id),
+    )!
     await invite(villageObecOrg)
 
     const outsiderOrg = await organizationOf(outsiderOrganizer, outsider)
@@ -331,9 +305,9 @@ describe('Mikroregiony', () => {
   })
 
   it('a neighbouring obec co-organizing the event may edit it', async () => {
-    const villageObecOrg = (
-      await municipalityOrganizationIds({ payload, context: {} } as never, [village.id])
-    ).get(String(village.id))!
+    const villageObecOrg = (await municipalityOrganizationIds({ payload, context: {} } as never, [village.id])).get(
+      String(village.id),
+    )!
     await expect(
       payload.update({
         collection: 'events',
@@ -405,9 +379,7 @@ describe('Mikroregiony', () => {
     })
     expect(request.status).toBe('pending')
     // The neighbour's admins decide — not the inviting obec.
-    expect(Number(typeof request.municipality === 'object' ? request.municipality.id : request.municipality)).toBe(
-      village.id,
-    )
+    expect(Number(typeof request.municipality === 'object' ? request.municipality.id : request.municipality)).toBe(village.id)
     await payload.update({
       collection: 'co-organizing-requests',
       id: request.id,
@@ -419,7 +391,7 @@ describe('Mikroregiony', () => {
     expect((updated.coOrganizations ?? []).map(String)).toContain(villageObecOrg)
   })
 
-  it('an obec outside the region is not invited, not even to the obec\'s own event', async () => {
+  it("an obec outside the region is not invited, not even to the obec's own event", async () => {
     const event = await makeEvent(mainAdmin, 'Obecní akce bez souseda')
     await expect(
       payload.create({
@@ -431,7 +403,7 @@ describe('Mikroregiony', () => {
     ).rejects.toMatchObject({ status: 400 })
   })
 
-  it('the event\'s obec having left it does not shut out a neighbouring obec', async () => {
+  it("the event's obec having left it does not shut out a neighbouring obec", async () => {
     const event = await makeEvent(organizer, 'Akce bez obce')
     const mainObecOrg = await obecOrganizationOf(main)
     await payload.update({

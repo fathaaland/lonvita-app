@@ -51,9 +51,15 @@ export const Consents: CollectionConfig = {
         // § 7 of zákon 110/2019 Sb. sets for accepting an information-society service on one's own.
         // Nothing checks it further; the row records who declared it, when and to which text.
         { label: 'Prohlášení: věk 15+', value: 'age_15_plus' },
+        // What an organizer accepts (lib/legal-acceptance): the terms incl. their part for organizers,
+        // the processing terms (GDPR čl. 28), and that they are 18.
+        { label: 'Podmínky pro pořadatele', value: 'organizer_terms' },
+        { label: 'Zpracovatelské podmínky', value: 'processing_terms' },
+        { label: 'Prohlášení: věk 18+', value: 'age_18_plus' },
       ],
       admin: {
-        description: 'Schema allows more types later (wellbeing_measurement, media_publication…) without a migration — see ERD §2.4.',
+        description:
+          'Schema allows more types later (wellbeing_measurement, media_publication…) without a migration — see ERD §2.4.',
       },
       access: immutableAfterCreate,
     },

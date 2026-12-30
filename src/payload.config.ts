@@ -43,6 +43,7 @@ import { Microregions } from './collections/Microregions'
 import { EventImportCandidates } from './collections/EventImportCandidates'
 import { ImportRuns } from './collections/ImportRuns'
 import { UsageEvents } from './collections/UsageEvents'
+import { ResidentMessages } from './collections/ResidentMessages'
 import { SmsMessages } from './collections/SmsMessages'
 import { EmailUsage } from './collections/EmailUsage'
 import { PackageOrders } from './collections/PackageOrders'
@@ -191,6 +192,7 @@ const config = buildConfig({
     ImportRuns,
     UsageEvents,
     SmsMessages,
+    ResidentMessages,
     EmailUsage,
     PackageOrders,
     ActiveUserSnapshots,

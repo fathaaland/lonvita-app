@@ -96,6 +96,7 @@ export interface Config {
     'import-runs': ImportRun;
     'usage-events': UsageEvent;
     'sms-messages': SmsMessage;
+    'resident-messages': ResidentMessage;
     'email-usage': EmailUsage;
     'package-orders': PackageOrder;
     'active-user-snapshots': ActiveUserSnapshot;
@@ -139,6 +140,7 @@ export interface Config {
     'import-runs': ImportRunsSelect<false> | ImportRunsSelect<true>;
     'usage-events': UsageEventsSelect<false> | UsageEventsSelect<true>;
     'sms-messages': SmsMessagesSelect<false> | SmsMessagesSelect<true>;
+    'resident-messages': ResidentMessagesSelect<false> | ResidentMessagesSelect<true>;
     'email-usage': EmailUsageSelect<false> | EmailUsageSelect<true>;
     'package-orders': PackageOrdersSelect<false> | PackageOrdersSelect<true>;
     'active-user-snapshots': ActiveUserSnapshotsSelect<false> | ActiveUserSnapshotsSelect<true>;
@@ -334,6 +336,7 @@ export interface Municipality {
   billingWarnedAt?: string | null;
   billingNote?: string | null;
   licencePaidUntil?: string | null;
+  paymentDemandDeliveredAt?: string | null;
   licenceReminderState?: string | null;
   licencePeriodStart?: string | null;
   licencePeriodEnd?: string | null;
@@ -362,6 +365,15 @@ export interface Municipality {
   scrapingPackage?: ('s' | 'm' | 'l') | null;
   scrapingMaxSourcesOverride?: number | null;
   scrapingCreditUsdOverride?: number | null;
+  aiCreditBasis?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   scrapingRunsOverride?: number | null;
   scrapingRunsAlertState?: string | null;
   scrapingSlotDay?: number | null;
@@ -416,7 +428,8 @@ export interface Profile {
    * Brief §7 "Preferovaný kanál notifikací... e-mail defaultně."
    */
   notifyEmail?: boolean | null;
-  emailMuted?: ('my_registrations' | 'volunteering' | 'my_events' | 'my_requests' | 'obec_requests')[] | null;
+  emailMuted?:
+    ('obec_message' | 'my_registrations' | 'volunteering' | 'my_events' | 'my_requests' | 'obec_requests')[] | null;
   notifySms?: boolean | null;
   notifyInApp?: boolean | null;
   dateOfBirth?: string | null;
@@ -718,7 +731,7 @@ export interface Consent {
   /**
    * Schema allows more types later (wellbeing_measurement, media_publication…) without a migration — see ERD §2.4.
    */
-  type: 'platform_terms' | 'marketing' | 'age_15_plus';
+  type: 'platform_terms' | 'marketing' | 'age_15_plus' | 'organizer_terms' | 'processing_terms' | 'age_18_plus';
   /**
    * Version of the consent text the user agreed to, e.g. "1.0".
    */
@@ -1281,6 +1294,21 @@ export interface SmsMessage {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "resident-messages".
+ */
+export interface ResidentMessage {
+  id: number;
+  municipality: number | Municipality;
+  sentBy?: (number | null) | User;
+  title: string;
+  message: string;
+  recipients?: number | null;
+  sentAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "email-usage".
  */
 export interface EmailUsage {
@@ -1590,6 +1618,10 @@ export interface PayloadLockedDocument {
         value: number | SmsMessage;
       } | null)
     | ({
+        relationTo: 'resident-messages';
+        value: number | ResidentMessage;
+      } | null)
+    | ({
         relationTo: 'email-usage';
         value: number | EmailUsage;
       } | null)
@@ -1766,6 +1798,7 @@ export interface MunicipalitiesSelect<T extends boolean = true> {
   billingWarnedAt?: T;
   billingNote?: T;
   licencePaidUntil?: T;
+  paymentDemandDeliveredAt?: T;
   licenceReminderState?: T;
   licencePeriodStart?: T;
   licencePeriodEnd?: T;
@@ -1794,6 +1827,7 @@ export interface MunicipalitiesSelect<T extends boolean = true> {
   scrapingPackage?: T;
   scrapingMaxSourcesOverride?: T;
   scrapingCreditUsdOverride?: T;
+  aiCreditBasis?: T;
   scrapingRunsOverride?: T;
   scrapingRunsAlertState?: T;
   scrapingSlotDay?: T;
@@ -2325,6 +2359,20 @@ export interface SmsMessagesSelect<T extends boolean = true> {
   providerMessageSid?: T;
   parts?: T;
   overage?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "resident-messages_select".
+ */
+export interface ResidentMessagesSelect<T extends boolean = true> {
+  municipality?: T;
+  sentBy?: T;
+  title?: T;
+  message?: T;
+  recipients?: T;
+  sentAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }

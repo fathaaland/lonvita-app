@@ -8,6 +8,7 @@ import { GuestTopBar } from './GuestTopBar'
 import { AccessibilityMenuButton } from './AccessibilityMenuButton'
 import { LonvitaLogo, BrandWave } from './LonvitaLogo'
 import { EmailUndeliverableNotice } from './EmailUndeliverableNotice'
+import { LegalLinks } from './LegalLinks'
 import { useAuth } from '@/contexts/AuthContext'
 
 interface AppShellProps {
@@ -95,6 +96,7 @@ export function AppShell({ children, noBottomPadding }: AppShellProps) {
         >
           <EmailUndeliverableNotice />
           {children}
+          <LegalLinks />
         </main>
       )}
       {!isNarrow && (

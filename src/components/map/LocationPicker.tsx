@@ -1,141 +1,182 @@
-"use client";
+'use client'
 
-import { useEffect, useRef, useState } from "react";
-import L from "leaflet";
-import { MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
+import { useEffect, useRef, useState } from 'react'
+import L from 'leaflet'
+import { MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 
-import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
-import { Search, MapPin } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Input } from '@/components/ui/input'
+import { Card, CardContent } from '@/components/ui/card'
+import { Search, MapPin } from 'lucide-react'
+import { parseCoordinates } from '@/lib/geo/distance'
+import { cn } from '@/lib/utils'
 
-import "leaflet/dist/leaflet.css";
-import { MAP_TILE_ATTRIBUTION, MAP_TILE_URL } from "@/lib/map";
+import 'leaflet/dist/leaflet.css'
+import { MAP_TILE_ATTRIBUTION, MAP_TILE_URL } from '@/lib/map'
 
-export type PickedLocation = { lat: number; lng: number; label: string };
+export type PickedLocation = { lat: number; lng: number; label: string }
 
-type GeocodeResult = { lat: number; lng: number; label: string };
+type GeocodeResult = { lat: number; lng: number; label: string }
 
 /** The address search provider's credit (/api/geocode) — LocationIQ's free plan requires the link. */
-type GeocodeAttribution = { label: string; href: string };
+type GeocodeAttribution = { label: string; href: string }
 
 const pinIcon = L.divIcon({
   html: `<div class="location-pin"></div>`,
-  className: "location-pin-icon",
+  className: 'location-pin-icon',
   iconSize: [26, 26],
   iconAnchor: [13, 26],
-});
+})
 
 function RecenterOnChange({ position }: { position: [number, number] }) {
-  const map = useMap();
+  const map = useMap()
   useEffect(() => {
-    map.setView(position, map.getZoom() < 13 ? 15 : map.getZoom());
+    map.setView(position, map.getZoom() < 13 ? 15 : map.getZoom())
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [position[0], position[1]]);
-  return null;
+  }, [position[0], position[1]])
+  return null
 }
 
 function ClickToPlace({ onPlace }: { onPlace: (lat: number, lng: number) => void }) {
   useMapEvents({
     click(e) {
-      onPlace(e.latlng.lat, e.latlng.lng);
+      onPlace(e.latlng.lat, e.latlng.lng)
     },
-  });
-  return null;
+  })
+  return null
 }
 
-export type ExistingMapPoint = { id: string; name: string; lat: number; lng: number };
+export type ExistingMapPoint = { id: string; name: string; lat: number; lng: number }
 
 const existingDotIcon = (label: string) => {
-  const escaped = label.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const escaped = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   return L.divIcon({
     html: `<div class="existing-marker-dot" title="${escaped}"></div>`,
-    className: "existing-marker-icon",
+    className: 'existing-marker-icon',
     iconSize: [12, 12],
     iconAnchor: [6, 6],
-  });
-};
+  })
+}
 
 interface Props {
-  value: PickedLocation | null;
-  onChange: (value: PickedLocation) => void;
+  value: PickedLocation | null
+  onChange: (value: PickedLocation) => void
   /** Bias the initial map view (e.g. the organizer's municipality) before anything is picked. */
-  initialCenter: [number, number];
+  initialCenter: [number, number]
   /** Non-interactive reference markers (e.g. already-created obce) shown on the same map so the
    * person placing a new pin can see what already exists nearby, instead of picking blind. */
-  existingPoints?: ExistingMapPoint[];
+  existingPoints?: ExistingMapPoint[]
+  /** Also take coordinates typed in — a point that has to be exact (an obec's definiční bod from RÚIAN). */
+  exactCoordinates?: boolean
+}
+
+/** The pin's coordinates, typed or pasted ("49.5626, 15.9393") — the pin moves once they make sense. */
+function CoordinatesInput({ value, onPlace }: { value: PickedLocation | null; onPlace: (lat: number, lng: number) => void }) {
+  const shown = value ? `${value.lat}, ${value.lng}` : ''
+  // What's being typed; null shows the pin's own coordinates.
+  const [typed, setTyped] = useState<string | null>(null)
+  const parsed = typed === null ? null : parseCoordinates(typed)
+  const invalid = typed !== null && typed.trim() !== '' && !parsed
+
+  const place = () => {
+    if (parsed && typed !== shown) onPlace(parsed.lat, parsed.lng)
+    if (!invalid) setTyped(null)
+  }
+
+  return (
+    <div className="space-y-1">
+      <Input
+        value={typed ?? shown}
+        onChange={(e) => setTyped(e.target.value)}
+        onBlur={place}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return
+          e.preventDefault()
+          place()
+        }}
+        aria-label="Přesné souřadnice"
+        aria-invalid={invalid}
+        placeholder="Přesné souřadnice, např. 49.5626, 15.9393"
+        className="h-12"
+      />
+      <p className={cn('text-xs', invalid ? 'text-destructive' : 'text-muted-foreground')}>
+        {invalid
+          ? 'Zadejte zeměpisnou šířku a délku ve stupních (WGS 84) v Česku, např. 49.5626, 15.9393.'
+          : 'Střed obce je podle smlouvy její definiční bod v RÚIAN. Souřadnice zadejte ve stupních (WGS 84).'}
+      </p>
+    </div>
+  )
 }
 
 /** Brief §4/§12 "Nahrání... zaznamenání místa skrz google maps (ROZHODNĚ NE NAPSAT LOKACI)" —
  * search an address, pick a result, then fine-adjust by dragging the pin or clicking the map.
  * Uses OpenStreetMap/Nominatim (via our /api/geocode proxy) instead of Google Maps — no API
  * key, matches the pattern already used for the municipality map. */
-export function LocationPicker({ value, onChange, initialCenter, existingPoints = [] }: Props) {
-  const [query, setQuery] = useState(value?.label ?? "");
-  const [results, setResults] = useState<GeocodeResult[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [showResults, setShowResults] = useState(false);
-  const [attribution, setAttribution] = useState<GeocodeAttribution | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+export function LocationPicker({ value, onChange, initialCenter, existingPoints = [], exactCoordinates = false }: Props) {
+  const [query, setQuery] = useState(value?.label ?? '')
+  const [results, setResults] = useState<GeocodeResult[]>([])
+  const [searching, setSearching] = useState(false)
+  const [showResults, setShowResults] = useState(false)
+  const [attribution, setAttribution] = useState<GeocodeAttribution | null>(null)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // The credit is shown from the start, not only after a search — an empty query asks the proxy
   // for it without a call to the provider.
   useEffect(() => {
-    fetch("/api/geocode?q=")
+    fetch('/api/geocode?q=')
       .then((res) => res.json())
       .then((data) => setAttribution(data.attribution ?? null))
-      .catch(() => undefined);
-  }, []);
+      .catch(() => undefined)
+  }, [])
 
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (debounceRef.current) clearTimeout(debounceRef.current)
     if (query.trim().length < 3 || query === value?.label) {
-      setResults([]);
-      return;
+      setResults([])
+      return
     }
     debounceRef.current = setTimeout(async () => {
-      setSearching(true);
+      setSearching(true)
       try {
-        const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`);
-        const data = await res.json();
-        setResults(data.results ?? []);
-        if (data.attribution) setAttribution(data.attribution);
-        setShowResults(true);
+        const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`)
+        const data = await res.json()
+        setResults(data.results ?? [])
+        if (data.attribution) setAttribution(data.attribution)
+        setShowResults(true)
       } catch {
-        setResults([]);
+        setResults([])
       } finally {
-        setSearching(false);
+        setSearching(false)
       }
-    }, 400);
+    }, 400)
     return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query])
 
   const pickResult = (r: GeocodeResult) => {
-    setQuery(r.label);
-    setShowResults(false);
-    onChange(r);
-  };
+    setQuery(r.label)
+    setShowResults(false)
+    onChange(r)
+  }
 
   const placeAt = async (lat: number, lng: number) => {
     // Reverse geocode so the text field reflects where the pin actually landed (drag/click),
     // not the stale search-result label.
-    onChange({ lat, lng, label: value?.label ?? (query || "Vybrané místo na mapě") });
+    onChange({ lat, lng, label: value?.label ?? (query || 'Vybrané místo na mapě') })
     try {
-      const res = await fetch(`/api/geocode/reverse?lat=${lat}&lng=${lng}`);
-      const data = await res.json();
+      const res = await fetch(`/api/geocode/reverse?lat=${lat}&lng=${lng}`)
+      const data = await res.json()
       if (data.label) {
-        setQuery(data.label);
-        onChange({ lat, lng, label: data.label });
+        setQuery(data.label)
+        onChange({ lat, lng, label: data.label })
       }
     } catch {
       // Keep the fallback label — not fatal, the pin position itself is still correct.
     }
-  };
+  }
 
-  const position: [number, number] = value ? [value.lat, value.lng] : initialCenter;
+  const position: [number, number] = value ? [value.lat, value.lng] : initialCenter
 
   return (
     <div className="space-y-2">
@@ -166,32 +207,41 @@ export function LocationPicker({ value, onChange, initialCenter, existingPoints 
           </Card>
         )}
       </div>
+      {exactCoordinates && <CoordinatesInput value={value} onPlace={placeAt} />}
       {attribution && (
         <p className="text-xs text-muted-foreground text-right">
-          <a href={attribution.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
+          <a
+            href={attribution.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
             {attribution.label}
           </a>
         </p>
       )}
 
-      <div className={cn("h-[22rem] sm:h-[28rem] w-full rounded-2xl overflow-hidden border border-border relative", !value && "opacity-90")}>
+      <div
+        className={cn(
+          'h-[22rem] sm:h-[28rem] w-full rounded-2xl overflow-hidden border border-border relative',
+          !value && 'opacity-90',
+        )}
+      >
         <style>{`
           .location-pin-icon { background: transparent; border: none; }
           .location-pin { width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: hsl(var(--primary)); border: 2px solid white; box-shadow: 0 1px 4px rgba(0,0,0,0.5); }
           .existing-marker-icon { background: transparent; border: none; }
           .existing-marker-dot { width: 12px; height: 12px; border-radius: 999px; background: hsl(var(--muted-foreground)); border: 2px solid white; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
         `}</style>
-        <MapContainer center={position} zoom={value ? 15 : 12} scrollWheelZoom style={{ height: "100%", width: "100%" }}>
-          <TileLayer
-            attribution={MAP_TILE_ATTRIBUTION}
-            url={MAP_TILE_URL}
-            maxZoom={19}
-          />
+        <MapContainer center={position} zoom={value ? 15 : 12} scrollWheelZoom style={{ height: '100%', width: '100%' }}>
+          <TileLayer attribution={MAP_TILE_ATTRIBUTION} url={MAP_TILE_URL} maxZoom={19} />
           <RecenterOnChange position={position} />
           <ClickToPlace onPlace={placeAt} />
           {existingPoints.map((p) => (
             <Marker key={p.id} position={[p.lat, p.lng]} icon={existingDotIcon(p.name)}>
-              <Tooltip direction="top" offset={[0, -6]}>{p.name}</Tooltip>
+              <Tooltip direction="top" offset={[0, -6]}>
+                {p.name}
+              </Tooltip>
             </Marker>
           ))}
           {value && (
@@ -201,9 +251,9 @@ export function LocationPicker({ value, onChange, initialCenter, existingPoints 
               draggable
               eventHandlers={{
                 dragend: (e) => {
-                  const m = e.target as L.Marker;
-                  const { lat, lng } = m.getLatLng();
-                  placeAt(lat, lng);
+                  const m = e.target as L.Marker
+                  const { lat, lng } = m.getLatLng()
+                  placeAt(lat, lng)
                 },
               }}
             />
@@ -216,5 +266,5 @@ export function LocationPicker({ value, onChange, initialCenter, existingPoints 
         )}
       </div>
     </div>
-  );
+  )
 }

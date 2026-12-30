@@ -87,6 +87,7 @@ export type BillingSettingsOfObec = {
   licencePeriodStart: string | null
   licencePeriodEnd: string | null
   licencePaidUntil: string | null
+  paymentDemandDeliveredAt: string | null
   population: number | null
   populationYear: number | null
   contractStart: string | null
@@ -183,6 +184,7 @@ export async function billingDetailOf(payload: Payload, municipalityId: number, 
       licencePeriodStart: m.licencePeriodStart ?? null,
       licencePeriodEnd: m.licencePeriodEnd ?? null,
       licencePaidUntil: m.licencePaidUntil ?? null,
+      paymentDemandDeliveredAt: m.paymentDemandDeliveredAt ?? null,
       population: m.population ?? null,
       populationYear: m.populationYear ?? null,
       contractStart: m.contractStart ?? null,

@@ -1,3 +1,4 @@
+import type { LegalAttachment } from '@/lib/legal'
 import type { ImportInput } from '@/lib/import/contracts'
 
 export const QUEUE_NAME = 'lonvita' as const
@@ -16,6 +17,7 @@ export const JOB_NAMES = {
   SEND_SMS: 'send-sms',
   CLEANUP_NOTIFICATIONS: 'cleanup-notifications',
   FEEDBACK_REQUEST: 'feedback-request',
+  RESIDENT_MESSAGE: 'resident-message',
   GENERATE_EXPORT: 'generate-export',
   EXPORT_READY: 'export-ready',
   CLEANUP_EXPORTS: 'cleanup-exports',
@@ -58,6 +60,9 @@ export type EmailJobData = {
   /** Extra MIME headers — e.g. List-Unsubscribe on a newsletter (lib/email/unsubscribe). */
   headers?: Record<string, string>
   usage?: EmailUsageTag
+  /** Legal documents attached in full (lib/legal-html). The text is built in the worker, so the job
+   * stays small. A worker from before this field sends the e-mail without them — its link remains. */
+  legalDocuments?: LegalAttachment[]
 }
 
 export type EmailJobResult = {
@@ -213,6 +218,10 @@ export type GenerateExportJobResult = {
  * the dialog before it was ready), they get an in-app notification — and an e-mail, if they want
  * those — with the download link. Whoever downloaded it straight away hears nothing.
  */
+/** The obec's message to all its residents (lib/residents/message). */
+export type ResidentMessageJobData = { messageId: number | string }
+export type ResidentMessageJobResult = { recipients: number; skipped?: string }
+
 export type ExportReadyJobData = {
   exportId: number | string
 }
@@ -484,7 +493,7 @@ export type EventTipsDigestJobResult = {
  *
  * Only ever goes up.
  */
-export const JOB_VERSION = 1
+export const JOB_VERSION = 2
 
 /**
  * Carried on every job so a failure in the worker can be traced back to the web request that
@@ -511,6 +520,7 @@ export type QueueJobEnvelope =
     } & Traced)
   | ({ jobType: typeof JOB_NAMES.FEEDBACK_REQUEST; payload: FeedbackRequestJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.GENERATE_EXPORT; payload: GenerateExportJobData } & Traced)
+  | ({ jobType: typeof JOB_NAMES.RESIDENT_MESSAGE; payload: ResidentMessageJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.EXPORT_READY; payload: ExportReadyJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.CLEANUP_EXPORTS; payload: CleanupExportsJobData } & Traced)
   | ({ jobType: typeof JOB_NAMES.EVENT_UPDATED; payload: EventUpdatedJobData } & Traced)

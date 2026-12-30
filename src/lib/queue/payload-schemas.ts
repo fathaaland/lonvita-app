@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { LEGAL_ATTACHMENTS } from '@/lib/legal'
+
 import {
   EMAIL_QUEUE_NAME,
   HEAVY_QUEUE_NAME,
@@ -11,6 +13,7 @@ import {
   type EventCancelledJobData,
   type EventUpdatedJobData,
   type ExportReadyJobData,
+  type ResidentMessageJobData,
   type FeedbackRequestJobData,
   type GenerateExportJobData,
   type ImportEventsJobData,
@@ -54,6 +57,7 @@ const email: Schema<EmailJobData> = z.object({
   from: z.string().optional(),
   headers: headers.optional(),
   usage: emailUsage.optional(),
+  legalDocuments: z.array(z.enum(LEGAL_ATTACHMENTS)).optional(),
 })
 
 const emailBatch: Schema<EmailBatchJobData> = z.object({
@@ -131,6 +135,7 @@ export const JOB_PAYLOAD_SCHEMAS: Record<JobName, z.ZodTypeAny> = {
   [JOB_NAMES.REMINDER_SMS]: z.object({ registrationId: id }) satisfies Schema<ReminderSmsJobData>,
   [JOB_NAMES.FEEDBACK_REQUEST]: z.object({ registrationId: id }) satisfies Schema<FeedbackRequestJobData>,
   [JOB_NAMES.GENERATE_EXPORT]: z.object({ exportId: id }) satisfies Schema<GenerateExportJobData>,
+  [JOB_NAMES.RESIDENT_MESSAGE]: z.object({ messageId: id }) satisfies Schema<ResidentMessageJobData>,
   [JOB_NAMES.EXPORT_READY]: z.object({ exportId: id }) satisfies Schema<ExportReadyJobData>,
   [JOB_NAMES.EVENT_UPDATED]: eventUpdated,
   [JOB_NAMES.EVENT_CANCELLED]: eventCancelled,

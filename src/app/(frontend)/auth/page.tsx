@@ -12,12 +12,7 @@ import {
 } from '@/integrations/payload/client'
 import { onboardingPath } from '@/lib/auth/onboarding'
 import { getSafeRedirectPath } from '@/lib/auth/redirect'
-import {
-  listMunicipalities,
-  getMyProfile,
-  getMyRoles,
-  MunicipalityRow,
-} from '@/integrations/payload/queries'
+import { listMunicipalities, getMyProfile, getMyRoles, MunicipalityRow } from '@/integrations/payload/queries'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -38,8 +33,7 @@ const GOOGLE_ERRORS: Record<string, string> = {
   'google-unavailable': 'Přihlášení přes Google teď není k dispozici. Použijte e-mail a heslo.',
   'google-email-unverified':
     'Google u tohoto účtu nemá ověřenou e-mailovou adresu. Ověřte ji u Googlu, nebo se přihlaste e-mailem a heslem.',
-  'google-no-email':
-    'Z účtu Google se nepodařilo získat e-mailovou adresu, bez které účet nezaložíme.',
+  'google-no-email': 'Z účtu Google se nepodařilo získat e-mailovou adresu, bez které účet nezaložíme.',
 }
 
 const signUpSchema = z
@@ -49,12 +43,8 @@ const signUpSchema = z
     full_name: z.string().trim().min(2, 'Zadejte celé jméno').max(80),
     municipality: z.string(),
     no_municipality: z.boolean(),
-    consent_accepted: z
-      .boolean()
-      .refine((v) => v === true, 'Musíte souhlasit s podmínkami používání'),
-    age_confirmed: z
-      .boolean()
-      .refine((v) => v === true, 'Účet si může založit jen osoba, které je alespoň 15 let'),
+    consent_accepted: z.boolean().refine((v) => v === true, 'Musíte souhlasit s podmínkami užívání'),
+    age_confirmed: z.boolean().refine((v) => v === true, 'Účet si může založit jen osoba, které je alespoň 15 let'),
   })
   .refine((v) => v.no_municipality || v.municipality.length > 0, {
     message: 'Vyberte svou obec — klepněte na pole „Vaše obec“ a najděte ji na mapě.',
@@ -65,18 +55,14 @@ function AuthPageContent() {
   const [googleEnabled, setGoogleEnabled] = useState(false)
   // Guest CTAs on the homepage link straight to /auth?mode=signup — without this they'd land
   // on the sign-in form and need an extra click to find "Nemáte účet? Zaregistrujte se".
-  const [mode, setMode] = useState<'signin' | 'signup'>(
-    searchParams.get('mode') === 'signup' ? 'signup' : 'signin',
-  )
+  const [mode, setMode] = useState<'signin' | 'signup'>(searchParams.get('mode') === 'signup' ? 'signup' : 'signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
   const [municipality, setMunicipality] = useState('')
   // Brief/notes: the user's town doesn't use Lonvita yet — they see events from every obec instead.
   const [noMunicipality, setNoMunicipality] = useState(false)
-  const [municipalities, setMunicipalities] = useState<
-    Pick<MunicipalityRow, 'id' | 'name' | 'lat' | 'lng'>[]
-  >([])
+  const [municipalities, setMunicipalities] = useState<Pick<MunicipalityRow, 'id' | 'name' | 'lat' | 'lng'>[]>([])
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [ageConfirmed, setAgeConfirmed] = useState(false)
   const [marketingConsent, setMarketingConsent] = useState(false)
@@ -85,8 +71,7 @@ function AuthPageContent() {
   const [mfaChallenge, setMfaChallenge] = useState<string | null>(null)
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const turnstile = useRef<TurnstileHandle>(null)
-  const captchaMessage = (error: unknown) =>
-    error instanceof PayloadApiError && error.status === 428 ? error.message : null
+  const captchaMessage = (error: unknown) => (error instanceof PayloadApiError && error.status === 428 ? error.message : null)
   // Where the visitor was headed when RequireAuth or an expired session sent them here. Never
   // back to /auth itself — that would just land them on this form again after signing in.
   const requestedRedirect = getSafeRedirectPath(searchParams.get('redirect'), '')
@@ -196,9 +181,7 @@ function AuthPageContent() {
         // vague, so the form can't be used to find out which e-mails have an account.
         toast.error(
           captchaMessage(error) ??
-            (error instanceof PayloadApiError && error.status === 429
-              ? error.message
-              : 'Nesprávný e-mail nebo heslo.'),
+            (error instanceof PayloadApiError && error.status === 429 ? error.message : 'Nesprávný e-mail nebo heslo.'),
         )
         turnstile.current?.reset()
         setLoading(false)
@@ -228,11 +211,7 @@ function AuthPageContent() {
   if (mfaChallenge) {
     return (
       <div className="w-full px-4 py-10 lg:px-0">
-        <SecondFactorForm
-          challenge={mfaChallenge}
-          next={redirectTo || '/superadmin'}
-          onExpired={() => setMfaChallenge(null)}
-        />
+        <SecondFactorForm challenge={mfaChallenge} next={redirectTo || '/superadmin'} onExpired={() => setMfaChallenge(null)} />
       </div>
     )
   }
@@ -258,9 +237,7 @@ function AuthPageContent() {
             {isSignUp ? 'Založte si účet' : 'Vítejte zpátky'}
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            {isSignUp
-              ? 'Pár údajů, vyberete obec a jste v obraze.'
-              : 'Přihlaste se a podívejte se, co se u vás chystá.'}
+            {isSignUp ? 'Pár údajů, vyberete obec a jste v obraze.' : 'Přihlaste se a podívejte se, co se u vás chystá.'}
           </p>
         </div>
 
@@ -342,24 +319,26 @@ function AuthPageContent() {
           {mode === 'signup' && (
             <div className="space-y-2.5 pt-1">
               <label className="flex items-start gap-2.5 text-sm cursor-pointer">
-                <Checkbox
-                  checked={consentAccepted}
-                  onCheckedChange={(v) => setConsentAccepted(v === true)}
-                  className="mt-0.5"
-                />
+                <Checkbox checked={consentAccepted} onCheckedChange={(v) => setConsentAccepted(v === true)} className="mt-0.5" />
                 <span>
-                  Souhlasím s{" "}
-                  <a href="/podminky" target="_blank" rel="noopener" className="underline underline-offset-2">podmínkami používání</a>{" "}
-                  Lonvity a beru na vědomí{" "}
-                  <a href="/zasady-ochrany-osobnich-udaju" target="_blank" rel="noopener" className="underline underline-offset-2">zásady ochrany osobních údajů</a>.
+                  Souhlasím s{' '}
+                  <a href="/podminky" target="_blank" rel="noopener" className="underline underline-offset-2">
+                    podmínkami užívání
+                  </a>{' '}
+                  Lonvity a beru na vědomí{' '}
+                  <a
+                    href="/zasady-ochrany-osobnich-udaju"
+                    target="_blank"
+                    rel="noopener"
+                    className="underline underline-offset-2"
+                  >
+                    zásady ochrany osobních údajů
+                  </a>
+                  .
                 </span>
               </label>
               <label className="flex items-start gap-2.5 text-sm cursor-pointer">
-                <Checkbox
-                  checked={ageConfirmed}
-                  onCheckedChange={(v) => setAgeConfirmed(v === true)}
-                  className="mt-0.5"
-                />
+                <Checkbox checked={ageConfirmed} onCheckedChange={(v) => setAgeConfirmed(v === true)} className="mt-0.5" />
                 <span>Prohlašuji, že je mi alespoň 15 let.</span>
               </label>
               <label className="flex items-start gap-2.5 text-sm cursor-pointer">
@@ -374,28 +353,14 @@ function AuthPageContent() {
           )}
 
           {/* Keyed by mode: a fresh widget (and token) for the other form's action. */}
-          <Turnstile
-            key={mode}
-            ref={turnstile}
-            action={mode === 'signup' ? 'register' : 'login'}
-            onToken={setTurnstileToken}
-          />
+          <Turnstile key={mode} ref={turnstile} action={mode === 'signup' ? 'register' : 'login'} onToken={setTurnstileToken} />
 
-          <Button
-            type="submit"
-            disabled={loading}
-            className="mt-2 w-full h-14 text-base font-semibold"
-          >
+          <Button type="submit" disabled={loading} className="mt-2 w-full h-14 text-base font-semibold">
             {mode === 'signin' ? 'Přihlásit se' : 'Vytvořit účet'}
           </Button>
 
           {googleEnabled && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={signInGoogle}
-              className="w-full h-12 text-base"
-            >
+            <Button type="button" variant="outline" onClick={signInGoogle} className="w-full h-12 text-base">
               <GoogleIcon />
               {isSignUp ? 'Zaregistrovat se přes Google' : 'Přihlásit se přes Google'}
             </Button>

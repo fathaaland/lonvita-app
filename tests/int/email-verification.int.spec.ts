@@ -102,11 +102,13 @@ describe('Finishing onboarding needs a verified e-mail', () => {
         overrideAccess: true,
       })
     ).id
-    await payload.create({
-      collection: 'consents',
-      data: { user: created.id, type: 'age_15_plus', version: '1.0', grantedAt: new Date().toISOString() },
-      overrideAccess: true,
-    })
+    for (const type of ['age_15_plus', 'platform_terms'] as const) {
+      await payload.create({
+        collection: 'consents',
+        data: { user: created.id, type, version: '1.0', grantedAt: new Date().toISOString() },
+        overrideAccess: true,
+      })
+    }
   })
 
   afterAll(async () => {

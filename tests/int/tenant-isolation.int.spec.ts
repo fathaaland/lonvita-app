@@ -64,6 +64,7 @@ const RULES: Record<string, Rule> = {
   'user-roles': { kind: 'obec', path: 'municipality', adminManages: ['read', 'delete'] },
   'organizer-requests': { kind: 'obec', path: 'municipality', adminManages: ['read', 'update', 'delete'] },
   'pool-invitations': { kind: 'obec', path: 'municipality', adminManages: ['read'] },
+  'resident-messages': { kind: 'obec', path: 'municipality', adminManages: ['read'] },
   'review-complaints': { kind: 'obec', path: 'municipality', adminManages: ['read'] },
   'event-sources': { kind: 'obec', path: 'municipality', adminManages: ['read', 'update', 'delete'] },
   'import-runs': { kind: 'obec', path: 'municipality', adminManages: ['read'] },
@@ -212,6 +213,7 @@ describe('Tenant isolation — every collection, every operation', () => {
     })
     await db('organizer-requests', { user: resident.id, municipality: obec.id, status: 'pending', kind: 'role' })
     await db('pool-invitations', { user: resident.id, municipality: obec.id, status: 'pending' })
+    await db('resident-messages', { municipality: obec.id, title: 'Uzavírka', message: 'Most je zavřený.' })
     await db('event-sources', { municipality: obec.id, url: `https://example.org/tenancy-${label}-${STAMP}` })
     await db('import-runs', { municipality: obec.id, trigger: 'manual', startedAt: new Date().toISOString(), status: 'success' })
     await db('event-import-candidates', {
@@ -319,6 +321,7 @@ describe('Tenant isolation — every collection, every operation', () => {
       ['import-runs', { municipality: { in: obecIds } }],
       ['event-sources', { municipality: { in: obecIds } }],
       ['pool-invitations', { municipality: { in: obecIds } }],
+      ['resident-messages', { municipality: { in: obecIds } }],
       ['organizer-requests', { municipality: { in: obecIds } }],
       ['registrations', { event: { in: eventIds } }],
       ['consents', { user: { in: userIds } }],
@@ -441,6 +444,7 @@ describe('Tenant isolation — every collection, every operation', () => {
       ['user-roles', { user: attacker.organizer.id, municipality: victim.obec.id, role: 'organizer' }],
       ['event-sources', { municipality: victim.obec.id, url: 'https://example.org/stolen' }],
       ['pool-invitations', { user: victim.resident.id, municipality: victim.obec.id }],
+      ['resident-messages', { municipality: victim.obec.id, title: 'x', message: 'x' }],
     ]
     const leaks: string[] = []
     for (const [slug, data] of attempts) {

@@ -9,6 +9,7 @@ import { GET as listPool } from '@/app/api/admin/volunteers/route'
 import { GET as volunteerCard } from '@/app/api/volunteers/[userId]/route'
 import { POST as setAccessRoute } from '@/app/api/user-roles/[id]/volunteer-access/route'
 import { markSecondFactorOn } from '../mfa'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 let payload: Payload
 
@@ -42,6 +43,7 @@ const createUser = async (name: string, profile: Record<string, unknown> = {}): 
     overrideAccess: true,
   })
   userIds.push(user.id)
+  await acceptOrganizerTerms(payload, user.id)
   return { ...user, collection: 'users' } as TestUser
 }
 
@@ -56,7 +58,9 @@ const organizerRole = async (user: TestUser) =>
   (
     await payload.find({
       collection: 'user-roles',
-      where: { and: [{ user: { equals: user.id } }, { municipality: { equals: municipality.id } }, { role: { equals: 'organizer' } }] },
+      where: {
+        and: [{ user: { equals: user.id } }, { municipality: { equals: municipality.id } }, { role: { equals: 'organizer' } }],
+      },
       depth: 0,
       limit: 1,
       overrideAccess: true,
@@ -120,7 +124,13 @@ describe('Volunteer pool access is the obec’s to grant', () => {
 
     municipality = await payload.create({
       collection: 'municipalities',
-      data: { name: `Poolaccess Obec ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Poolaccess Obec ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     category = await payload.create({
@@ -148,15 +158,26 @@ describe('Volunteer pool access is the obec’s to grant', () => {
   })
 
   afterAll(async () => {
-    await payload.delete({ collection: 'volunteer-invitations', where: { event: { in: eventIds } }, overrideAccess: true }).catch(() => {})
-    await payload.delete({ collection: 'registrations', where: { event: { in: eventIds } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'volunteer-invitations', where: { event: { in: eventIds } }, overrideAccess: true })
+      .catch(() => {})
+    await payload
+      .delete({ collection: 'registrations', where: { event: { in: eventIds } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'events', where: { id: { in: eventIds } }, overrideAccess: true }).catch(() => {})
-    await payload.delete({ collection: 'organizer-requests', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'organizer-requests', where: { user: { in: userIds } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'users', where: { id: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'event-categories', id: category.id, overrideAccess: true }).catch(() => {})
     await payload
-      .delete({ collection: 'municipalities', id: municipality.id, overrideAccess: true, context: { deletingMunicipality: true } })
+      .delete({
+        collection: 'municipalities',
+        id: municipality.id,
+        overrideAccess: true,
+        context: { deletingMunicipality: true },
+      })
       .catch(() => {})
   })
 
@@ -180,7 +201,13 @@ describe('Volunteer pool access is the obec’s to grant', () => {
   it('an organizer can’t give the access to themselves — not on their role, nor through the endpoint', async () => {
     const role = await organizerRole(withoutAccess)
     await expect(
-      payload.update({ collection: 'user-roles', id: role.id, data: { volunteerAccess: true }, user: withoutAccess, overrideAccess: false }),
+      payload.update({
+        collection: 'user-roles',
+        id: role.id,
+        data: { volunteerAccess: true },
+        user: withoutAccess,
+        overrideAccess: false,
+      }),
     ).rejects.toThrow()
 
     const response = await setAccessRoute(
@@ -204,7 +231,13 @@ describe('Volunteer pool access is the obec’s to grant', () => {
     await markSecondFactorOn(payload, superAdmin.id)
     const otherObec = await payload.create({
       collection: 'municipalities',
-      data: { name: `Poolaccess Other ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Poolaccess Other ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     const otherAdmin = await createUser('other-admin')
@@ -279,7 +312,13 @@ describe('Volunteer pool access is the obec’s to grant', () => {
   it('without access an organizer neither marks an event as volunteering nor invites from the pool', async () => {
     const event = await createEvent(withoutAccess)
     await expect(
-      payload.update({ collection: 'events', id: event.id, data: { isVolunteering: true }, user: withoutAccess, overrideAccess: false }),
+      payload.update({
+        collection: 'events',
+        id: event.id,
+        data: { isVolunteering: true },
+        user: withoutAccess,
+        overrideAccess: false,
+      }),
     ).rejects.toThrow(/přístupem k poolu/)
     await expect(
       payload.create({

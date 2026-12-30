@@ -48,6 +48,7 @@ import {
   BILLING_STATUSES,
   BILLING_STATUS_LABELS,
   LICENCE_GRACE_DAYS,
+  PAYMENT_DEMAND_DAYS,
   READ_ONLY_DAYS,
   SUSPENDED_GRACE_DAYS,
   TERMINATED_DAYS,
@@ -74,6 +75,7 @@ type Draft = Omit<
   | 'licencePeriodStart'
   | 'licencePeriodEnd'
   | 'licencePaidUntil'
+  | 'paymentDemandDeliveredAt'
   | 'billingNote'
   | 'contractStart'
   | 'trialEndsAt'
@@ -84,6 +86,7 @@ type Draft = Omit<
     licencePeriodEnd: string
     /** The last paid day (inclusive), as the date input holds it. */
     licencePaidUntil: string
+    paymentDemandDeliveredAt: string
     billingNote: string
     contractStart: string
     /** The trial's last day (inclusive), as the date input holds it. */
@@ -104,6 +107,7 @@ const toDraft = ({ name: _name, ...s }: BillingSettingsOfObec): Draft => ({
   licencePeriodStart: dateInput(s.licencePeriodStart),
   licencePeriodEnd: dateInput(s.licencePeriodEnd),
   licencePaidUntil: lastPaidDay(s.licencePaidUntil),
+  paymentDemandDeliveredAt: s.paymentDemandDeliveredAt ? pragueToday(new Date(s.paymentDemandDeliveredAt)) : '',
   contractStart: dateInput(s.contractStart),
   trialEndsAt: lastPaidDay(s.trialEndsAt),
   floorExceptionNote: s.floorExceptionNote ?? '',
@@ -148,6 +152,7 @@ const FIELD_LABELS: Record<string, string> = {
   licencePeriodStart: 'Začátek období',
   licencePeriodEnd: 'Konec období',
   licencePaidUntil: 'Zaplaceno do',
+  paymentDemandDeliveredAt: 'Výzva k úhradě doručena',
   population: 'Počet obyvatel',
   populationYear: 'Obyvatelé k roku',
   contractStart: 'Začátek smlouvy',
@@ -418,6 +423,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
       licencePeriodStart: toDate(draft.licencePeriodStart),
       licencePeriodEnd: toDate(draft.licencePeriodEnd),
       licencePaidUntil: paidUntilOf(draft.licencePaidUntil),
+      paymentDemandDeliveredAt: draft.paymentDemandDeliveredAt ? pragueWallTimeToIso(draft.paymentDemandDeliveredAt, null) : null,
       contractStart: toDate(draft.contractStart),
       trialEndsAt: paidUntilOf(draft.trialEndsAt),
       floorExceptionNote: draft.floorExceptionNote.trim() || null,
@@ -542,7 +548,7 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
             <Field
               id="paid-until"
               label="Licence zaplacena do (včetně)"
-              hint={`Při platbě nebo prodloužení posuňte. Po tomto dni se roční kvóta SMS neobnoví, admini obce dostanou upozornění (i ${WARN_DAYS_BEFORE} dní předem) a po ${LICENCE_GRACE_DAYS} dnech se obec sama pozastaví. Po prodloužení vraťte obec do stavu Aktivní.`}
+              hint={`Při platbě nebo prodloužení posuňte. Po tomto dni se roční kvóta SMS neobnoví, admini obce dostanou upozornění (i ${WARN_DAYS_BEFORE} dní předem). Sama se obec pozastaví nejdřív po ${LICENCE_GRACE_DAYS} dnech, a jen když je níže zadaná doručená výzva k úhradě. Po prodloužení vraťte obec do stavu Aktivní.`}
             >
               <Input
                 id="paid-until"
@@ -555,6 +561,19 @@ function MunicipalityBillingContent({ municipalityId }: { municipalityId: string
               {detail.services.licence.lapsed && (
                 <p className="text-xs text-destructive">Licence vypršela — nová kvóta SMS se nenačetla.</p>
               )}
+            </Field>
+            <Field
+              id="payment-demand"
+              label="Písemná výzva k úhradě doručena"
+              hint={`Vyplňte, až obci doručíte písemnou výzvu k úhradě. Obec má pak podle smlouvy (6.13) ještě ${PAYMENT_DEMAND_DAYS} dní na zaplacení. Bez výzvy se sama nepozastaví.`}
+            >
+              <Input
+                id="payment-demand"
+                type="date"
+                value={draft.paymentDemandDeliveredAt}
+                onChange={(e) => set('paymentDemandDeliveredAt')(e.target.value)}
+                className="h-11"
+              />
             </Field>
             <p className="text-xs text-muted-foreground -mt-2">
               Prázdné: kalendářní rok. Konec prázdný: rok od začátku. V období se počítá kvóta SMS.

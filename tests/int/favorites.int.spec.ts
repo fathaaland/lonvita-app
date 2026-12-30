@@ -2,6 +2,7 @@ import { getPayload, Payload } from 'payload'
 import config from '@/payload.config'
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 // Oblíbené (Favorites) — a person's own bookmarks: always theirs whatever the body says, one per
 // event, never of an event they can't see, invisible to everybody else, gone with the event.
@@ -30,6 +31,7 @@ describe('Favorites', () => {
       overrideAccess: true,
     })) as TestUser
     users.push(user)
+    await acceptOrganizerTerms(payload, user.id)
     return user
   }
 
@@ -82,7 +84,9 @@ describe('Favorites', () => {
   afterAll(async () => {
     const userIds = users.map((u) => u.id)
     await payload.delete({ collection: 'favorites', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
-    await payload.delete({ collection: 'events', where: { municipality: { equals: muni.id } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'events', where: { municipality: { equals: muni.id } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'user-roles', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'users', where: { id: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'event-categories', id: category.id, overrideAccess: true }).catch(() => {})
@@ -104,9 +108,19 @@ describe('Favorites', () => {
   })
 
   it('is read and removed by its owner alone', async () => {
-    const theirs = await payload.find({ collection: 'favorites', where: { event: { equals: publishedId } }, user: other, overrideAccess: false })
+    const theirs = await payload.find({
+      collection: 'favorites',
+      where: { event: { equals: publishedId } },
+      user: other,
+      overrideAccess: false,
+    })
     expect(theirs.totalDocs).toBe(0)
-    const mine = await payload.find({ collection: 'favorites', where: { event: { equals: publishedId } }, user: resident, overrideAccess: false })
+    const mine = await payload.find({
+      collection: 'favorites',
+      where: { event: { equals: publishedId } },
+      user: resident,
+      overrideAccess: false,
+    })
     expect(mine.totalDocs).toBe(1)
     const removedByOther = await payload.delete({
       collection: 'favorites',

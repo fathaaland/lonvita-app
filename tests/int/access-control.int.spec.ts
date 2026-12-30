@@ -2,6 +2,7 @@ import { getPayload, Payload } from 'payload'
 import config from '@/payload.config'
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 // These tests exercise real access-control functions (overrideAccess: false, a real
 // `user` passed in) — not the Local API's default overrideAccess: true, which would
@@ -26,12 +27,24 @@ describe('Multi-tenant isolation (brief §A1 — "kde jsou hrany")', () => {
 
     municipalityA = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Muni A ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Muni A ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     municipalityB = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Muni B ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Muni B ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
 
@@ -96,8 +109,12 @@ describe('Multi-tenant isolation (brief §A1 — "kde jsou hrany")', () => {
     await payload.delete({ collection: 'events', id: eventInA.id, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'events', id: eventInB.id, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'event-categories', id: category.id, overrideAccess: true }).catch(() => {})
-    await payload.delete({ collection: 'user-roles', where: { user: { equals: adminOfA.id } }, overrideAccess: true }).catch(() => {})
-    await payload.delete({ collection: 'user-roles', where: { user: { equals: plainUserA.id } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'user-roles', where: { user: { equals: adminOfA.id } }, overrideAccess: true })
+      .catch(() => {})
+    await payload
+      .delete({ collection: 'user-roles', where: { user: { equals: plainUserA.id } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'users', id: adminOfA.id, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'users', id: plainUserA.id, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'municipalities', id: municipalityA.id, overrideAccess: true }).catch(() => {})
@@ -115,7 +132,7 @@ describe('Multi-tenant isolation (brief §A1 — "kde jsou hrany")', () => {
     ).rejects.toThrow()
   })
 
-  it("a non-admin cannot delete an event, not even the one they organize themselves", async () => {
+  it('a non-admin cannot delete an event, not even the one they organize themselves', async () => {
     await expect(
       payload.delete({
         collection: 'events',
@@ -194,7 +211,7 @@ describe('Multi-tenant isolation (brief §A1 — "kde jsou hrany")', () => {
     ).rejects.toThrow()
   })
 
-  it('a municipality admin of A cannot create an event in B (task 5 — no cross-obec creation, whatever B\'s rule)', async () => {
+  it("a municipality admin of A cannot create an event in B (task 5 — no cross-obec creation, whatever B's rule)", async () => {
     await expect(
       payload.create({
         collection: 'events',
@@ -313,7 +330,9 @@ describe('Consents ownership (GDPR foundation, brief §A3)', () => {
   })
 
   afterAll(async () => {
-    await payload.delete({ collection: 'consents', where: { user: { equals: userOne.id } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'consents', where: { user: { equals: userOne.id } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'users', id: userOne.id, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'users', id: userTwo.id, overrideAccess: true }).catch(() => {})
   })
@@ -384,9 +403,7 @@ describe("Event categories are the platform admin's to manage", () => {
       })
       .catch(() => {})
     await payload.delete({ collection: 'users', id: user.id, overrideAccess: true }).catch(() => {})
-    await payload
-      .delete({ collection: 'users', id: superadmin.id, overrideAccess: true })
-      .catch(() => {})
+    await payload.delete({ collection: 'users', id: superadmin.id, overrideAccess: true }).catch(() => {})
   })
 
   it('anyone may read them, signed out too', async () => {
@@ -461,12 +478,24 @@ describe("Volunteer pool fields are the volunteer's own (Profiles)", () => {
 
     muniA = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Volunteer Muni A ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Volunteer Muni A ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     muniB = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Volunteer Muni B ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Volunteer Muni B ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
 
@@ -643,12 +672,24 @@ describe('Spolupořadatelé are organizations from the same obec (Events resolve
 
     muniA = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test CoOrg Muni A ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test CoOrg Muni A ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     muniB = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test CoOrg Muni B ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test CoOrg Muni B ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     cat = await payload.create({
@@ -668,6 +709,7 @@ describe('Spolupořadatelé are organizations from the same obec (Events resolve
         data: { user: user.id, fullName: `${name} ${STAMP}`, municipality },
         overrideAccess: true,
       })
+      await acceptOrganizerTerms(payload, user.id)
       return user
     }
     adminA = await makeUser('coorg-admin-a', muniA.id)
@@ -691,10 +733,14 @@ describe('Spolupořadatelé are organizations from the same obec (Events resolve
 
   afterAll(async () => {
     const userIds = [adminA.id, pubOrganizerA.id, residentA.id, organizerB.id]
-    await payload.delete({ collection: 'co-organizing-requests', where: { event: { in: eventIds } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'co-organizing-requests', where: { event: { in: eventIds } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'events', where: { id: { in: eventIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'organizations', where: { owner: { in: userIds } }, overrideAccess: true }).catch(() => {})
-    await payload.delete({ collection: 'organizer-requests', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'organizer-requests', where: { user: { in: userIds } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'event-categories', id: cat.id, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'profiles', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
@@ -751,7 +797,9 @@ describe('Spolupořadatelé are organizations from the same obec (Events resolve
       overrideAccess: true,
     })
     expect(organization.type).toBe('municipality')
-    expect(typeof organization.municipality === 'object' ? organization.municipality.id : organization.municipality).toBe(muniA.id)
+    expect(typeof organization.municipality === 'object' ? organization.municipality.id : organization.municipality).toBe(
+      muniA.id,
+    )
   })
 
   it("an organizer's event is run as their organization, which can't co-organize it too", async () => {
@@ -766,7 +814,12 @@ describe('Spolupořadatelé are organizations from the same obec (Events resolve
     expect(typeof event.organization === 'object' ? event.organization?.id : event.organization).toBe(pubOrg.id)
 
     await expect(
-      payload.create({ collection: 'events', data: eventData([pubOrg.id], pubOrganizerA), user: pubOrganizerA, overrideAccess: false }),
+      payload.create({
+        collection: 'events',
+        data: eventData([pubOrg.id], pubOrganizerA),
+        user: pubOrganizerA,
+        overrideAccess: false,
+      }),
     ).rejects.toThrow()
   })
 
@@ -815,7 +868,12 @@ describe('Spolupořadatelé are organizations from the same obec (Events resolve
     await expect(
       payload.create({
         collection: 'organizer-requests',
-        data: { user: organizerB.id, municipality: muniA.id, reason: 'Chci pořádat akce i tady ve vaší obci.', status: 'pending' },
+        data: {
+          user: organizerB.id,
+          municipality: muniA.id,
+          reason: 'Chci pořádat akce i tady ve vaší obci.',
+          status: 'pending',
+        },
         user: organizerB,
         overrideAccess: false,
       }),
@@ -856,7 +914,13 @@ describe("Obec admin's events are off-limits to organizers (Events canUpdateEven
 
     muni = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Ownership Muni ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Ownership Muni ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     cat = await payload.create({
@@ -876,6 +940,7 @@ describe("Obec admin's events are off-limits to organizers (Events canUpdateEven
         data: { user: user.id, fullName: `${name} ${STAMP}`, municipality: muni.id, notifyEmail: false },
         overrideAccess: true,
       })
+      await acceptOrganizerTerms(payload, user.id)
       return user
     }
     admin = await makeUser('own-admin')
@@ -925,7 +990,9 @@ describe("Obec admin's events are off-limits to organizers (Events canUpdateEven
   afterAll(async () => {
     const userIds = [admin.id, pub.id, club.id, resident.id]
     const eventIds = [adminEvent?.id, pubEvent?.id].filter(Boolean)
-    await payload.delete({ collection: 'registrations', where: { event: { in: eventIds } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'registrations', where: { event: { in: eventIds } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'events', where: { id: { in: eventIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'organizations', where: { owner: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'event-categories', id: cat.id, overrideAccess: true }).catch(() => {})
@@ -1015,7 +1082,13 @@ describe("Obec admin's events are off-limits to organizers (Events canUpdateEven
 
     // Cancelled is final — not even the obec brings it back.
     await expect(
-      payload.update({ collection: 'events', id: pubEvent.id, data: { deletedAt: null, status: 'active' }, user: admin, overrideAccess: true }),
+      payload.update({
+        collection: 'events',
+        id: pubEvent.id,
+        data: { deletedAt: null, status: 'active' },
+        user: admin,
+        overrideAccess: true,
+      }),
     ).rejects.toThrow(/obnovit/)
 
     await payload.update({
@@ -1050,8 +1123,7 @@ describe("Obec admin's events are off-limits to organizers (Events canUpdateEven
   })
 
   it('creatorForViewer tells the frontend who keeps attendance and the volunteers', async () => {
-    const read = (id: number, user: typeof admin) =>
-      payload.findByID({ collection: 'events', id, user, overrideAccess: false })
+    const read = (id: number, user: typeof admin) => payload.findByID({ collection: 'events', id, user, overrideAccess: false })
 
     // The obec runs adminEvent — its admins are the creator, its spolupořadatel isn't.
     expect((await read(adminEvent.id, admin)).creatorForViewer).toBe(true)
@@ -1074,7 +1146,13 @@ describe('Organizer requests carry a reason (OrganizerRequests.reason)', () => {
 
     muni = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Reason Muni ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Reason Muni ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     const makeUser = async (name: string) => {
@@ -1088,6 +1166,7 @@ describe('Organizer requests carry a reason (OrganizerRequests.reason)', () => {
         data: { user: user.id, fullName: `${name} ${STAMP}`, municipality: muni.id, notifyEmail: false },
         overrideAccess: true,
       })
+      await acceptOrganizerTerms(payload, user.id)
       return user
     }
     admin = await makeUser('reason-admin')
@@ -1101,7 +1180,9 @@ describe('Organizer requests carry a reason (OrganizerRequests.reason)', () => {
 
   afterAll(async () => {
     const userIds = [admin.id, applicant.id]
-    await payload.delete({ collection: 'organizer-requests', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'organizer-requests', where: { user: { in: userIds } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'profiles', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'user-roles', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
@@ -1114,7 +1195,14 @@ describe('Organizer requests carry a reason (OrganizerRequests.reason)', () => {
       await expect(
         payload.create({
           collection: 'organizer-requests',
-          data: { user: applicant.id, municipality: muni.id, reason, organizationName: 'Kavárna', organizationType: 'business', status: 'pending' },
+          data: {
+            user: applicant.id,
+            municipality: muni.id,
+            reason,
+            organizationName: 'Kavárna',
+            organizationType: 'business',
+            status: 'pending',
+          },
           user: applicant,
           overrideAccess: false,
         }),

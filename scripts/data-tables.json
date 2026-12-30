@@ -46,6 +46,10 @@
       "growth": "bounded: one per contested review — rare, the record of the obec's decision"
     },
     "security_events": { "obec": "platform", "growth": "retention:old-security-events" },
+    "resident_messages": {
+      "obec": "municipality_id",
+      "growth": "bounded: at most three a day per obec (lib/residents/limits); erased with the obec"
+    },
     "sms_messages": { "obec": "municipality_id", "growth": "retention:old-sms-messages" },
     "system_logs": { "obec": "municipality_id", "growth": "retention:old-system-logs" },
     "usage_events": { "obec": "municipality_id", "growth": "retention:old-usage-events" },

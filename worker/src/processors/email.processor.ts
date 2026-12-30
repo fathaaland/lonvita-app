@@ -4,6 +4,7 @@ import { UnrecoverableError } from 'bullmq'
 import { Resend } from 'resend'
 
 import { renderEmail } from '@/lib/email/layout'
+import { legalAttachment } from '@/lib/legal-html'
 import { logger } from '@/lib/logger'
 import { EMAIL_BATCH_MAX } from '@/lib/queue/contracts'
 import { emailsAlreadySent, markEmailsSent } from '@/lib/queue/email-sent-marker'
@@ -72,7 +73,7 @@ const isRejectedForGood = (error: { name: string; message: string; statusCode?: 
   error.name === 'validation_error' && error.statusCode !== 401 && !/\bapi key\b/i.test(error.message)
 
 export const processEmailJob = async (payload: EmailJobData, context?: QueueJobContext): Promise<EmailJobResult> => {
-  const { to, subject, body, replyTo, from, headers } = payload
+  const { to, subject, body, replyTo, from, headers, legalDocuments } = payload
   const recipients = normalizeRecipients(to)
   const fromAddress = getFromAddress(from)
 
@@ -95,6 +96,15 @@ export const processEmailJob = async (payload: EmailJobData, context?: QueueJobC
         html: renderEmail(subject, body),
         ...(replyTo ? { reply_to: replyTo } : {}),
         ...(headers ? { headers } : {}),
+        ...(legalDocuments?.length
+          ? {
+              attachments: legalDocuments.map(legalAttachment).map(({ filename, html }) => ({
+                filename,
+                content: Buffer.from(html, 'utf8'),
+                contentType: 'text/html; charset=utf-8',
+              })),
+            }
+          : {}),
       },
       // Resend keeps the key a day: a retry after a timeout or a worker restart mid-send — the
       // e-mail may have gone out already — is answered with the first send instead of a second one.
@@ -108,6 +118,7 @@ export const processEmailJob = async (payload: EmailJobData, context?: QueueJobC
               replyTo,
               // Only when there are any, so the keys of the e-mails without them stay as they were.
               ...(headers ? [JSON.stringify(headers)] : []),
+              ...(legalDocuments?.length ? [legalDocuments.join(',')] : []),
             ]),
           }
         : undefined,

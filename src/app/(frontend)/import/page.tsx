@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { RequireAuth, RequireRole } from '@/components/RequireAuth'
 import { PageHeader } from '@/components/PageHeader'
 import { Loading } from '@/components/Loading'
+import { OrganizerTermsGate } from '@/components/OrganizerTerms'
 import { ImportPanel } from '@/components/admin/ImportPanel'
 import { Card, CardContent } from '@/components/ui/card'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
@@ -52,10 +53,7 @@ function ImportContent() {
       {obce.map((obec) => (
         <Card key={obec.id}>
           <CardContent className="p-4">
-            <Link
-              href="/admin-obce?tab=import"
-              className="flex items-center gap-3 font-semibold hover:underline"
-            >
+            <Link href="/admin-obce?tab=import" className="flex items-center gap-3 font-semibold hover:underline">
               <Landmark className="h-5 w-5 text-primary shrink-0" aria-hidden />
               <span className="flex-1">Import akcí obce {obec.municipality_name}</span>
               <ArrowRight className="h-4 w-4" aria-hidden />
@@ -63,25 +61,27 @@ function ImportContent() {
           </CardContent>
         </Card>
       ))}
-      {own.map((organization) => (
-        <section key={organization.id} className="space-y-3">
-          {own.length + obce.length > 1 && (
-            <h2 className="text-lg font-bold">
-              {organization.name}
-              <span className="font-normal text-muted-foreground"> · {organization.municipality_name}</span>
-            </h2>
-          )}
-          <p className="text-sm text-muted-foreground">
-            Import i SMS při zrušení akce čerpají z balíčku obce {organization.municipality_name} — obec vidí,
-            kolik z něj kdo spotřeboval.
-          </p>
-          <ImportPanel municipalityId={organization.municipality_id} organizationId={organization.id} />
-        </section>
-      ))}
+      {/* An approved import founds an event, which needs the organizers' terms (Events requireOrganizerTerms). */}
+      <OrganizerTermsGate required={own.length > 0}>
+        {own.map((organization) => (
+          <section key={organization.id} className="space-y-3">
+            {own.length + obce.length > 1 && (
+              <h2 className="text-lg font-bold">
+                {organization.name}
+                <span className="font-normal text-muted-foreground"> · {organization.municipality_name}</span>
+              </h2>
+            )}
+            <p className="text-sm text-muted-foreground">
+              Import i SMS při zrušení akce čerpají z balíčku obce {organization.municipality_name} — obec vidí, kolik z něj kdo
+              spotřeboval.
+            </p>
+            <ImportPanel municipalityId={organization.municipality_id} organizationId={organization.id} />
+          </section>
+        ))}
+      </OrganizerTermsGate>
       {own.length === 0 && obce.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Import akcí je pro pořadatele — jakmile vám obec schválí roli organizátora, můžete sem přidat
-          kalendář svého webu.
+          Import akcí je pro pořadatele — jakmile vám obec schválí roli organizátora, můžete sem přidat kalendář svého webu.
         </p>
       )}
     </div>

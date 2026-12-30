@@ -63,13 +63,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { ConfirmDeleteButton } from '@/components/ConfirmDeleteButton'
@@ -84,14 +78,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   Building2,
   Users as UsersIcon,
@@ -157,23 +144,12 @@ const chipClass = (active: boolean) =>
       : 'bg-card text-foreground border-border hover:border-brand-purple',
   )
 
-const SUPERADMIN_TABS = [
-  'municipalities',
-  'microregions',
-  'users',
-  'events',
-  'roles',
-  'organizations',
-  'import',
-  'requests',
-]
+const SUPERADMIN_TABS = ['municipalities', 'microregions', 'users', 'events', 'roles', 'organizations', 'import', 'requests']
 
 function SuperAdminContent() {
   // A notification can open a section straight away — "?tab=requests" for an obec without an admin.
   const tabParam = useSearchParams().get('tab')
-  const [tab, setTab] = useState(
-    tabParam && SUPERADMIN_TABS.includes(tabParam) ? tabParam : 'municipalities',
-  )
+  const [tab, setTab] = useState(tabParam && SUPERADMIN_TABS.includes(tabParam) ? tabParam : 'municipalities')
   useEffect(() => {
     if (tabParam && SUPERADMIN_TABS.includes(tabParam)) setTab(tabParam)
   }, [tabParam])
@@ -267,19 +243,18 @@ function SuperAdminContent() {
     // below already calls, so folding the comparison refetch in here — whenever that view is the
     // one on screen — keeps it live without threading a refetch through each handler individually.
     const wantsComparison = muniView === 'comparison'
-    const [munis, points, us, cats, evs, orgs, orgReqs, coOrgReqs, complaints, comp] =
-      await Promise.all([
-        listMunicipalitiesForSuperAdmin(),
-        listMunicipalities({ fresh: true }),
-        listAllUsersForSuperAdmin(),
-        getEventCategories({ fresh: true }),
-        listAllEventsForSuperAdmin(),
-        listOrganizationsForSuperAdmin(),
-        getAllOrganizerRequestsForSuperAdmin(),
-        getCoOrganizingRequestsForAdmin(),
-        getPlatformReviewComplaints().catch(() => [] as ReviewComplaintAdminRow[]),
-        wantsComparison ? getMunicipalityComparison() : Promise.resolve(null),
-      ])
+    const [munis, points, us, cats, evs, orgs, orgReqs, coOrgReqs, complaints, comp] = await Promise.all([
+      listMunicipalitiesForSuperAdmin(),
+      listMunicipalities({ fresh: true }),
+      listAllUsersForSuperAdmin(),
+      getEventCategories({ fresh: true }),
+      listAllEventsForSuperAdmin(),
+      listOrganizationsForSuperAdmin(),
+      getAllOrganizerRequestsForSuperAdmin(),
+      getCoOrganizingRequestsForAdmin(),
+      getPlatformReviewComplaints().catch(() => [] as ReviewComplaintAdminRow[]),
+      wantsComparison ? getMunicipalityComparison() : Promise.resolve(null),
+    ])
     setMunicipalities(munis)
     setMapPoints(points)
     setUsers(us)
@@ -399,9 +374,7 @@ function SuperAdminContent() {
       setEditUser(null)
       load()
     } catch (error) {
-      toast.error(
-        error instanceof PayloadApiError ? error.message : 'Nepodařilo se uložit uživatele.',
-      )
+      toast.error(error instanceof PayloadApiError ? error.message : 'Nepodařilo se uložit uživatele.')
     } finally {
       setSavingUser(false)
     }
@@ -505,11 +478,7 @@ function SuperAdminContent() {
       setEventFormKey((k) => k + 1)
       await load()
     } catch (error) {
-      toast.error(
-        error instanceof PayloadApiError && error.status === 400
-          ? error.message
-          : 'Nepodařilo se vytvořit akci.',
-      )
+      toast.error(error instanceof PayloadApiError && error.status === 400 ? error.message : 'Nepodařilo se vytvořit akci.')
     }
   }
 
@@ -541,9 +510,7 @@ function SuperAdminContent() {
       toast.success(volunteerAccess ? 'Přístup k dobrovolníkům povolen.' : 'Přístup k dobrovolníkům odebrán.')
       await load()
     } catch (error) {
-      toast.error(
-        error instanceof PayloadApiError && error.status < 500 ? error.message : 'Nepodařilo se změnit přístup.',
-      )
+      toast.error(error instanceof PayloadApiError && error.status < 500 ? error.message : 'Nepodařilo se změnit přístup.')
     } finally {
       setVolunteerAccessBusyId(null)
     }
@@ -556,11 +523,7 @@ function SuperAdminContent() {
       load()
     } catch (error) {
       // E.g. the obec's only admin — the server says what to do about it.
-      toast.error(
-        error instanceof PayloadApiError && error.status < 500
-          ? error.message
-          : 'Nepodařilo se odebrat roli.',
-      )
+      toast.error(error instanceof PayloadApiError && error.status < 500 ? error.message : 'Nepodařilo se odebrat roli.')
     }
   }
 
@@ -572,9 +535,7 @@ function SuperAdminContent() {
       toast.success('Role odebrána.')
       load()
     } catch (error) {
-      toast.error(
-        error instanceof PayloadApiError && error.status < 500 ? error.message : 'Nepodařilo se odebrat roli.',
-      )
+      toast.error(error instanceof PayloadApiError && error.status < 500 ? error.message : 'Nepodařilo se odebrat roli.')
     }
   }
 
@@ -591,9 +552,7 @@ function SuperAdminContent() {
       setLastRoleRevoke(null)
       load()
     } catch (error) {
-      toast.error(
-        error instanceof PayloadApiError ? error.message : 'Uživatele se nepodařilo smazat.',
-      )
+      toast.error(error instanceof PayloadApiError ? error.message : 'Uživatele se nepodařilo smazat.')
     } finally {
       setDeletingLastRole(false)
     }
@@ -633,11 +592,7 @@ function SuperAdminContent() {
       await decideCoOrganizingRequest(id, approve)
       toast.success(approve ? 'Obec teď akci spolupořádá.' : 'Žádost zamítnuta.')
     } catch (error) {
-      toast.error(
-        error instanceof PayloadApiError && error.status < 500
-          ? error.message
-          : 'Nepodařilo se vyřídit žádost.',
-      )
+      toast.error(error instanceof PayloadApiError && error.status < 500 ? error.message : 'Nepodařilo se vyřídit žádost.')
     } finally {
       setRequestBusyId(null)
       await load()
@@ -667,18 +622,14 @@ function SuperAdminContent() {
 
   const newUserMuniName = mapPoints.find((m) => m.id === newUserMuniId)?.name
   const evMuniPoint = mapPoints.find((m) => m.id === evMuniId)
-  const evMuniCenter: [number, number] = evMuniPoint
-    ? [evMuniPoint.lat, evMuniPoint.lng]
-    : CZECHIA_CENTER
+  const evMuniCenter: [number, number] = evMuniPoint ? [evMuniPoint.lat, evMuniPoint.lng] : CZECHIA_CENTER
   // Only people who already organize in the chosen obec. A superadmin used to be able to file
   // an obec's event under any účastník at all; now the role comes first (Events' own
   // `requireOrganizerRole` hook enforces the same thing server-side).
   const evOrganizerOptions = evMuniId
     ? users.filter((u) =>
         u.communityRoles.some(
-          (r) =>
-            r.municipalityId === evMuniId &&
-            ORGANIZER_ROLES.includes(r.role as (typeof ORGANIZER_ROLES)[number]),
+          (r) => r.municipalityId === evMuniId && ORGANIZER_ROLES.includes(r.role as (typeof ORGANIZER_ROLES)[number]),
         ),
       )
     : []
@@ -686,9 +637,7 @@ function SuperAdminContent() {
   const evRunsAsObec = Boolean(
     users
       .find((u) => u.id === evOrganizerId)
-      ?.communityRoles.some(
-        (r) => r.role === 'municipality_admin' && r.municipalityId === evMuniId,
-      ),
+      ?.communityRoles.some((r) => r.role === 'municipality_admin' && r.municipalityId === evMuniId),
   )
 
   return (
@@ -723,10 +672,7 @@ function SuperAdminContent() {
             <TabsTrigger value="requests" className="relative flex-col gap-0.5 px-1 text-2xs">
               <ClipboardList className="h-4 w-4" /> Žádosti
               {pendingRequestCount > 0 && (
-                <Badge
-                  variant="secondary"
-                  className="h-4 min-w-4 px-1 text-3xs absolute top-0 right-1"
-                >
+                <Badge variant="secondary" className="h-4 min-w-4 px-1 text-3xs absolute top-0 right-1">
                   {pendingRequestCount}
                 </Badge>
               )}
@@ -797,6 +743,7 @@ function SuperAdminContent() {
                         onChange={setMuniLocation}
                         initialCenter={CZECHIA_CENTER}
                         existingPoints={mapPoints}
+                        exactCoordinates
                       />
                     </div>
                   </div>
@@ -811,9 +758,7 @@ function SuperAdminContent() {
               <button
                 onClick={() => setMuniView('list')}
                 className={`flex-1 h-9 rounded-md text-sm font-semibold transition-colors ${
-                  muniView === 'list'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
+                  muniView === 'list' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Seznam
@@ -856,32 +801,20 @@ function SuperAdminContent() {
                           // still goes first rather than wherever the list happened to put it.
                           .sort(
                             (a, b) =>
-                              (b.metrics.datavita.current ?? -1) -
-                                (a.metrics.datavita.current ?? -1) ||
+                              (b.metrics.datavita.current ?? -1) - (a.metrics.datavita.current ?? -1) ||
                               b.metrics.current.eventsCount - a.metrics.current.eventsCount ||
-                              b.metrics.current.participantsUnique -
-                                a.metrics.current.participantsUnique,
+                              b.metrics.current.participantsUnique - a.metrics.current.participantsUnique,
                           )
                           .map((c) => (
                             <tr key={c.municipality_id} className="border-t border-border">
                               <td className="p-3 font-medium whitespace-nowrap sticky left-0 bg-background">
                                 {c.municipality_name}
                               </td>
-                              <td className="p-3 text-right tabular-nums">
-                                {c.metrics.current.eventsCount}
-                              </td>
-                              <td className="p-3 text-right tabular-nums">
-                                {c.metrics.current.participantsUnique}
-                              </td>
-                              <td className="p-3 text-right tabular-nums">
-                                {pct(c.metrics.current.avgFillRate)}
-                              </td>
-                              <td className="p-3 text-right tabular-nums">
-                                {c.metrics.current.activeOrganizers}
-                              </td>
-                              <td className="p-3 text-right tabular-nums font-bold">
-                                {c.metrics.datavita.current ?? '—'}
-                              </td>
+                              <td className="p-3 text-right tabular-nums">{c.metrics.current.eventsCount}</td>
+                              <td className="p-3 text-right tabular-nums">{c.metrics.current.participantsUnique}</td>
+                              <td className="p-3 text-right tabular-nums">{pct(c.metrics.current.avgFillRate)}</td>
+                              <td className="p-3 text-right tabular-nums">{c.metrics.current.activeOrganizers}</td>
+                              <td className="p-3 text-right tabular-nums font-bold">{c.metrics.datavita.current ?? '—'}</td>
                             </tr>
                           ))}
                       </tbody>
@@ -922,6 +855,7 @@ function SuperAdminContent() {
                                 onChange={setEditMuniLocation}
                                 initialCenter={CZECHIA_CENTER}
                                 existingPoints={mapPoints.filter((p) => p.id !== m.id)}
+                                exactCoordinates
                               />
                             </div>
                           </div>
@@ -929,12 +863,7 @@ function SuperAdminContent() {
                             <Button type="submit" disabled={savingMuni} className="flex-1 h-11">
                               Uložit
                             </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              onClick={cancelEditMuni}
-                              className="flex-1 h-11"
-                            >
+                            <Button type="button" variant="outline" onClick={cancelEditMuni} className="flex-1 h-11">
                               Zrušit
                             </Button>
                           </div>
@@ -946,11 +875,7 @@ function SuperAdminContent() {
                       <CardContent className="p-4 flex flex-wrap items-center gap-2.5">
                         <div className="min-w-0 flex-1 basis-full sm:basis-0">
                           <p className="font-bold truncate">{m.name}</p>
-                          {m.description && (
-                            <p className="text-sm text-muted-foreground mt-0.5 truncate">
-                              {m.description}
-                            </p>
-                          )}
+                          {m.description && <p className="text-sm text-muted-foreground mt-0.5 truncate">{m.description}</p>}
                         </div>
                         <div className="ml-auto flex items-center gap-1">
                           <Link
@@ -1050,11 +975,7 @@ function SuperAdminContent() {
                     <Label>Obec *</Label>
                     {!newNoMunicipality && (
                       <>
-                        <MunicipalitiesMap
-                          points={mapPoints}
-                          selectedId={newUserMuniId || null}
-                          onSelect={setNewUserMuniId}
-                        />
+                        <MunicipalitiesMap points={mapPoints} selectedId={newUserMuniId || null} onSelect={setNewUserMuniId} />
                         {newUserMuniName && (
                           <div className="flex items-center gap-1.5 text-sm font-semibold justify-center">
                             <MapPin className="h-4 w-4 text-primary" />
@@ -1129,9 +1050,7 @@ function SuperAdminContent() {
                             key={c.id}
                             type="button"
                             onClick={() =>
-                              setNewInterests((prev) =>
-                                active ? prev.filter((id) => id !== c.id) : [...prev, c.id],
-                              )
+                              setNewInterests((prev) => (active ? prev.filter((id) => id !== c.id) : [...prev, c.id]))
                             }
                             className={chipClass(active)}
                           >
@@ -1143,8 +1062,7 @@ function SuperAdminContent() {
                   </div>
 
                   <p className="text-xs text-muted-foreground">
-                    Když datum narození nebo telefon nevyplníte, uživatel je doplní v onboardingu
-                    při prvním přihlášení.
+                    Když datum narození nebo telefon nevyplníte, uživatel je doplní v onboardingu při prvním přihlášení.
                   </p>
 
                   <Button type="submit" disabled={creatingUser} className="w-full h-11">
@@ -1168,11 +1086,7 @@ function SuperAdminContent() {
                         <p className="font-bold truncate">{u.fullName ?? 'Bez profilu'}</p>
                         <p className="text-xs text-muted-foreground truncate">
                           {u.email}
-                          {u.homeMunicipalityName
-                            ? ` · ${u.homeMunicipalityName}`
-                            : u.fullName
-                              ? ' · bez obce'
-                              : ''}
+                          {u.homeMunicipalityName ? ` · ${u.homeMunicipalityName}` : u.fullName ? ' · bez obce' : ''}
                         </p>
                       </div>
                     </div>
@@ -1215,16 +1129,13 @@ function SuperAdminContent() {
               ))}
             </div>
 
-            <Dialog
-              open={editUser !== null}
-              onOpenChange={(open) => !open && !savingUser && setEditUser(null)}
-            >
+            <Dialog open={editUser !== null} onOpenChange={(open) => !open && !savingUser && setEditUser(null)}>
               <DialogContent className="max-h-[85vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Upravit uživatele</DialogTitle>
                   <DialogDescription>
-                    {editUser?.email} — e-mail ani platformní roli odsud měnit nelze. E-mailem se
-                    účet páruje s přihlášením, role obce se přiřazují v záložce „Role“.
+                    {editUser?.email} — e-mail ani platformní roli odsud měnit nelze. E-mailem se účet páruje s přihlášením, role
+                    obce se přiřazují v záložce „Role“.
                   </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleSaveUser} className="space-y-4">
@@ -1247,9 +1158,7 @@ function SuperAdminContent() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value={NO_MUNICIPALITY}>
-                          Bez obce — vidí akce ze všech obcí
-                        </SelectItem>
+                        <SelectItem value={NO_MUNICIPALITY}>Bez obce — vidí akce ze všech obcí</SelectItem>
                         {municipalities.map((m) => (
                           <SelectItem key={m.id} value={m.id}>
                             {m.name}
@@ -1308,9 +1217,7 @@ function SuperAdminContent() {
                             key={c.id}
                             type="button"
                             onClick={() =>
-                              setEditInterests((prev) =>
-                                active ? prev.filter((id) => id !== c.id) : [...prev, c.id],
-                              )
+                              setEditInterests((prev) => (active ? prev.filter((id) => id !== c.id) : [...prev, c.id]))
                             }
                             className={chipClass(active)}
                           >
@@ -1321,12 +1228,7 @@ function SuperAdminContent() {
                     </div>
                   </div>
                   <DialogFooter className="gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setEditUser(null)}
-                      disabled={savingUser}
-                    >
+                    <Button type="button" variant="outline" onClick={() => setEditUser(null)} disabled={savingUser}>
                       Zrušit
                     </Button>
                     <Button type="submit" disabled={savingUser}>
@@ -1346,9 +1248,8 @@ function SuperAdminContent() {
                   <CalendarPlus className="h-3 w-3" /> Nová akce
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Obec a pořadatel se vybírají tady — organizátor a admin obce mají tyhle dvě věci
-                  dané vlastní rolí, superadmin je vybírá ručně. Zbytek je přesně ten samý formulář
-                  jako na „Vytvořit akci“.
+                  Obec a pořadatel se vybírají tady — organizátor a admin obce mají tyhle dvě věci dané vlastní rolí, superadmin
+                  je vybírá ručně. Zbytek je přesně ten samý formulář jako na „Vytvořit akci“.
                 </p>
                 <div>
                   <Label>Obec *</Label>
@@ -1375,15 +1276,9 @@ function SuperAdminContent() {
                 </div>
                 <div>
                   <Label>Pořadatel *</Label>
-                  <Select
-                    value={evOrganizerId}
-                    onValueChange={setEvOrganizerId}
-                    disabled={!evMuniId}
-                  >
+                  <Select value={evOrganizerId} onValueChange={setEvOrganizerId} disabled={!evMuniId}>
                     <SelectTrigger className="h-11 mt-1.5">
-                      <SelectValue
-                        placeholder={evMuniId ? 'Vyberte pořadatele' : 'Nejdřív vyberte obec'}
-                      />
+                      <SelectValue placeholder={evMuniId ? 'Vyberte pořadatele' : 'Nejdřív vyberte obec'} />
                     </SelectTrigger>
                     <SelectContent>
                       {evOrganizerOptions.map((u) => (
@@ -1420,9 +1315,7 @@ function SuperAdminContent() {
                 </CardContent>
               </Card>
             ) : (
-              <p className="text-center text-sm text-muted-foreground py-6">
-                Nejdřív vyberte obec a pořadatele.
-              </p>
+              <p className="text-center text-sm text-muted-foreground py-6">Nejdřív vyberte obec a pořadatele.</p>
             )}
 
             <div className="space-y-2">
@@ -1574,20 +1467,15 @@ function SuperAdminContent() {
               ))}
             </div>
 
-            <AlertDialog
-              open={roleRevoke !== null}
-              onOpenChange={(open) => !open && setRoleRevoke(null)}
-            >
+            <AlertDialog open={roleRevoke !== null} onOpenChange={(open) => !open && setRoleRevoke(null)}>
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>Odebrat roli „{roleRevoke?.what}“?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    {roleRevoke?.who} o roli přijde hned a dozví se to oznámením.
-                  </AlertDialogDescription>
+                  <AlertDialogDescription>{roleRevoke?.who} o roli přijde hned a dozví se to oznámením.</AlertDialogDescription>
                 </AlertDialogHeader>
                 <p className="text-xs text-muted-foreground">
-                  Když odebrání odmítne (rozjeté akce, poslední admin obce), „Odebrat i tak“ roli vezme bez
-                  hlídání a bez oznámení.
+                  Když odebrání odmítne (rozjeté akce, poslední admin obce), „Odebrat i tak“ roli vezme bez hlídání a bez
+                  oznámení.
                 </p>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Zpět</AlertDialogCancel>
@@ -1617,10 +1505,9 @@ function SuperAdminContent() {
                     Odebrat poslední roli „{lastRoleRevoke?.fullName ?? lastRoleRevoke?.email}“?
                   </AlertDialogTitle>
                   <AlertDialogDescription>
-                    Tohle je jediná role, kterou uživatel má. Bez role by účet nepatřil do žádné
-                    obce, takže se spolu s rolí smaže i on — jméno a kontakty zmizí, z budoucích
-                    akcí se odhlásí a účast na proběhlých akcích zůstane obci jen jako anonymní
-                    statistika. Nejde to vrátit zpět.
+                    Tohle je jediná role, kterou uživatel má. Bez role by účet nepatřil do žádné obce, takže se spolu s rolí smaže
+                    i on — jméno a kontakty zmizí, z budoucích akcí se odhlásí a účast na proběhlých akcích zůstane obci jen jako
+                    anonymní statistika. Nejde to vrátit zpět.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -1642,12 +1529,7 @@ function SuperAdminContent() {
 
           {/* --- Organizace ------------------------------------------------------------- */}
           <TabsContent value="organizations" className="pt-4 space-y-4">
-            <OrganizationsTab
-              organizations={organizations}
-              municipalities={municipalities}
-              users={users}
-              onChanged={load}
-            />
+            <OrganizationsTab organizations={organizations} municipalities={municipalities} users={users} onChanged={load} />
           </TabsContent>
 
           {/* --- Mikroregiony ----------------------------------------------------------- */}
@@ -1669,8 +1551,8 @@ function SuperAdminContent() {
                   <p className="font-bold text-sm">Obce bez admina</p>
                 </div>
                 <p className="px-1 text-sm text-muted-foreground">
-                  Nikdo tu nevyřizuje stížnosti, žádosti o odebrání pořadatele ani pozvánky obci —
-                  dokud obci admina neurčíte (záložka Role), rozhodujete za ni vy.
+                  Nikdo tu nevyřizuje stížnosti, žádosti o odebrání pořadatele ani pozvánky obci — dokud obci admina neurčíte
+                  (záložka Role), rozhodujete za ni vy.
                 </p>
                 {obceWithoutAdmin.map((m) => (
                   <details key={m.id} className="rounded-xl border border-border">
@@ -1730,14 +1612,13 @@ function SuperAdminContent() {
                       <p className="font-bold text-sm">Stížnosti na recenze, kde je stranou obec</p>
                     </div>
                     <p className="px-1 text-sm text-muted-foreground">
-                      Recenze akce, kterou obec pořádá, nebo stížnost od admina obce — obec o
-                      vlastní věci nerozhoduje, rozhodujete vy.
+                      Recenze akce, kterou obec pořádá, nebo stížnost od admina obce — obec o vlastní věci nerozhoduje,
+                      rozhodujete vy.
                     </p>
                     {platformComplaints.map((c) => (
                       <div key={c.id} className="space-y-1">
                         <p className="px-1 text-xs text-muted-foreground">
-                          {municipalities.find((m) => m.id === c.municipality_id)?.name ??
-                            'Neznámá obec'}
+                          {municipalities.find((m) => m.id === c.municipality_id)?.name ?? 'Neznámá obec'}
                         </p>
                         <ReviewComplaintCard complaint={c} onDecided={load} />
                       </div>
@@ -1756,10 +1637,7 @@ function SuperAdminContent() {
                         key={r.id}
                         request={r}
                         busy={requestBusyId === r.id}
-                        subtitle={
-                          municipalities.find((m) => m.id === r.municipality_id)?.name ??
-                          'Neznámá obec'
-                        }
+                        subtitle={municipalities.find((m) => m.id === r.municipality_id)?.name ?? 'Neznámá obec'}
                         onDecide={(approve) => handleCoOrganizingRequestDecision(r.id, approve)}
                       />
                     ))}

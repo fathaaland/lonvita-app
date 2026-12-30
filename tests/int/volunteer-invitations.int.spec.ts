@@ -3,6 +3,7 @@ import { getPayload, Payload } from 'payload'
 import config from '@/payload.config'
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 let payload: Payload
 
@@ -93,7 +94,13 @@ describe('Inviting a volunteer from the pool to help on an event (VolunteerInvit
 
     muni = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Volunteer Inv Muni ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Volunteer Inv Muni ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     cat = await payload.create({
@@ -114,6 +121,7 @@ describe('Inviting a volunteer from the pool to help on an event (VolunteerInvit
         overrideAccess: true,
       })
       if (role) {
+        await acceptOrganizerTerms(payload, user.id)
         await payload.create({
           collection: 'user-roles',
           data: { user: user.id, municipality: muni.id, role, volunteerAccess: true },
@@ -138,8 +146,12 @@ describe('Inviting a volunteer from the pool to help on an event (VolunteerInvit
 
   afterAll(async () => {
     const userIds = [pub.id, club.id, volunteer.id, outsider.id]
-    await payload.delete({ collection: 'volunteer-invitations', where: { event: { in: eventIds } }, overrideAccess: true }).catch(() => {})
-    await payload.delete({ collection: 'registrations', where: { event: { in: eventIds } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'volunteer-invitations', where: { event: { in: eventIds } }, overrideAccess: true })
+      .catch(() => {})
+    await payload
+      .delete({ collection: 'registrations', where: { event: { in: eventIds } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'events', where: { id: { in: eventIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'organizations', where: { owner: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})

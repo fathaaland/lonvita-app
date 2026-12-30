@@ -22,6 +22,8 @@ import { PARTICIPANTS_ONLY } from './Registrations'
 import { INVALID_PHONE_MESSAGE, PHONE_TAKEN_MESSAGE, toE164 } from '@/lib/phone'
 import { requiredRelationNumber } from '@/lib/relations'
 import { latestBirthDateInputValue, toDateInputValue } from '@/lib/date'
+import { afterCommit } from '@/lib/after-commit'
+import { confirmAcceptance } from '@/lib/legal-acceptance'
 
 const UNDER_15_MESSAGE = 'Účet může mít osoba, které je alespoň 15 let.'
 
@@ -66,6 +68,46 @@ const requireAgeDeclarationToFinishOnboarding: CollectionBeforeChangeHook = asyn
 }
 
 /**
+ * Nor without the terms on record (Podmínky užívání čl. 4.1): registration writes the consent, a
+ * Google sign-up accepts them during onboarding — the form asks, this makes sure.
+ */
+const requireTermsToFinishOnboarding: CollectionBeforeChangeHook = async ({ data, originalDoc, req }) => {
+  if (data.onboardingCompleted !== true || originalDoc?.onboardingCompleted === true) return data
+  if (!req.user || req.user.role === 'admin') return data
+  const owner = data.user ?? originalDoc?.user
+  if (!owner) return data
+  const accepted = await req.payload.count({
+    collection: 'consents',
+    where: {
+      and: [
+        { user: { equals: requiredRelationNumber(owner) } },
+        { type: { equals: 'platform_terms' } },
+        { revokedAt: { exists: false } },
+      ],
+    },
+    overrideAccess: true,
+    req,
+  })
+  if (accepted.totalDocs === 0) {
+    throw new APIError('Nejdřív prosím přijměte podmínky užívání.', 400, undefined, true)
+  }
+  return data
+}
+
+/** The onboarding done — the contract is concluded, so its confirmation goes out with the terms
+ * attached. Not at registration: until the code from the e-mail comes back, the address may be
+ * somebody else's. */
+const confirmTermsAfterOnboarding: CollectionAfterChangeHook = async ({ doc, previousDoc, req }) => {
+  if (doc.onboardingCompleted !== true || previousDoc?.onboardingCompleted === true) return doc
+  const owner = requiredRelationNumber(doc.user)
+  // An account the superadmin finishes for someone accepted nothing yet.
+  if (!req.user || req.user.id !== owner) return doc
+  const { email } = req.user
+  await afterCommit(req, () => confirmAcceptance(req.payload, { id: owner, email }, 'user'))
+  return doc
+}
+
+/**
  * Finishing onboarding also needs a proven address (Users.emailVerifiedAt) — the code e-mailed on
  * registration, or Google's word for a Google sign-up. Same scope as the age rule above: only the
  * account holder is held to it, the superadmin isn't.
@@ -99,10 +141,7 @@ export async function isPhoneTaken(
   const { totalDocs } = await payload.count({
     collection: 'profiles',
     where: {
-      and: [
-        { phone: { equals: phone } },
-        ...(exceptProfileId !== undefined ? [{ id: { not_equals: exceptProfileId } }] : []),
-      ],
+      and: [{ phone: { equals: phone } }, ...(exceptProfileId !== undefined ? [{ id: { not_equals: exceptProfileId } }] : [])],
     },
     overrideAccess: true,
     req,
@@ -462,7 +501,7 @@ export const Profiles: CollectionConfig = {
       relationTo: 'municipalities',
       admin: {
         description:
-          "Where the volunteer helps — what puts them on the organizers' volunteer map. Prefilled from the home obec; someone \"bez obce\" picks one on joining.",
+          'Where the volunteer helps — what puts them on the organizers\' volunteer map. Prefilled from the home obec; someone "bez obce" picks one on joining.',
       },
     },
     {
@@ -477,7 +516,8 @@ export const Profiles: CollectionConfig = {
       access: { read: canReadVolunteerFields },
       type: 'email',
       admin: {
-        description: "The address organizers write to — prefilled from the account, but changing it doesn't touch the sign-in e-mail.",
+        description:
+          "The address organizers write to — prefilled from the account, but changing it doesn't touch the sign-in e-mail.",
       },
     },
     {
@@ -492,7 +532,7 @@ export const Profiles: CollectionConfig = {
       access: { read: canReadVolunteerFields },
       type: 'text',
       admin: {
-        description: "The number organizers call — separate from `phone`, which event cancellation SMS go to.",
+        description: 'The number organizers call — separate from `phone`, which event cancellation SMS go to.',
       },
     },
     {
@@ -517,9 +557,10 @@ export const Profiles: CollectionConfig = {
       validateVolunteerContact,
       ensureUniquePhone,
       requireAgeDeclarationToFinishOnboarding,
+      requireTermsToFinishOnboarding,
       requireVerifiedEmailToFinishOnboarding,
     ],
-    afterChange: [handleLeavingPool, acceptPoolInvitations],
+    afterChange: [handleLeavingPool, acceptPoolInvitations, confirmTermsAfterOnboarding],
   },
   timestamps: true,
 }

@@ -73,13 +73,23 @@ describe('Contract end — terminated, export, erasure', () => {
   const makeObec = async (name: string) => {
     const obec = await payload.create({
       collection: 'municipalities',
-      data: { name: `Contract ${name} ${STAMP}`, lat: 49.4, lng: 15.2, eventRadiusKm: 15, rulesForCreation: 'approved_organizers' },
+      data: {
+        name: `Contract ${name} ${STAMP}`,
+        lat: 49.4,
+        lng: 15.2,
+        eventRadiusKm: 15,
+        rulesForCreation: 'approved_organizers',
+      },
       overrideAccess: true,
     })
     obecIds.push(obec.id)
     // One obec per admin — each obec here gets its own.
     admin = await makeUser(`admin-${name}`)
-    await payload.create({ collection: 'profiles', data: { user: admin.id, fullName: 'Admin Obce' } as never, overrideAccess: true })
+    await payload.create({
+      collection: 'profiles',
+      data: { user: admin.id, fullName: 'Admin Obce' } as never,
+      overrideAccess: true,
+    })
     await payload.create({
       collection: 'user-roles',
       data: { user: admin.id, municipality: obec.id, role: 'municipality_admin' },
@@ -116,7 +126,8 @@ describe('Contract end — terminated, export, erasure', () => {
       context: { skipNotifications: true },
       overrideAccess: true,
     })
-  const readEvent = (id: number) => payload.findByID({ collection: 'events', id, depth: 0, overrideAccess: true }).catch(() => null)
+  const readEvent = (id: number) =>
+    payload.findByID({ collection: 'events', id, depth: 0, overrideAccess: true }).catch(() => null)
   const noticesFor = async (user: TestUser, title: string) =>
     (
       await payload.find({
@@ -140,7 +151,9 @@ describe('Contract end — terminated, export, erasure', () => {
 
   afterAll(async () => {
     for (const id of obecIds) {
-      await payload.delete({ collection: 'events', where: { municipality: { equals: id } }, overrideAccess: true }).catch(() => {})
+      await payload
+        .delete({ collection: 'events', where: { municipality: { equals: id } }, overrideAccess: true })
+        .catch(() => {})
       await payload.delete({ collection: 'municipalities', id, overrideAccess: true }).catch(() => {})
     }
     await payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
@@ -149,7 +162,7 @@ describe('Contract end — terminated, export, erasure', () => {
     for (const id of userIds) await payload.delete({ collection: 'users', id, overrideAccess: true }).catch(() => {})
   })
 
-  it('dates the erasure 90 days after the contract ended', () => {
+  it('dates the erasure 30 days after the contract ended', () => {
     expect(nextBillingStepAt('terminated', '2026-01-01T00:00:00.000Z')?.toISOString()).toBe(
       new Date(Date.parse('2026-01-01T00:00:00.000Z') + TERMINATED_DAYS * DAY).toISOString(),
     )
@@ -177,7 +190,12 @@ describe('Contract end — terminated, export, erasure', () => {
       payload.update({ collection: 'municipalities', id: obec.id, data: { description: 'x' }, ...as(admin) }),
     ).rejects.toThrow(/skončila/)
     // Its admin cannot bring it back.
-    await payload.update({ collection: 'municipalities', id: obec.id, data: { billingStatus: 'active' } as never, ...as(platform) })
+    await payload.update({
+      collection: 'municipalities',
+      id: obec.id,
+      data: { billingStatus: 'active' } as never,
+      ...as(platform),
+    })
     expect((await readObec(obec.id))?.billingStatus).toBe('active')
   })
 
@@ -196,18 +214,36 @@ describe('Contract end — terminated, export, erasure', () => {
 
     const { body } = await buildMunicipalityArchive(payload, String(obec.id))
     const files = unzip(body)
-    expect([...files.keys()].sort()).toEqual(['README.txt', 'akce.csv', 'organizace.csv', 'prihlasky.csv', 'role.csv'])
+    expect([...files.keys()].sort()).toEqual([
+      'README.txt',
+      'akce.csv',
+      'dobrovolnici-hodnoceni.csv',
+      'dobrovolnici-nabidky.csv',
+      'fotky.csv',
+      'hodnoceni-akci.csv',
+      'obec.csv',
+      'organizace.csv',
+      'prihlasky.csv',
+      'role.csv',
+      'statistiky.csv',
+      'zadosti-organizatoru.csv',
+      'zpravy-obyvatelum.csv',
+    ])
+    expect(files.get('statistiky.csv')).toMatch(/"\d{4}-\d{2}","1","1"/)
     expect(files.get('akce.csv')).toContain(`Archivní akce ${STAMP}`)
     expect(files.get('prihlasky.csv')).toContain('"Admin Obce","účastník","schváleno"')
     expect(files.get('role.csv')).toContain('"Admin Obce","admin obce"')
-    expect(files.get('prihlasky.csv')).not.toContain('@test.local')
+    for (const text of files.values()) expect(text).not.toContain('@test.local')
   })
 
   it('a week before erasure, the events that would be later are cancelled — earlier ones take place', async () => {
     const obec = await makeObec('warn')
     await setObec(obec.id, { billingStatus: 'terminated' })
     // Erasure in 5 days.
-    await setObec(obec.id, { billingStatusChangedAt: new Date(Date.now() - (TERMINATED_DAYS - 5) * DAY).toISOString(), billingWarnedAt: null })
+    await setObec(obec.id, {
+      billingStatusChangedAt: new Date(Date.now() - (TERMINATED_DAYS - 5) * DAY).toISOString(),
+      billingWarnedAt: null,
+    })
     const before = await createEvent(obec.id, 2 * DAY)
     const after = await createEvent(obec.id, 10 * DAY)
 
@@ -227,12 +263,31 @@ describe('Contract end — terminated, export, erasure', () => {
       overrideAccess: true,
     })
     const past = await createEvent(obec.id, 2 * DAY)
-    await payload.db.updateOne({ collection: 'events', id: past.id, data: { dateTime: new Date(Date.now() - 10 * DAY).toISOString() } })
+    await payload.db.updateOne({
+      collection: 'events',
+      id: past.id,
+      data: { dateTime: new Date(Date.now() - 10 * DAY).toISOString() },
+    })
     const ahead = await createEvent(obec.id, 20 * DAY)
-    const sms = await payload.create({ collection: 'sms-messages', data: { municipality: obec.id, parts: 1 }, overrideAccess: true })
+    const sms = await payload.create({
+      collection: 'sms-messages',
+      data: { municipality: obec.id, parts: 1 },
+      overrideAccess: true,
+    })
     const usage = (await payload.db.create({
       collection: 'usage-events',
-      data: { municipality: obec.id, user: admin.id, provider: 'anthropic', model: 'test', operationType: 'event_import', source: 'worker', usageKind: 'tokens', status: 'success', inputTokens: 10, outputTokens: 5 },
+      data: {
+        municipality: obec.id,
+        user: admin.id,
+        provider: 'anthropic',
+        model: 'test',
+        operationType: 'event_import',
+        source: 'worker',
+        usageKind: 'tokens',
+        status: 'success',
+        inputTokens: 10,
+        outputTokens: 5,
+      },
     })) as { id: number }
     const exported = await payload.create({
       collection: 'exports',
@@ -253,7 +308,9 @@ describe('Contract end — terminated, export, erasure', () => {
     expect((await advanceBillingStatuses(payload)).erased).toBeGreaterThanOrEqual(1)
     // Nothing of it outlives it: no SMS or AI usage rows, its exports expired for the nightly cleanup.
     expect(await payload.findByID({ collection: 'sms-messages', id: sms.id, overrideAccess: true }).catch(() => null)).toBeNull()
-    expect(await payload.findByID({ collection: 'usage-events', id: usage.id, overrideAccess: true }).catch(() => null)).toBeNull()
+    expect(
+      await payload.findByID({ collection: 'usage-events', id: usage.id, overrideAccess: true }).catch(() => null),
+    ).toBeNull()
     const exp = await payload.findByID({ collection: 'exports', id: exported.id, overrideAccess: true })
     expect(new Date(exp.expiresAt!).getTime()).toBeLessThan(Date.now())
     await payload.delete({ collection: 'exports', id: exported.id, overrideAccess: true })

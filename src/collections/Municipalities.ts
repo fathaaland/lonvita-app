@@ -143,6 +143,7 @@ const deleteMunicipalityData: CollectionBeforeDeleteHook = async ({ id, req }) =
     'event-deletion-requests',
     'review-complaints',
     'pool-invitations',
+    'resident-messages',
     // Candidates and runs point at the sources — they go first.
     'event-import-candidates',
     'import-runs',
@@ -240,13 +241,22 @@ const billingFields: Field[] = [
   {
     // Paid up to (not including) this moment — set by the platform when the obec pays or renews. Past
     // it the licence year no longer turns (lib/billing/period: no new SMS quota), the obec's admins are
-    // told, and LICENCE_GRACE_DAYS later the obec is suspended by itself (worker billing-status). Never
+    // told, and once a written demand was delivered too (paymentDemandDeliveredAt), the obec is suspended by
+    // itself (lib/billing/status licenceSuspendAt, worker billing-status). Never
     // empty: a new obec gets NEW_OBEC_PAYMENT_DAYS to pay (defaultLicencePaidUntil).
     name: 'licencePaidUntil',
     type: 'date',
     access: platformOnlyField,
     admin: { position: 'sidebar' },
     validate: (value: unknown) => (value ? true : 'Zadejte, do kdy má obec licenci zaplacenou.'),
+  },
+  {
+    // The day the written demand to pay the overdue licence was delivered — without it the obec is never
+    // suspended by itself (smlouva čl. 6.13). One from before licencePaidUntil no longer counts.
+    name: 'paymentDemandDeliveredAt',
+    type: 'date',
+    access: platformOnlyField,
+    admin: { position: 'sidebar' },
   },
   {
     // Which licence reminder (expiring / expired) its admins already got, and for which paid-until date.
@@ -320,8 +330,7 @@ const billingFields: Field[] = [
   },
   {
     // A trial (up to 3 months, not in the price list): the licence free until then. Its admins and the
-    // platform are reminded before the last day to cancel (TRIAL_CANCEL_DAYS before the end); an obec
-    // that ends with the trial is erased after TRIAL_TERMINATED_DAYS, not the usual 90 (status).
+    // platform are reminded TRIAL_REMIND_DAYS before the end — it may say no up to the last day.
     name: 'trialEndsAt',
     type: 'date',
     access: platformOnlyField,
@@ -445,6 +454,14 @@ const billingFields: Field[] = [
   { name: 'scrapingMaxSourcesOverride', type: 'number', min: 0, access: platformOnlyField, admin: { hidden: true } },
   // The AI credit (USD) it has a licence year, other than the package's (lib/billing/ai-credit).
   { name: 'scrapingCreditUsdOverride', type: 'number', min: 0, access: platformOnlyField, admin: { position: 'sidebar' } },
+  {
+    // What each licence year's credit is counted by — rate, share, prices (lib/billing/credit-basis).
+    // Written by the billing job alone.
+    name: 'aiCreditBasis',
+    type: 'json',
+    access: { read: platformAdmin, create: () => false, update: () => false },
+    admin: { hidden: true },
+  },
   // The package counted in reads, before the credit — unused; dropped by a later migration.
   { name: 'scrapingRunsOverride', type: 'number', min: 0, access: platformOnlyField, admin: { hidden: true } },
   {
@@ -569,7 +586,7 @@ const stampBillingStatusChange: CollectionBeforeChangeHook = ({ data, originalDo
 /** What each status means for the obec, told to its admins when it moves there. */
 const STATUS_NOTICES: Record<
   BillingStatus,
-  (doc: { billingStatusChangedAt?: string | null; trialEndsAt?: string | null }) => { title: string; message: string }
+  (doc: { billingStatusChangedAt?: string | null }) => { title: string; message: string }
 > = {
   active: () => ({
     title: 'Licence obce je znovu aktivní',
@@ -593,7 +610,7 @@ const STATUS_NOTICES: Record<
     }
   },
   terminated: (doc) => {
-    const erasedAt = nextBillingStepAt('terminated', doc.billingStatusChangedAt, doc.trialEndsAt)
+    const erasedAt = nextBillingStepAt('terminated', doc.billingStatusChangedAt)
     return {
       title: 'Smlouva obce s Lonvitou skončila',
       message:
@@ -654,7 +671,7 @@ const notifyBillingStatusChange: CollectionAfterChangeHook = deferredUntilCommit
   if (to !== 'terminated') return
   const admins = new Set(adminIds.map(String))
   const residents = (await residentUserIds(req.payload, doc.id)).filter((id) => !admins.has(String(id)))
-  const notice = residentNotice(doc.name, nextBillingStepAt('terminated', doc.billingStatusChangedAt, doc.trialEndsAt))
+  const notice = residentNotice(doc.name, nextBillingStepAt('terminated', doc.billingStatusChangedAt))
   await sendNotificationToMany(
     req.payload,
     residents,
@@ -689,6 +706,7 @@ export const BILLING_AUDITED_FIELDS = [
           'licenceNextTierUsers',
           'licenceNextTierApproval',
           'trialReminderState',
+          'aiCreditBasis',
         ].includes(n),
     ),
 ] as const

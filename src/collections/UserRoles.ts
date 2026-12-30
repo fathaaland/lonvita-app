@@ -3,6 +3,7 @@ import type {
   Access,
   CollectionAfterChangeHook,
   CollectionBeforeOperationHook,
+  CollectionBeforeValidateHook,
   CollectionConfig,
   PayloadRequest,
   Where,
@@ -25,6 +26,8 @@ import { MUNICIPALITY_ORGANIZATION_TYPE, type OrganizationType } from '@/lib/org
 import { relationId, requiredRelationNumber } from '@/lib/relations'
 import { guardReadOnlyObec } from './shared/readOnlyObec'
 import { allForReq } from '@/lib/db-parallel'
+import { isAdult } from '@/lib/date'
+import { ADULTS_ONLY_MESSAGE } from '@/lib/legal-acceptance'
 
 const waitingCount = (n: number) => `${n} ${n === 1 ? 'žádost' : n >= 2 && n <= 4 ? 'žádosti' : 'žádostí'}`
 
@@ -200,6 +203,25 @@ const canCreateRole: Access = async (args) => {
   return canCreateForAdministeredMunicipality()(args)
 }
 
+/** Neither an organizer nor an obec's admin is under 18 (Podmínky užívání čl. 4.2, 19.2) — checked
+ * against the birth date where the person gave one; an organizer also declares it. */
+const requireAdult: CollectionBeforeValidateHook = async ({ data, req, operation }) => {
+  if (operation !== 'create' || !data?.user) return data
+  if (data.role !== 'organizer' && data.role !== 'municipality_admin') return data
+  const { docs } = await req.payload.find({
+    collection: 'profiles',
+    where: { user: { equals: relationId(data.user) } },
+    select: { dateOfBirth: true },
+    depth: 0,
+    limit: 1,
+    overrideAccess: true,
+    req,
+  })
+  const born = docs[0]?.dateOfBirth
+  if (born && !isAdult(born)) throw new APIError(ADULTS_ONLY_MESSAGE, 400, undefined, true)
+  return data
+}
+
 export const UserRoles: CollectionConfig = {
   slug: 'user-roles',
   labels: {
@@ -287,6 +309,7 @@ export const UserRoles: CollectionConfig = {
       guardReadOnlyObec({ collection: 'user-roles', operations: ['create'], municipalityOf: (r) => r.municipality }),
     ],
     beforeValidate: [
+      requireAdult,
       async ({ data, req, operation, originalDoc }) => {
         if (data && data.role && data.role !== 'organizer') data.volunteerAccess = false
         if (!data?.user || !data?.role || !data?.municipality) return data
