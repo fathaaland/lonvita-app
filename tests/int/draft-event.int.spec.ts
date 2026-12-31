@@ -2,6 +2,7 @@ import { getPayload, Payload } from 'payload'
 import config from '@/payload.config'
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 // A draft (koncept, isDraft) — its creator's alone until published: gone for everybody else, link or
 // no link, the obec's admins included; takes no sign-ups or invitations. Back to a draft only while
@@ -30,6 +31,7 @@ describe('A draft event', () => {
       overrideAccess: true,
     })) as TestUser
     users.push(user)
+    await acceptOrganizerTerms(payload, user.id)
     return user
   }
 
@@ -125,18 +127,10 @@ describe('A draft event', () => {
         overrideAccess: true,
       })
       .catch(() => {})
-    await payload
-      .delete({ collection: 'user-roles', where: { user: { in: userIds } }, overrideAccess: true })
-      .catch(() => {})
-    await payload
-      .delete({ collection: 'users', where: { id: { in: userIds } }, overrideAccess: true })
-      .catch(() => {})
-    await payload
-      .delete({ collection: 'event-categories', id: category.id, overrideAccess: true })
-      .catch(() => {})
-    await payload
-      .delete({ collection: 'municipalities', id: muni.id, overrideAccess: true })
-      .catch(() => {})
+    await payload.delete({ collection: 'user-roles', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
+    await payload.delete({ collection: 'users', where: { id: { in: userIds } }, overrideAccess: true }).catch(() => {})
+    await payload.delete({ collection: 'event-categories', id: category.id, overrideAccess: true }).catch(() => {})
+    await payload.delete({ collection: 'municipalities', id: muni.id, overrideAccess: true }).catch(() => {})
   })
 
   it("is its creator's alone — not a guest's, a stranger's, nor the obec admin's, even by its id", async () => {

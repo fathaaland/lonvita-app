@@ -9,10 +9,11 @@ import type { BillingStatusJobResult } from '@/lib/queue/contracts'
 
 import {
   LICENCE_GRACE_DAYS,
-  TRIAL_CANCEL_DAYS,
+  TRIAL_REMIND_DAYS,
   WARN_DAYS_BEFORE,
   billingStatusOf,
   erasureConfirmed,
+  licenceSuspendAt,
   nextBillingStepAt,
   type BillingStatus,
 } from './status'
@@ -154,7 +155,8 @@ async function eraseObec(payload: Payload, municipalityId: number, name: string)
 /**
  * The licence of every active obec against its paid-until date (Municipalities.licencePaidUntil):
  * WARN_DAYS_BEFORE ahead its admins hear it runs out; on the day, that it ran out — no new SMS quota
- * (lib/billing/period) and the date it will be suspended; LICENCE_GRACE_DAYS later it is suspended,
+ * (lib/billing/period); once the arrears and the written demand allow it (licenceSuspendAt) it is
+ * suspended — without a demand the platform is only reminded to send one —
  * which starts the way to read-only and the contract's end. Reversible: the platform renews the
  * licence (a later paid-until date) and sets the obec active again. Each reminder once per date
  * (licenceReminderState).
@@ -168,7 +170,7 @@ async function checkLicences(payload: Payload, now: Date, result: BillingStatusJ
         { licencePaidUntil: { less_than_equal: new Date(now.getTime() + WARN_DAYS_BEFORE * DAY_MS).toISOString() } },
       ],
     },
-    select: { name: true, licencePaidUntil: true, licenceReminderState: true },
+    select: { name: true, licencePaidUntil: true, licenceReminderState: true, paymentDemandDeliveredAt: true },
     depth: 0,
     pagination: false,
     overrideAccess: true,
@@ -177,9 +179,9 @@ async function checkLicences(payload: Payload, now: Date, result: BillingStatusJ
     try {
       if (!m.licencePaidUntil) continue
       const paidUntil = new Date(m.licencePaidUntil)
-      const suspendAt = new Date(paidUntil.getTime() + LICENCE_GRACE_DAYS * DAY_MS)
+      const suspendAt = licenceSuspendAt(paidUntil, m.paymentDemandDeliveredAt)
       const key = paidUntil.toISOString()
-      if (now >= suspendAt) {
+      if (suspendAt && now >= suspendAt) {
         await payload.update({
           collection: 'municipalities',
           id: m.id,
@@ -192,6 +194,12 @@ async function checkLicences(payload: Payload, now: Date, result: BillingStatusJ
           municipalityId: m.id,
         })
         continue
+      }
+      if (!suspendAt && now.getTime() >= paidUntil.getTime() + LICENCE_GRACE_DAYS * DAY_MS) {
+        logger.warn('Obec has not paid for its licence and no written demand is on record — it stays active', {
+          event: 'billing.payment_demand_missing',
+          municipalityId: m.id,
+        })
       }
       const stage = now >= paidUntil ? 'expired' : 'expiring'
       if (m.licenceReminderState === `${key}|${stage}`) continue
@@ -209,14 +217,14 @@ async function checkLicences(payload: Payload, now: Date, result: BillingStatusJ
               title: 'Licence obce brzy vyprší',
               message:
                 `Licence obce je zaplacená do ${lastDay}. Pro prodloužení kontaktujte provozovatele Lonvity — ` +
-                'bez prodloužení se nová roční kvóta SMS nenačte a po uplynutí lhůty se služby obce pozastaví.',
+                'bez prodloužení se nová roční kvóta SMS nenačte.',
             }
           : {
               title: 'Licence obce vypršela',
               message:
                 `Licence obce byla zaplacená do ${lastDay} a nebyla prodloužena. Nová roční kvóta SMS se nenačetla — ` +
-                `SMS se dál počítají do kvóty posledního zaplaceného roku. Pokud licenci neprodloužíte do ${pragueDate(suspendAt)}, ` +
-                'služby obce se pozastaví (SMS a import akcí z webu), později obec přejde do režimu jen pro čtení. ' +
+                'SMS se dál počítají do kvóty posledního zaplaceného roku. Pokud faktura zůstane po splatnosti a neuhradíte ji ani ' +
+                'v dodatečné lhůtě z písemné výzvy, služby obce se pozastaví (SMS a import akcí z webu) a později obec přejde do režimu jen pro čtení. ' +
                 'Prodloužení vyřídí provozovatel Lonvity.',
             }
       await sendNotificationToMany(payload, await getMunicipalityAdminUserIds(payload, m.id), {
@@ -243,11 +251,11 @@ async function checkLicences(payload: Payload, now: Date, result: BillingStatusJ
 
 /**
  * Trials (interní podklad 13. 11.: up to 3 months, the contract goes on paid unless the obec says no
- * TRIAL_CANCEL_DAYS before the end). A week before that deadline its admins hear when it is; on the
- * trial's last day the platform is told to invoice. Each once per end date (trialReminderState).
+ * by the trial's last day, smlouva čl. 5.6). TRIAL_REMIND_DAYS before it its admins hear when it is; once
+ * the trial is over the platform is told to invoice. Each once per end date (trialReminderState).
  */
 async function checkTrials(payload: Payload, now: Date, result: BillingStatusJobResult): Promise<void> {
-  const soon = new Date(now.getTime() + (TRIAL_CANCEL_DAYS + WARN_DAYS_BEFORE) * DAY_MS).toISOString()
+  const soon = new Date(now.getTime() + TRIAL_REMIND_DAYS * DAY_MS).toISOString()
   const trials = await payload.find({
     collection: 'municipalities',
     where: {
@@ -294,11 +302,10 @@ async function checkTrials(payload: Payload, now: Date, result: BillingStatusJob
         })
         continue
       }
-      const deadline = new Date(end.getTime() - TRIAL_CANCEL_DAYS * DAY_MS)
       const title = 'Zkušební provoz Lonvity brzy končí'
       const message =
-        `Zkušební provoz obce končí ${pragueDate(new Date(end.getTime() - 1))}. Pokud nechcete pokračovat, dejte provozovateli ` +
-        `Lonvity vědět nejpozději ${pragueDate(deadline)}. Jinak smlouva pokračuje jako placená a všechno v aplikaci zůstává, jak je.`
+        `Zkušební provoz obce končí ${pragueDate(new Date(end.getTime() - 1))}. Pokud nechcete pokračovat, oznamte to provozovateli ` +
+        `Lonvity písemně nejpozději v tento den. Jinak smlouva pokračuje jako placená a všechno v aplikaci zůstává, jak je.`
       await sendNotificationToMany(payload, await getMunicipalityAdminUserIds(payload, m.id), {
         category: 'obec_billing',
         title,
@@ -345,7 +352,6 @@ export async function advanceBillingStatuses(payload: Payload, now: Date = new D
       billingStatusChangedAt: true,
       billingWarnedAt: true,
       erasureConfirmedStage: true,
-      trialEndsAt: true,
     },
     depth: 0,
     pagination: false,
@@ -365,7 +371,7 @@ export async function advanceBillingStatuses(payload: Payload, now: Date = new D
         result.clockStarted++
         continue
       }
-      const stepAt = nextBillingStepAt(stage, m.billingStatusChangedAt, m.trialEndsAt)!
+      const stepAt = nextBillingStepAt(stage, m.billingStatusChangedAt)!
       if (now >= stepAt) {
         if (stage === 'terminated') {
           // Irreversible, so never on the clock alone: the platform confirms each erasure by hand

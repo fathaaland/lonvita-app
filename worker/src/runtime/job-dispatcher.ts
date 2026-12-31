@@ -19,6 +19,7 @@ import { processOutboxRelayJob } from '../processors/outbox-relay.processor'
 import { processPasswordResetJob } from '../processors/password-reset.processor'
 import { processRegistrationDigestJob } from '../processors/registration-digest.processor'
 import { processReminderSmsJob } from '../processors/reminder-sms.processor'
+import { processResidentMessageJob } from '../processors/resident-message.processor'
 import { processRestoreRemindersJob } from '../processors/restore-reminders.processor'
 import { processSmsJob } from '../processors/sms.processor'
 import { processSnapshotActiveUsersJob } from '../processors/snapshot-active-users.processor'
@@ -47,6 +48,7 @@ import type {
   QueueJobEnvelope,
   RegistrationDigestJobResult,
   ReminderSmsJobResult,
+  ResidentMessageJobResult,
   RestoreRemindersJobResult,
   SnapshotActiveUsersJobResult,
   BillingStatusJobResult,
@@ -83,6 +85,7 @@ type JobResult =
   | ImportEventsJobResult
   | ExportAuditTrailJobResult
   | OutboxRelayJobResult
+  | ResidentMessageJobResult
   | RestoreRemindersJobResult
   | RegistrationDigestJobResult
   | EventTipsDigestJobResult
@@ -107,6 +110,9 @@ export const dispatchJobByType = async (job: QueueJobEnvelope, context: Dispatch
 
     case JOB_NAMES.GENERATE_EXPORT:
       return processGenerateExportJob(job.payload, context)
+
+    case JOB_NAMES.RESIDENT_MESSAGE:
+      return processResidentMessageJob(job.payload, context)
 
     case JOB_NAMES.EXPORT_READY:
       return processExportReadyJob(job.payload)

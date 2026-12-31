@@ -4,6 +4,7 @@ import config from '@/payload.config'
 import { removeOrganizerFromEvent } from '@/collections/shared/removeOrganizer'
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 let payload: Payload
 
@@ -75,12 +76,24 @@ describe('Co-organizing between organizations takes the invited one’s consent'
 
     muni = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Invitation Muni ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Invitation Muni ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     otherMuni = await payload.create({
       collection: 'municipalities',
-      data: { name: `Test Invitation Other ${STAMP}`, rulesForCreation: 'approved_organizers', lat: 49.5661, lng: 15.9403, eventRadiusKm: 15 },
+      data: {
+        name: `Test Invitation Other ${STAMP}`,
+        rulesForCreation: 'approved_organizers',
+        lat: 49.5661,
+        lng: 15.9403,
+        eventRadiusKm: 15,
+      },
       overrideAccess: true,
     })
     cat = await payload.create({
@@ -101,6 +114,7 @@ describe('Co-organizing between organizations takes the invited one’s consent'
         overrideAccess: true,
       })
       if (role) {
+        await acceptOrganizerTerms(payload, user.id)
         await payload.create({
           collection: 'user-roles',
           data: { user: user.id, municipality: municipality.id, role },
@@ -132,9 +146,15 @@ describe('Co-organizing between organizations takes the invited one’s consent'
 
   afterAll(async () => {
     const userIds = [pub.id, club.id, bakery.id, outsider.id, resident.id]
-    await payload.delete({ collection: 'co-organizing-requests', where: { event: { in: eventIds } }, overrideAccess: true }).catch(() => {})
-    await payload.delete({ collection: 'volunteer-invitations', where: { event: { in: eventIds } }, overrideAccess: true }).catch(() => {})
-    await payload.delete({ collection: 'registrations', where: { event: { in: eventIds } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'co-organizing-requests', where: { event: { in: eventIds } }, overrideAccess: true })
+      .catch(() => {})
+    await payload
+      .delete({ collection: 'volunteer-invitations', where: { event: { in: eventIds } }, overrideAccess: true })
+      .catch(() => {})
+    await payload
+      .delete({ collection: 'registrations', where: { event: { in: eventIds } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'events', where: { id: { in: eventIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'organizations', where: { owner: { in: userIds } }, overrideAccess: true }).catch(() => {})
     await payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
@@ -376,5 +396,4 @@ describe('Co-organizing between organizations takes the invited one’s consent'
     })
     expect(left.totalDocs).toBe(0)
   })
-
 })

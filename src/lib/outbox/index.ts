@@ -12,6 +12,7 @@ import {
   enqueueEmail,
   enqueueEmailBatches,
   enqueueEventCancelled,
+  enqueueResidentMessage,
   enqueueEventUpdated,
   enqueueSms,
 } from '@/lib/queue/queues'
@@ -33,7 +34,7 @@ import type { EnqueueOptions } from '@/lib/queue/queues'
  */
 export type OutboxEnvelope = Extract<
   QueueJobEnvelope,
-  { jobType: 'send-email' | 'send-email-batch' | 'send-sms' | 'event-updated' | 'event-cancelled' }
+  { jobType: 'send-email' | 'send-email-batch' | 'send-sms' | 'event-updated' | 'event-cancelled' | 'resident-message' }
 >
 
 export type OutboxJob = {
@@ -75,6 +76,8 @@ const enqueue = (job: OutboxEnvelope, options: EnqueueOptions) => {
       return enqueueEventUpdated(job.payload, options)
     case JOB_NAMES.EVENT_CANCELLED:
       return enqueueEventCancelled(job.payload, options)
+    case JOB_NAMES.RESIDENT_MESSAGE:
+      return enqueueResidentMessage(job.payload, options)
     default:
       throw new Error(`Not an outbox job: ${(job as QueueJobEnvelope).jobType}`)
   }
@@ -201,9 +204,7 @@ export async function enqueueEmailsOrPark(
 ): Promise<{ queued: number; parked: number; lost: number }> {
   const result = { queued: 0, parked: 0, lost: 0 }
   for (const slice of chunked(batches)) {
-    const rows = slice.map(({ data, jobId }) =>
-      toRowData({ job: { jobType: JOB_NAMES.SEND_EMAIL_BATCH, payload: data }, jobId }),
-    )
+    const rows = slice.map(({ data, jobId }) => toRowData({ job: { jobType: JOB_NAMES.SEND_EMAIL_BATCH, payload: data }, jobId }))
     const recipients = slice.reduce((sum, { data }) => sum + data.recipients.length, 0)
     try {
       await enqueueEmailBatches(

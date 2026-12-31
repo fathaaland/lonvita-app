@@ -5,6 +5,7 @@ import config from '@/payload.config'
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
 
 import { POST } from '@/app/api/auth/register/route'
+import { TERMS_VERSION } from '@/lib/legal'
 
 let payload: Payload
 
@@ -97,5 +98,8 @@ describe('Registration asks for the "15+" declaration (/api/auth/register)', () 
     const age = consents.docs.find((c) => c.type === 'age_15_plus')!
     expect(age.version).toBe('1.0')
     expect(age.revokedAt ?? null).toBeNull()
+    // The row says which text they agreed to — the one /podminky shows.
+    const terms = consents.docs.find((c) => c.type === 'platform_terms')!
+    expect(terms.version).toBe(TERMS_VERSION)
   })
 })

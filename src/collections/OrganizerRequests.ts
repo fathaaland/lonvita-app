@@ -1,5 +1,13 @@
 import { composeEmail } from '@/lib/email/layout'
-import type { Access, CollectionAfterChangeHook, CollectionConfig, FieldAccess, PayloadRequest, Where } from 'payload'
+import type {
+  Access,
+  CollectionAfterChangeHook,
+  CollectionBeforeOperationHook,
+  CollectionConfig,
+  FieldAccess,
+  PayloadRequest,
+  Where,
+} from 'payload'
 import { APIError } from 'payload'
 
 import { canReadOwnOrAdministered, isPlatformOrMunicipalityAdmin } from './access/shared'
@@ -7,6 +15,7 @@ import { escapeHtml, getObecDeciders, sendNotification } from './shared/notify'
 import { writeAuditLog } from './shared/auditLog'
 import { ORGANIZER_REASON_MAX_LENGTH, ORGANIZER_REASON_MIN_LENGTH } from '@/lib/validation'
 import { relationId } from '@/lib/relations'
+import { hasOrganizerAcceptance } from '@/lib/legal-acceptance'
 import {
   ORGANIZATION_NAME_MAX_LENGTH,
   ORGANIZATION_NAME_MIN_LENGTH,
@@ -71,7 +80,9 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
     }
     const alsoPool = doc.volunteerAccessRequested ? ' a o přístup k dobrovolníkům' : ''
     const obecName = await obecNameOf(req, municipalityId)
-    const requesterAccount = await req.payload.findByID({ collection: 'users', id: userId, depth: 0, overrideAccess: true, req }).catch(() => null)
+    const requesterAccount = await req.payload
+      .findByID({ collection: 'users', id: userId, depth: 0, overrideAccess: true, req })
+      .catch(() => null)
     const withoutAdmin = requestsLink.startsWith('/superadmin')
     for (const adminId of adminIds) {
       sendNotification(req.payload, {
@@ -87,7 +98,13 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
           blocks: [
             withoutAdmin && `Obec ${obecName} zatím nemá admina, žádost proto posuzuje správce Lonvity.`,
             `${who} žádá o roli organizátora v obci ${obecName}${alsoPool}.`,
-            { facts: [['Za koho', doc.organizationName], ['E-mail', requesterAccount?.email], ['Zdůvodnění', reason]] },
+            {
+              facts: [
+                ['Za koho', doc.organizationName],
+                ['E-mail', requesterAccount?.email],
+                ['Zdůvodnění', reason],
+              ],
+            },
             'Po schválení bude moct za tuto organizaci zakládat akce v obci. Roli můžete později zase odebrat.',
             { button: ['Posoudit žádost', requestsLink] },
           ],
@@ -150,7 +167,8 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
     }
     writeAuditLog(req.payload, {
       source: req,
-      action: doc.status === 'approved' ? 'organizer-requests.approve-volunteer-access' : 'organizer-requests.reject-volunteer-access',
+      action:
+        doc.status === 'approved' ? 'organizer-requests.approve-volunteer-access' : 'organizer-requests.reject-volunteer-access',
       actor: req.user?.id ?? null,
       targetCollection: 'organizer-requests',
       targetId: doc.id,
@@ -253,7 +271,8 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
           blocks: [
             `obec ${obecName} schválila vaši žádost. ${doc.organizationName ? `Za ${doc.organizationName} ` : ''}${what}.`,
             pool.trim(),
-            canCreate && 'Novou akci založíte tlačítkem Vytvořit. Pomůže, když bude mít fotku, jasný popis a kapacitu. Obyvatelé ji pak uvidí v přehledu akcí obce.',
+            canCreate &&
+              'Novou akci založíte tlačítkem Vytvořit. Pomůže, když bude mít fotku, jasný popis a kapacitu. Obyvatelé ji pak uvidí v přehledu akcí obce.',
             { button: canCreate ? ['Vytvořit první akci', '/vytvorit'] : ['Otevřít organizaci', '/organizace'] },
           ],
         }),
@@ -265,7 +284,11 @@ const notifyOnRequestChange: CollectionAfterChangeHook = async ({ doc, previousD
         targetCollection: 'organizer-requests',
         targetId: doc.id,
         municipality: municipalityId,
-        metadata: { requestedBy: userId, volunteerAccessRequested: Boolean(doc.volunteerAccessRequested), volunteerAccessGranted: poolGranted },
+        metadata: {
+          requestedBy: userId,
+          volunteerAccessRequested: Boolean(doc.volunteerAccessRequested),
+          volunteerAccessGranted: poolGranted,
+        },
       })
     } else if (doc.status === 'rejected') {
       const obecName = await obecNameOf(req, municipalityId)
@@ -316,7 +339,11 @@ async function validateVolunteerAccessRequest(
     await req.payload.find({
       collection: 'user-roles',
       where: {
-        and: [{ user: { equals: data.user } }, { municipality: { equals: data.municipality } }, { role: { equals: 'organizer' } }],
+        and: [
+          { user: { equals: data.user } },
+          { municipality: { equals: data.municipality } },
+          { role: { equals: 'organizer' } },
+        ],
       },
       depth: 0,
       limit: 1,
@@ -342,6 +369,18 @@ async function validateVolunteerAccessRequest(
   })
   if (pending.totalDocs > 0) throw new APIError('Vaše žádost o přístup k dobrovolníkům už čeká na vyřízení.', 400)
   return data
+}
+
+/** Whoever asks to organize has accepted what goes with it (lib/legal-acceptance) — the request form
+ * sends that first (POST /api/account/organizer-terms). */
+const requireOrganizerTerms: CollectionBeforeOperationHook = async ({ args, operation, req }) => {
+  const { data, overrideAccess } = args as { data?: { kind?: unknown }; overrideAccess?: boolean }
+  if (operation !== 'create' || overrideAccess === true || !req.user || req.user.role === 'admin') return args
+  if (data?.kind === VOLUNTEER_ACCESS_KIND) return args
+  if (!(await hasOrganizerAcceptance(req.payload, req.user.id, req))) {
+    throw new APIError('K žádosti je potřeba přijmout podmínky pro pořadatele.', 400, undefined, true)
+  }
+  return args
 }
 
 export const OrganizerRequests: CollectionConfig = {
@@ -473,7 +512,12 @@ export const OrganizerRequests: CollectionConfig = {
   hooks: {
     // No new organizers for a read-only obec — neither asked for nor approved (lib/billing/status).
     beforeOperation: [
-      guardReadOnlyObec({ collection: 'organizer-requests', operations: ['create', 'update'], municipalityOf: (r) => r.municipality }),
+      requireOrganizerTerms,
+      guardReadOnlyObec({
+        collection: 'organizer-requests',
+        operations: ['create', 'update'],
+        municipalityOf: (r) => r.municipality,
+      }),
     ],
     beforeValidate: [
       async ({ data, req, operation, originalDoc }) => {

@@ -5,12 +5,14 @@ import { getPayload } from 'payload'
 
 import config from '@payload-config'
 import { sendEmailVerificationCode } from '@/lib/auth/email-verification'
+import { TERMS_VERSION } from '@/lib/legal'
 import { logger, serializeError } from '@/lib/logger'
 import { correlationIdFromHeaders } from '@/lib/logger/correlation'
 import { getClientIp } from '@/lib/security/rate-limit'
 import { TURNSTILE_REQUIRED_MESSAGE, verifyTurnstile } from '@/lib/security/turnstile'
 import { isValidEmail, isValidPassword } from '@/lib/validation'
 
+/** The wording of the form's other two checkboxes (15+, marketing); the terms have their own version. */
 const CONSENT_VERSION = '1.0'
 
 /** The form's shape — types and lengths; what the values must be is `validate` below. */
@@ -126,7 +128,7 @@ export async function POST(request: Request) {
     const grantedAt = new Date().toISOString()
     await payload.create({
       collection: 'consents',
-      data: { user: payloadUser.id, type: 'platform_terms', version: CONSENT_VERSION, grantedAt },
+      data: { user: payloadUser.id, type: 'platform_terms', version: TERMS_VERSION, grantedAt },
       overrideAccess: true,
     })
     await payload.create({
@@ -175,16 +177,14 @@ export async function POST(request: Request) {
     })
 
     if (createdPayloadUserId) {
-      await payload
-        .delete({ collection: 'users', id: createdPayloadUserId, overrideAccess: true })
-        .catch((rollbackError) => {
-          logger.error('Registration rollback failed', {
-            event: 'auth.registration_rollback_failed',
-            userId: createdPayloadUserId,
-            ...serializeError(rollbackError),
-            correlationId: correlationIdFromHeaders(request.headers),
-          })
+      await payload.delete({ collection: 'users', id: createdPayloadUserId, overrideAccess: true }).catch((rollbackError) => {
+        logger.error('Registration rollback failed', {
+          event: 'auth.registration_rollback_failed',
+          userId: createdPayloadUserId,
+          ...serializeError(rollbackError),
+          correlationId: correlationIdFromHeaders(request.headers),
         })
+      })
     }
     return NextResponse.json({ error: 'Registration failed. Please try again.' }, { status: 500 })
   }

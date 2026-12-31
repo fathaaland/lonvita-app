@@ -48,12 +48,23 @@ describe('Licence renewal — no new year without a payment', () => {
   const makeObec = async (label: string, data: Record<string, unknown> = {}) => {
     const obec = await payload.create({
       collection: 'municipalities',
-      data: { name: `Licence ${label} ${STAMP}`, lat: 49.4, lng: 15.2, eventRadiusKm: 15, rulesForCreation: 'approved_organizers', ...data },
+      data: {
+        name: `Licence ${label} ${STAMP}`,
+        lat: 49.4,
+        lng: 15.2,
+        eventRadiusKm: 15,
+        rulesForCreation: 'approved_organizers',
+        ...data,
+      },
       overrideAccess: true,
     })
     obecIds.push(obec.id)
     const admin = await makeUser(`admin-${label}`)
-    await payload.create({ collection: 'user-roles', data: { user: admin.id, municipality: obec.id, role: 'municipality_admin' }, overrideAccess: true })
+    await payload.create({
+      collection: 'user-roles',
+      data: { user: admin.id, municipality: obec.id, role: 'municipality_admin' },
+      overrideAccess: true,
+    })
     return { obec, admin }
   }
   const read = (id: number) => payload.findByID({ collection: 'municipalities', id, depth: 0, overrideAccess: true })
@@ -76,7 +87,9 @@ describe('Licence renewal — no new year without a payment', () => {
 
   afterAll(async () => {
     for (const id of obecIds) {
-      await payload.delete({ collection: 'sms-messages', where: { municipality: { equals: id } }, overrideAccess: true }).catch(() => {})
+      await payload
+        .delete({ collection: 'sms-messages', where: { municipality: { equals: id } }, overrideAccess: true })
+        .catch(() => {})
       await payload.delete({ collection: 'municipalities', id, overrideAccess: true }).catch(() => {})
     }
     await payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
@@ -117,21 +130,45 @@ describe('Licence renewal — no new year without a payment', () => {
     // January's quota used up in January.
     await payload.create({
       collection: 'sms-messages',
-      data: { municipality: obec.id, requestId: `event-cancelled-licjan${STAMP}-1`, parts: 2, createdAt: '2026-01-15T10:00:00.000Z' } as never,
+      data: {
+        municipality: obec.id,
+        requestId: `event-cancelled-licjan${STAMP}-1`,
+        parts: 2,
+        createdAt: '2026-01-15T10:00:00.000Z',
+      } as never,
       overrideAccess: true,
     })
     const feb10 = new Date('2026-02-10T00:00:00.000Z')
     const usage = await smsUsageOf(payload, obec.id, feb10)
     expect(usage.period.lapsed).toBe(true)
     expect(usage.usedParts).toBe(2)
-    expect(await claimSmsParts(payload, { municipalityId: obec.id, requestId: `event-cancelled-licfeb${STAMP}-1`, parts: 1, now: feb10 })).toEqual({
+    expect(
+      await claimSmsParts(payload, {
+        municipalityId: obec.id,
+        requestId: `event-cancelled-licfeb${STAMP}-1`,
+        parts: 1,
+        now: feb10,
+      }),
+    ).toEqual({
       decision: 'skip',
       reason: 'quota_used_up',
     })
 
     // Renewed: February is a new year with a fresh quota.
-    await payload.update({ collection: 'municipalities', id: obec.id, data: { licencePaidUntil: '2026-03-01T00:00:00.000Z' }, ...as(platform) })
-    expect(await claimSmsParts(payload, { municipalityId: obec.id, requestId: `event-cancelled-licfeb2${STAMP}-1`, parts: 1, now: feb10 })).toMatchObject({
+    await payload.update({
+      collection: 'municipalities',
+      id: obec.id,
+      data: { licencePaidUntil: '2026-03-01T00:00:00.000Z' },
+      ...as(platform),
+    })
+    expect(
+      await claimSmsParts(payload, {
+        municipalityId: obec.id,
+        requestId: `event-cancelled-licfeb2${STAMP}-1`,
+        parts: 1,
+        now: feb10,
+      }),
+    ).toMatchObject({
       decision: 'send',
     })
   })
@@ -148,10 +185,20 @@ describe('Licence renewal — no new year without a payment', () => {
     expect((await read(obec.id)).licencePaidUntil).toBeTruthy()
   })
 
-  it('warns a week ahead and on the day — once each — then suspends after the grace period', async () => {
+  it('warns a week ahead and on the day — once each — then suspends after the grace period, once a written demand was delivered', async () => {
     const { obec: soon, admin: soonAdmin } = await makeObec('soon', { licencePaidUntil: inDays(3) })
     const { obec: expired, admin: expiredAdmin } = await makeObec('expired', { licencePaidUntil: inDays(-2) })
-    const { obec: overdue, admin: overdueAdmin } = await makeObec('overdue', { licencePaidUntil: inDays(-(LICENCE_GRACE_DAYS + 1)) })
+    const { obec: overdue, admin: overdueAdmin } = await makeObec('overdue', {
+      licencePaidUntil: inDays(-(LICENCE_GRACE_DAYS + 1)),
+      paymentDemandDeliveredAt: inDays(-20),
+    })
+    // As late, but nobody has asked for the money in writing — the contract doesn't allow it (čl. 6.13).
+    const { obec: notDemanded } = await makeObec('not-demanded', { licencePaidUntil: inDays(-(LICENCE_GRACE_DAYS + 1)) })
+    // Asked only last week: 15 days to pay from then.
+    const { obec: demandedLately } = await makeObec('demanded-lately', {
+      licencePaidUntil: inDays(-(LICENCE_GRACE_DAYS + 1)),
+      paymentDemandDeliveredAt: inDays(-7),
+    })
     const { obec: paid } = await makeObec('paid', { licencePaidUntil: inDays(200) })
 
     const first = await advanceBillingStatuses(payload)
@@ -166,18 +213,30 @@ describe('Licence renewal — no new year without a payment', () => {
     expect((await read(soon.id)).billingStatus).toBe('active')
     expect((await read(expired.id)).billingStatus).toBe('active')
     expect((await read(overdue.id)).billingStatus).toBe('suspended')
+    expect((await read(notDemanded.id)).billingStatus).toBe('active')
+    expect((await read(demandedLately.id)).billingStatus).toBe('active')
     expect((await read(paid.id)).billingStatus).toBe('active')
     expect((await read(paid.id)).licenceReminderState ?? null).toBeNull()
 
     // Renewed by the platform and set active again — the job leaves it alone.
-    await payload.update({ collection: 'municipalities', id: overdue.id, data: { licencePaidUntil: inDays(365), billingStatus: 'active' }, ...as(platform) })
+    await payload.update({
+      collection: 'municipalities',
+      id: overdue.id,
+      data: { licencePaidUntil: inDays(365), billingStatus: 'active' },
+      ...as(platform),
+    })
     await advanceBillingStatuses(payload)
     expect((await read(overdue.id)).billingStatus).toBe('active')
   })
 
   it('a suspended obec is moved on by its own stage clock only — the licence check never touches it', async () => {
     const { obec } = await makeObec('already-suspended', { licencePaidUntil: inDays(-400) })
-    await payload.update({ collection: 'municipalities', id: obec.id, data: { billingStatus: 'suspended' }, overrideAccess: true })
+    await payload.update({
+      collection: 'municipalities',
+      id: obec.id,
+      data: { billingStatus: 'suspended' },
+      overrideAccess: true,
+    })
     await advanceBillingStatuses(payload)
     const stored = await read(obec.id)
     expect(stored.billingStatus).toBe('suspended')
@@ -196,7 +255,9 @@ describe('Licence renewal — no new year without a payment', () => {
     } as never
     for (const attacker of [admin, otherAdmin, resident]) {
       await payload.update({ collection: 'municipalities', id: obec.id, data: forged, ...as(attacker) }).catch(() => null)
-      await payload.update({ collection: 'municipalities', where: { id: { exists: true } }, data: forged, ...as(attacker) }).catch(() => null)
+      await payload
+        .update({ collection: 'municipalities', where: { id: { exists: true } }, data: forged, ...as(attacker) })
+        .catch(() => null)
     }
     const after = await read(obec.id)
     expect(after.licencePaidUntil).toBe(original)
@@ -208,7 +269,12 @@ describe('Licence renewal — no new year without a payment', () => {
     expect(asAdmin.licencePaidUntil).toBeUndefined()
     expect((asAdmin as { licenceReminderState?: unknown }).licenceReminderState).toBeUndefined()
     // Not even a platform admin writes the reminder state through the API — only the job does.
-    await payload.update({ collection: 'municipalities', id: obec.id, data: { licenceReminderState: 'x|expired' } as never, ...as(platform) })
+    await payload.update({
+      collection: 'municipalities',
+      id: obec.id,
+      data: { licenceReminderState: 'x|expired' } as never,
+      ...as(platform),
+    })
     expect((await read(obec.id)).licenceReminderState ?? null).toBeNull()
   })
 

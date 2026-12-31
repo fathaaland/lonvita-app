@@ -15,7 +15,7 @@ import { DEFAULT_CATALOG } from '@/lib/billing/catalog'
 import { contractYearOf, licenceQuote } from '@/lib/billing/licence-price'
 import { decideGrowthBand, growthEvaluationOf, reviewLicenceTiers } from '@/lib/billing/licence-tier'
 import { licencePeriodOf } from '@/lib/billing/period'
-import { TRIAL_TERMINATED_DAYS, nextBillingStepAt } from '@/lib/billing/status'
+import { TERMINATED_DAYS, nextBillingStepAt } from '@/lib/billing/status'
 import { advanceBillingStatuses } from '@/lib/billing/status-step'
 import { getMunicipalityServices, withoutPrices } from '@/lib/services/municipality-services'
 import { markSecondFactorOn } from '../mfa'
@@ -40,7 +40,14 @@ describe('Ceník 2027 — licence by inhabitants', () => {
   describe('the price of a licence year', () => {
     it('is the band by inhabitants — 21 000 obyvatel: band 6 (index 5), 118 800 Kč, implementation 15 000', () => {
       const q = licenceQuote(C, { population: 21_000 }, period())
-      expect(q).toMatchObject({ baseTier: 5, tier: 5, priceCzk: 118_800, floorCzk: 108_000, implementationFeeCzk: 15_000, belowFloor: false })
+      expect(q).toMatchObject({
+        baseTier: 5,
+        tier: 5,
+        priceCzk: 118_800,
+        floorCzk: 108_000,
+        implementationFeeCzk: 15_000,
+        belowFloor: false,
+      })
     })
 
     it('Žďár (pásmo 5, under 20 000): 85 800 Kč; the first wave pays the floor (78 000) its first year, the list price from the second', () => {
@@ -54,7 +61,9 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       const m = { population: 21_000, contractStart: '2026-01-01T00:00:00.000Z', priceIndexPercent: 3 }
       expect(licenceQuote(C, m, period('2026-01-01T00:00:00.000Z')).priceCzk).toBe(118_800)
       expect(licenceQuote(C, m, period('2027-01-01T00:00:00.000Z')).priceCzk).toBe(Math.round(118_800 * 1.03))
-      expect(licenceQuote(C, { ...m, priceIndexPercent: 0, contractYears: 3 }, period()).priceCzk).toBe(Math.round(118_800 * 0.95))
+      expect(licenceQuote(C, { ...m, priceIndexPercent: 0, contractYears: 3 }, period()).priceCzk).toBe(
+        Math.round(118_800 * 0.95),
+      )
       const wave = { population: 21_000, contractYears: 3, firstWave: true, contractStart: '2026-01-01T00:00:00.000Z' }
       expect(licenceQuote(C, wave, period('2026-02-01T00:00:00.000Z')).priceCzk).toBe(108_000)
       expect(licenceQuote(C, wave, period('2027-02-01T00:00:00.000Z')).priceCzk).toBe(Math.round(118_800 * 0.95))
@@ -96,7 +105,9 @@ describe('Ceník 2027 — licence by inhabitants', () => {
     it("counts the years of the contract — the first wave's licence starts a month after it", () => {
       expect(contractYearOf({ contractStart: '2026-01-01T00:00:00.000Z' }, new Date('2026-01-01T00:00:00.000Z'))).toBe(1)
       expect(contractYearOf({ contractStart: '2026-01-01T00:00:00.000Z' }, new Date('2027-01-01T00:00:00.000Z'))).toBe(2)
-      expect(contractYearOf({ contractStart: '2026-12-31T23:00:00.000Z', firstWave: true }, new Date('2027-01-31T23:00:00.000Z'))).toBe(1)
+      expect(
+        contractYearOf({ contractStart: '2026-12-31T23:00:00.000Z', firstWave: true }, new Date('2027-01-31T23:00:00.000Z')),
+      ).toBe(1)
       expect(contractYearOf({}, new Date())).toBe(1)
     })
 
@@ -141,7 +152,11 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       })
       obecIds.push(obec.id)
       const admin = await makeUser(`admin-${label}`)
-      await payload.create({ collection: 'user-roles', data: { user: admin.id, municipality: obec.id, role: 'municipality_admin' }, overrideAccess: true })
+      await payload.create({
+        collection: 'user-roles',
+        data: { user: admin.id, municipality: obec.id, role: 'municipality_admin' },
+        overrideAccess: true,
+      })
       return { obec, admin }
     }
     const snapshot = (municipality: number, month: string, activeUsers: number) =>
@@ -152,7 +167,13 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       })
     const read = (id: number) => payload.findByID({ collection: 'municipalities', id, depth: 0, overrideAccess: true })
     const notices = async (u: TestUser, title: string) =>
-      (await payload.find({ collection: 'notifications', where: { and: [{ user: { equals: u.id } }, { title: { equals: title } }] }, overrideAccess: true })).docs
+      (
+        await payload.find({
+          collection: 'notifications',
+          where: { and: [{ user: { equals: u.id } }, { title: { equals: title } }] },
+          overrideAccess: true,
+        })
+      ).docs
 
     beforeAll(async () => {
       payload = await getPayload({ config: await config })
@@ -162,7 +183,9 @@ describe('Ceník 2027 — licence by inhabitants', () => {
 
     afterAll(async () => {
       for (const id of obecIds) await payload.delete({ collection: 'municipalities', id, overrideAccess: true }).catch(() => {})
-      await payload.delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true }).catch(() => {})
+      await payload
+        .delete({ collection: 'notifications', where: { user: { in: userIds } }, overrideAccess: true })
+        .catch(() => {})
       for (const id of userIds) await payload.delete({ collection: 'users', id, overrideAccess: true }).catch(() => {})
     })
 
@@ -196,12 +219,16 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       expect(withoutPrices(proposed).licence.nextTierPending).toBeNull()
       expect(await notices(admin, 'Od dalšího období vyšší licenční pásmo')).toHaveLength(0)
 
-      expect(await decideGrowthBand(payload, obec.id, 'approve', platform.id, new Date('2026-11-03T10:00:00.000Z'))).toEqual({ ok: true })
+      expect(await decideGrowthBand(payload, obec.id, 'approve', platform.id, new Date('2026-11-03T10:00:00.000Z'))).toEqual({
+        ok: true,
+      })
       expect((await read(obec.id)).licenceNextTierApproval).toBe('approved')
       await vi.waitFor(async () => expect(await notices(admin, 'Od dalšího období vyšší licenční pásmo')).toHaveLength(1))
       // Decided once — neither the job nor a second approval goes again.
       await reviewLicenceTiers(payload, new Date('2026-11-20T10:00:00.000Z'))
-      expect((await decideGrowthBand(payload, obec.id, 'approve', platform.id, new Date('2026-11-20T10:00:00.000Z'))).ok).toBe(false)
+      expect((await decideGrowthBand(payload, obec.id, 'approve', platform.id, new Date('2026-11-20T10:00:00.000Z'))).ok).toBe(
+        false,
+      )
       expect(await notices(admin, 'Od dalšího období vyšší licenční pásmo')).toHaveLength(1)
 
       // January: the new year is billed one band up.
@@ -216,7 +243,7 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       await snapshot(obec.id, '2027-11', 500)
       await reviewLicenceTiers(payload, new Date('2027-11-03T10:00:00.000Z'))
       expect((await read(obec.id)).licenceNextTier).toBe(5)
-      await vi.waitFor(async () => expect(await notices(admin, 'Od dalšího období zpět pásmo podle velikosti obce')).toHaveLength(1))
+      await vi.waitFor(async () => expect(await notices(admin, 'Od dalšího období nižší licenční pásmo')).toHaveLength(1))
     })
 
     it('a raise the superadmin rejects (or leaves undecided) keeps the band where it was', async () => {
@@ -228,7 +255,9 @@ describe('Ceník 2027 — licence by inhabitants', () => {
         await snapshot(o.id, '2026-11', 2_000)
       }
       await reviewLicenceTiers(payload, new Date('2026-11-02T10:00:00.000Z'))
-      expect((await decideGrowthBand(payload, rejected.id, 'reject', platform.id, new Date('2026-11-03T10:00:00.000Z'))).ok).toBe(true)
+      expect((await decideGrowthBand(payload, rejected.id, 'reject', platform.id, new Date('2026-11-03T10:00:00.000Z'))).ok).toBe(
+        true,
+      )
       await reviewLicenceTiers(payload, new Date('2027-01-05T10:00:00.000Z'))
       for (const o of [rejected, undecided]) {
         expect(await read(o.id)).toMatchObject({ licenceBilledTier: 5, licenceBilledTierPeriod: '2027-01-01' })
@@ -238,7 +267,11 @@ describe('Ceník 2027 — licence by inhabitants', () => {
 
     it('a band by hand, an individual price or a lapsed licence are left alone; an obec without inhabitants too', async () => {
       const { obec: manual } = await makeObec('manual', { population: 21_000, licenceTier: 2 })
-      const { obec: custom } = await makeObec('custom', { population: 21_000, licenceCustomYearlyCzk: 120_000, floorExceptionNote: 'pilot' })
+      const { obec: custom } = await makeObec('custom', {
+        population: 21_000,
+        licenceCustomYearlyCzk: 120_000,
+        floorExceptionNote: 'pilot',
+      })
       const { obec: lapsed } = await makeObec('lapsed', { population: 21_000, licencePaidUntil: '2026-01-01T00:00:00.000Z' })
       const { obec: unknown } = await makeObec('unknown')
       for (const o of [manual, custom, lapsed, unknown]) {
@@ -266,11 +299,16 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       })
       expect(ok.licenceCustomYearlyCzk).toBe(90_000)
       // The first wave at the floor isn't under it.
-      await payload.update({ collection: 'municipalities', id: obec.id, data: { licenceCustomYearlyCzk: null, floorExceptionNote: null, firstWave: true }, ...as(platform) })
+      await payload.update({
+        collection: 'municipalities',
+        id: obec.id,
+        data: { licenceCustomYearlyCzk: null, floorExceptionNote: null, firstWave: true },
+        ...as(platform),
+      })
     })
 
-    it('a trial: its admins are reminded before the last day to say no; an obec that ends with it goes after 30 days', async () => {
-      const end = new Date(Date.now() + 18 * DAY).toISOString()
+    it('a trial: its admins are reminded two weeks before it ends — once', async () => {
+      const end = new Date(Date.now() + 13 * DAY).toISOString()
       const { obec, admin } = await makeObec('trial', { population: 1_500, trialEndsAt: end })
       expect((await getMunicipalityServices(payload, obec.id, new Date())).licence.inTrial).toBe(true)
       await advanceBillingStatuses(payload)
@@ -278,9 +316,31 @@ describe('Ceník 2027 — licence by inhabitants', () => {
       await vi.waitFor(async () => expect(await notices(admin, 'Zkušební provoz Lonvity brzy končí')).toHaveLength(1))
 
       const changedAt = new Date().toISOString()
-      expect(nextBillingStepAt('terminated', changedAt, end)?.getTime()).toBe(new Date(changedAt).getTime() + TRIAL_TERMINATED_DAYS * DAY)
-      // Long after a trial — the usual 90 days.
-      expect(nextBillingStepAt('terminated', changedAt, '2020-01-01T00:00:00.000Z')?.getTime()).toBe(new Date(changedAt).getTime() + 90 * DAY)
+      expect(TERMINATED_DAYS).toBe(30)
+      expect(nextBillingStepAt('terminated', changedAt)?.getTime()).toBe(new Date(changedAt).getTime() + 30 * DAY)
+    })
+
+    it('moves by one band a year at most, however many users came', async () => {
+      const { obec } = await makeObec('growth-jump', { population: 1_500 })
+      await reviewLicenceTiers(payload, new Date('2026-06-15T10:00:00.000Z'))
+      const base = (await read(obec.id)).licenceBilledTier as number
+      await snapshot(obec.id, '2026-10', 50_000)
+      await snapshot(obec.id, '2026-11', 50_000)
+      await reviewLicenceTiers(payload, new Date('2026-11-02T10:00:00.000Z'))
+      expect((await read(obec.id)).licenceNextTier).toBe(base + 1)
+    })
+
+    it('a raise is no longer approved after 15 November — the obec has to hear of it in time', async () => {
+      const { obec } = await makeObec('growth-late', { population: 21_000 })
+      await reviewLicenceTiers(payload, new Date('2026-06-15T10:00:00.000Z'))
+      await snapshot(obec.id, '2026-10', 2_000)
+      await snapshot(obec.id, '2026-11', 2_000)
+      await reviewLicenceTiers(payload, new Date('2026-11-02T10:00:00.000Z'))
+      expect((await read(obec.id)).licenceNextTierApproval).toBe('pending')
+      const late = new Date('2026-11-20T10:00:00.000Z')
+      expect((await decideGrowthBand(payload, obec.id, 'approve', platform.id, late)).ok).toBe(false)
+      await reviewLicenceTiers(payload, new Date('2027-01-05T10:00:00.000Z'))
+      expect((await read(obec.id)).licenceBilledTier).toBe(5)
     })
 
     describe('over the real REST API', () => {
@@ -332,11 +392,20 @@ describe('Ceník 2027 — licence by inhabitants', () => {
           expect(after[field] ?? null, String(field)).toEqual(before[field] ?? null)
         }
         const own = await call(GET, 'GET', `municipalities/${obec.id}`, await jwt(admin))
-        for (const field of ['population', 'contractStart', 'firstWave', 'floorExceptionNote', 'trialEndsAt', 'licenceNextTier']) {
+        for (const field of [
+          'population',
+          'contractStart',
+          'firstWave',
+          'floorExceptionNote',
+          'trialEndsAt',
+          'licenceNextTier',
+        ]) {
           expect(own.json[field], field).toBeUndefined()
         }
         // Not the price list either.
-        expect((await call(PATCH, 'PATCH', 'globals/billing-settings', await jwt(admin), { growthCapCzk: 1 })).status).toBeGreaterThanOrEqual(400)
+        expect(
+          (await call(PATCH, 'PATCH', 'globals/billing-settings', await jwt(admin), { growthCapCzk: 1 })).status,
+        ).toBeGreaterThanOrEqual(400)
       })
 
       it('the platform sets the contract within bounds — not the bands the job fixes', async () => {
@@ -344,7 +413,9 @@ describe('Ceník 2027 — licence by inhabitants', () => {
         const h = await jwt(platform)
         expect((await call(PATCH, 'PATCH', `municipalities/${obec.id}`, h, { population: -5 })).status).toBe(400)
         expect((await call(PATCH, 'PATCH', `municipalities/${obec.id}`, h, { priceIndexPercent: 500 })).status).toBe(400)
-        expect((await call(PATCH, 'PATCH', `municipalities/${obec.id}`, h, { population: 22_000, contractYears: 3 })).status).toBe(200)
+        expect(
+          (await call(PATCH, 'PATCH', `municipalities/${obec.id}`, h, { population: 22_000, contractYears: 3 })).status,
+        ).toBe(200)
         expect(await read(obec.id)).toMatchObject({ population: 22_000, contractYears: 3 })
         await call(PATCH, 'PATCH', `municipalities/${obec.id}`, h, { licenceBilledTier: 0, licenceNextTier: 0 })
         const stored = await read(obec.id)
@@ -361,7 +432,13 @@ describe('Ceník 2027 — licence by inhabitants', () => {
           const stored = await payload.findByID({ collection: 'users', id: user.id, depth: 0, overrideAccess: true })
           expect(stored.lastSeenAt).toBeTruthy()
         })
-        await call(PATCH, 'PATCH', `users/${user.id}`, { Cookie: `${payload.config.cookiePrefix}-token=${token}` }, { lastSeenAt: '2000-01-01T00:00:00.000Z' })
+        await call(
+          PATCH,
+          'PATCH',
+          `users/${user.id}`,
+          { Cookie: `${payload.config.cookiePrefix}-token=${token}` },
+          { lastSeenAt: '2000-01-01T00:00:00.000Z' },
+        )
         const stored = await payload.findByID({ collection: 'users', id: user.id, depth: 0, overrideAccess: true })
         expect(stored.lastSeenAt).not.toBe('2000-01-01T00:00:00.000Z')
       })

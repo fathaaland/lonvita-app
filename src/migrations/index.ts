@@ -77,6 +77,7 @@ import * as migration_20261211_150535_package_orders_email_usage from './2026121
 import * as migration_20261212_101707_email_undeliverable from './20261212_101707_email_undeliverable';
 import * as migration_20261213_134358_ai_credit from './20261213_134358_ai_credit';
 import * as migration_20261214_090414_shorten_deletion_request_fk from './20261214_090414_shorten_deletion_request_fk';
+import * as migration_20261230_090141_legal_alignment from './20261230_090141_legal_alignment';
 
 export const migrations = [
   {
@@ -472,6 +473,11 @@ export const migrations = [
   {
     up: migration_20261214_090414_shorten_deletion_request_fk.up,
     down: migration_20261214_090414_shorten_deletion_request_fk.down,
-    name: '20261214_090414_shorten_deletion_request_fk'
+    name: '20261214_090414_shorten_deletion_request_fk',
+  },
+  {
+    up: migration_20261230_090141_legal_alignment.up,
+    down: migration_20261230_090141_legal_alignment.down,
+    name: '20261230_090141_legal_alignment'
   },
 ];

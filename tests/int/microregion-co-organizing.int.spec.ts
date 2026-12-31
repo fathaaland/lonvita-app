@@ -15,6 +15,7 @@ import { GET as regionImpact } from '@/app/api/admin/microregions/impact/route'
 import { municipalityOrganizationIds } from '@/collections/Organizations'
 import { getEventTeamUserIds } from '@/collections/shared/notify'
 import { markSecondFactorOn } from '../mfa'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 // A neighbouring obec from the mikroregion co-organizing an event is a spolupořadatel like any
 // organization: it accepts the invitation, nobody cancels the event without its consent (but the
@@ -84,14 +85,11 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
       overrideAccess: true,
     })
     users.push(user)
+    await acceptOrganizerTerms(payload, user.id)
     return user
   }
 
-  const grant = (
-    user: TestUser,
-    municipality: { id: number },
-    role: 'municipality_admin' | 'organizer',
-  ) =>
+  const grant = (user: TestUser, municipality: { id: number }, role: 'municipality_admin' | 'organizer') =>
     payload.create({
       collection: 'user-roles',
       data: { user: user.id, municipality: municipality.id, role, volunteerAccess: true },
@@ -124,11 +122,9 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
 
   const obecOrgOf = async (municipality: { id: number }) =>
     Number(
-      (
-        await municipalityOrganizationIds({ payload, context: {} } as never, [
-          String(municipality.id),
-        ])
-      ).get(String(municipality.id)),
+      (await municipalityOrganizationIds({ payload, context: {} } as never, [String(municipality.id)])).get(
+        String(municipality.id),
+      ),
     )
 
   const makeEvent = async (by: TestUser, title: string, startsIn = 6 * DAY) => {
@@ -156,12 +152,7 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
   }
 
   /** Invited by `inviter`, accepted by `accepter` — the organization joins once it says yes. */
-  const joins = async (
-    eventId: number,
-    organization: number,
-    inviter: TestUser,
-    accepter: TestUser,
-  ) => {
+  const joins = async (eventId: number, organization: number, inviter: TestUser, accepter: TestUser) => {
     const request = await payload.create({
       collection: 'co-organizing-requests',
       data: { event: eventId, organization } as never,
@@ -215,11 +206,8 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
       { params: Promise.resolve({ id: String(requestId) }) },
     )
   }
-  const decideAs = (
-    user: TestUser,
-    requestId: number,
-    decision: 'approve' | 'reject' | 'remove-requester',
-  ) => postAs(decide, 'decide', user, requestId, { decision })
+  const decideAs = (user: TestUser, requestId: number, decision: 'approve' | 'reject' | 'remove-requester') =>
+    postAs(decide, 'decide', user, requestId, { decision })
 
   const coOrganizationsOf = async (eventId: number) =>
     (
@@ -288,15 +276,17 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
     })) as TestUser
     users.push(superadmin)
     await markSecondFactorOn(payload, superadmin.id)
-    regionId = (await payload.create({
-      collection: 'microregions',
-      data: {
-        name: `Coorg region ${STAMP}`,
-        municipalities: [main.id, village.id, lonely.id],
-        mainMunicipality: main.id,
-      },
-      overrideAccess: true,
-    })).id
+    regionId = (
+      await payload.create({
+        collection: 'microregions',
+        data: {
+          name: `Coorg region ${STAMP}`,
+          municipalities: [main.id, village.id, lonely.id],
+          mainMunicipality: main.id,
+        },
+        overrideAccess: true,
+      })
+    ).id
   })
 
   afterAll(async () => {
@@ -354,12 +344,8 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
         overrideAccess: true,
       }),
     )
-    await quietly(
-      payload.delete({ collection: 'users', where: { id: { in: userIds } }, overrideAccess: true }),
-    )
-    await quietly(
-      payload.delete({ collection: 'event-categories', id: category.id, overrideAccess: true }),
-    )
+    await quietly(payload.delete({ collection: 'users', where: { id: { in: userIds } }, overrideAccess: true }))
+    await quietly(payload.delete({ collection: 'event-categories', id: category.id, overrideAccess: true }))
     for (const m of [main, village, lonely]) {
       await quietly(
         payload.delete({
@@ -368,9 +354,7 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
           overrideAccess: true,
         }),
       )
-      await quietly(
-        payload.delete({ collection: 'municipalities', id: m.id, overrideAccess: true }),
-      )
+      await quietly(payload.delete({ collection: 'municipalities', id: m.id, overrideAccess: true }))
     }
   })
 
@@ -401,19 +385,13 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
     await expect(cancelAs(villageAdmin, event.id)).rejects.toThrow(/jen s jejich souhlasem/)
 
     const request = await requestDeletion(event.id, pub)
-    expect(
-      (request.neighbourMunicipalities ?? []).map((m) => Number(typeof m === 'object' ? m.id : m)),
-    ).toEqual([village.id])
+    expect((request.neighbourMunicipalities ?? []).map((m) => Number(typeof m === 'object' ? m.id : m))).toEqual([village.id])
     expect(request.approvers ?? []).toEqual([])
     expect(await titlesFor(villageAdmin2)).toContain('Žádost o smazání akce')
 
     const response = await decideAs(villageAdmin2, request.id, 'approve')
     expect(await response.json()).toEqual({ status: 'approved' })
-    expect(
-      await payload
-        .findByID({ collection: 'events', id: event.id, overrideAccess: true })
-        .catch(() => null),
-    ).toBeNull()
+    expect(await payload.findByID({ collection: 'events', id: event.id, overrideAccess: true }).catch(() => null)).toBeNull()
   })
 
   it('the neighbour asks to leave; the pořadatel keeps the event and lets it go', async () => {
@@ -428,9 +406,7 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
           : request.requesterMunicipality,
       ),
     ).toBe(village.id)
-    expect((request.approvers ?? []).map((a) => Number(typeof a === 'object' ? a.id : a))).toEqual([
-      pub.id,
-    ])
+    expect((request.approvers ?? []).map((a) => Number(typeof a === 'object' ? a.id : a))).toEqual([pub.id])
 
     const response = await decideAs(pub, request.id, 'remove-requester')
     expect(await response.json()).toEqual({ status: 'requester-removed' })
@@ -456,9 +432,7 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
     const event = await makeEvent(pub, 'Akce tří')
     await joins(event.id, villageObecOrg, pub, villageAdmin)
     await joins(event.id, clubOrgId, pub, club)
-    expect(await coOrganizationsOf(event.id)).toEqual(
-      expect.arrayContaining([villageObecOrg, clubOrgId]),
-    )
+    expect(await coOrganizationsOf(event.id)).toEqual(expect.arrayContaining([villageObecOrg, clubOrgId]))
 
     await expect(
       payload.update({
@@ -892,5 +866,4 @@ describe('Mikroregion: a neighbouring obec co-organizes like an organization', (
     )
     expect(await (await leaveAs(villageClub, running.id)).json()).toEqual({ left: true })
   })
-
 })

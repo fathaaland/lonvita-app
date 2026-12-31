@@ -20,6 +20,12 @@ export const NOTIFICATION_CATEGORIES = [
     locked: true,
   },
   {
+    key: 'obec_message',
+    label: 'Zprávy od obce',
+    description: 'Informace, které vaše obec posílá všem obyvatelům.',
+    locked: false,
+  },
+  {
     key: 'my_registrations',
     label: 'Moje přihlášky',
     description: 'Potvrzení a schválení přihlášky, připomínky před akcí, žádost o hodnocení.',

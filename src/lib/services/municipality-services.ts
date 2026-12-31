@@ -161,7 +161,7 @@ export async function getMunicipalityServices(
   return {
     billingStatus: billingStatusOf(m.billingStatus),
     billingStatusChangedAt: m.billingStatusChangedAt ?? null,
-    billingNextStepAt: nextBillingStepAt(m.billingStatus, m.billingStatusChangedAt, m.trialEndsAt)?.toISOString() ?? null,
+    billingNextStepAt: nextBillingStepAt(m.billingStatus, m.billingStatusChangedAt)?.toISOString() ?? null,
     licence: {
       periodStart: period.start.toISOString(),
       periodEnd: period.paidEnd.toISOString(),

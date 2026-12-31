@@ -15,11 +15,7 @@ import type {
 } from 'payload'
 import { APIError } from 'payload'
 
-import {
-  forgetPublicFaces,
-  getAdministeredMunicipalityIds,
-  getOrganizerMunicipalityIds,
-} from './access/shared'
+import { forgetPublicFaces, getAdministeredMunicipalityIds, getOrganizerMunicipalityIds } from './access/shared'
 import { ensureMunicipalityOrganization, findOrganizationId, municipalityOrganizationIds } from './Organizations'
 import { auditDeletion, writeAuditLog } from './shared/auditLog'
 import { isMediaReferenced } from './shared/mediaReferences'
@@ -43,6 +39,7 @@ import { alertIfOutsideArea, needsAreaCheck } from '@/lib/events/area'
 import { inSameRegion, regionMunicipalityIds } from '@/lib/microregions'
 import { hasPoolAccessIn } from '@/lib/volunteers/pool'
 import { MUNICIPALITY_ORGANIZATION_TYPE } from '@/lib/organizations'
+import { ORGANIZER_TERMS_REQUIRED_MESSAGE, hasOrganizerAcceptance } from '@/lib/legal-acceptance'
 
 import type { Event } from '@/payload-types'
 import { relationId } from '@/lib/relations'
@@ -64,9 +61,7 @@ const canCreateEvent: Access = async ({ req, data }) => {
   if (user.role === 'admin') return true
   if (!data?.municipality) return false
 
-  const municipalityId = String(
-    typeof data.municipality === 'object' ? data.municipality.id : data.municipality,
-  )
+  const municipalityId = String(typeof data.municipality === 'object' ? data.municipality.id : data.municipality)
 
   const administeredIds = await getAdministeredMunicipalityIds(payload, user.id, req)
   if (administeredIds.includes(municipalityId)) return true
@@ -96,9 +91,7 @@ export type EventOwnership = {
 
 /** Everyone organizing the event — the pořadatel plus the spolupořadatelé. */
 export const eventOrganizerIds = (event: Pick<EventOwnership, 'organizer' | 'coOrganizers'>): string[] => [
-  ...new Set(
-    [event.organizer, ...(event.coOrganizers ?? [])].map(relationId).filter((id): id is string => id !== null),
-  ),
+  ...new Set([event.organizer, ...(event.coOrganizers ?? [])].map(relationId).filter((id): id is string => id !== null)),
 ]
 
 /** The user's administered obce, looked up once per request — the event access check and both
@@ -114,10 +107,7 @@ export async function administeredIdsFor(req: PayloadRequest, userId: number | s
 
 /** Whether the event is run by its obec (the obec's organization is its `organization`) and
  * whether the obec co-organizes it (among its `coOrganizations`). */
-export async function obecRole(
-  req: PayloadRequest,
-  event: EventOwnership,
-): Promise<{ runs: boolean; coOrganizes: boolean }> {
+export async function obecRole(req: PayloadRequest, event: EventOwnership): Promise<{ runs: boolean; coOrganizes: boolean }> {
   const municipalityId = relationId(event.municipality)
   if (!municipalityId) return { runs: false, coOrganizes: false }
   const obecOrganizationId = (await municipalityOrganizationIds(req, [municipalityId])).get(municipalityId)
@@ -258,14 +248,15 @@ const canReadEvent: Access = async ({ req }) => {
   if (!or) {
     const [administeredIds, registrations] = await allForReq(req, [
       () => administeredIdsFor(req, user.id),
-      () => payload.find({
-        collection: 'registrations',
-        where: { and: [{ user: { equals: user.id } }, { status: { in: ['pending', 'approved'] } }] },
-        select: { event: true },
-        depth: 0,
-        pagination: false,
-        overrideAccess: true,
-      }),
+      () =>
+        payload.find({
+          collection: 'registrations',
+          where: { and: [{ user: { equals: user.id } }, { status: { in: ['pending', 'approved'] } }] },
+          select: { event: true },
+          depth: 0,
+          pagination: false,
+          overrideAccess: true,
+        }),
     ])
     or = [published, { organizer: { equals: user.id } }, { coOrganizers: { in: [user.id] } }]
     if (administeredIds.length > 0) or.push({ and: [published, { municipality: { in: administeredIds } }] })
@@ -442,10 +433,7 @@ const guardUpcomingDelete: CollectionBeforeOperationHook = async ({ args, operat
     req,
   })
   if (upcoming.totalDocs > 0) {
-    throw new APIError(
-      'Akci, která ještě neproběhla, nejdřív zrušte — přihlášení dostanou zprávu. Smazat ji jde až potom.',
-      409,
-    )
+    throw new APIError('Akci, která ještě neproběhla, nejdřív zrušte — přihlášení dostanou zprávu. Smazat ji jde až potom.', 409)
   }
   return args
 }
@@ -501,11 +489,7 @@ const syncCapacityStatus: CollectionBeforeChangeHook = async ({ data, req, opera
     await req.payload.count({
       collection: 'registrations',
       where: {
-        and: [
-          { event: { equals: originalDoc.id } },
-          { status: { equals: 'approved' } },
-          { role: { not_equals: 'volunteer' } },
-        ],
+        and: [{ event: { equals: originalDoc.id } }, { status: { equals: 'approved' } }, { role: { not_equals: 'volunteer' } }],
       },
       overrideAccess: true,
       req,
@@ -530,21 +514,22 @@ const guardBackToDraft: CollectionBeforeChangeHook = async ({ data, req, operati
   if (originalDoc.status === 'cancelled') throw new APIError('Zrušenou akci do konceptu vrátit nejde.', 409)
   const eventId = originalDoc.id
   const [registrations, invitations] = await allForReq(req, [
-    () => req.payload.count({
-      collection: 'registrations',
-      where: { and: [{ event: { equals: eventId } }, { status: { in: ['pending', 'approved'] } }] },
-      overrideAccess: true,
-      req,
-    }),
-    () => req.payload.count({
-      collection: 'volunteer-invitations',
-      where: { and: [{ event: { equals: eventId } }, { status: { in: ['pending', 'accepted'] } }] },
-      overrideAccess: true,
-      req,
-    }),
+    () =>
+      req.payload.count({
+        collection: 'registrations',
+        where: { and: [{ event: { equals: eventId } }, { status: { in: ['pending', 'approved'] } }] },
+        overrideAccess: true,
+        req,
+      }),
+    () =>
+      req.payload.count({
+        collection: 'volunteer-invitations',
+        where: { and: [{ event: { equals: eventId } }, { status: { in: ['pending', 'accepted'] } }] },
+        overrideAccess: true,
+        req,
+      }),
   ])
-  const coOrganized =
-    (originalDoc.coOrganizers ?? []).length > 0 || (originalDoc.coOrganizations ?? []).length > 0
+  const coOrganized = (originalDoc.coOrganizers ?? []).length > 0 || (originalDoc.coOrganizations ?? []).length > 0
   if (registrations.totalDocs > 0 || invitations.totalDocs > 0 || coOrganized) {
     throw new APIError(
       'Na akci už jsou přihlášení, dobrovolníci nebo spolupořadatelé — do konceptu ji vrátit nejde. Zbývá ji zrušit.',
@@ -560,18 +545,22 @@ const platformAdminOnly = ({ req: { user } }: { req: { user: { role?: string } |
  * or is on it (an accepted offer or invitation). From then on the event stays a volunteering one. */
 export async function hasVolunteersSignedUp(req: PayloadRequest, eventId: number | string): Promise<boolean> {
   const [onEvent, offers] = await allForReq(req, [
-    () => req.payload.count({
-      collection: 'registrations',
-      where: { and: [{ event: { equals: eventId } }, { role: { equals: 'volunteer' } }, { status: { in: ['pending', 'approved'] } }] },
-      overrideAccess: true,
-      req,
-    }),
-    () => req.payload.count({
-      collection: 'volunteer-invitations',
-      where: { and: [{ event: { equals: eventId } }, { kind: { equals: 'application' } }, { status: { equals: 'pending' } }] },
-      overrideAccess: true,
-      req,
-    }),
+    () =>
+      req.payload.count({
+        collection: 'registrations',
+        where: {
+          and: [{ event: { equals: eventId } }, { role: { equals: 'volunteer' } }, { status: { in: ['pending', 'approved'] } }],
+        },
+        overrideAccess: true,
+        req,
+      }),
+    () =>
+      req.payload.count({
+        collection: 'volunteer-invitations',
+        where: { and: [{ event: { equals: eventId } }, { kind: { equals: 'application' } }, { status: { equals: 'pending' } }] },
+        overrideAccess: true,
+        req,
+      }),
   ])
   return onEvent.totalDocs + offers.totalDocs > 0
 }
@@ -679,6 +668,24 @@ const requireOrganizerRole: CollectionBeforeChangeHook = async ({ data, req, ope
 }
 
 /**
+ * An organizer founds an event only with the organizers' terms accepted (lib/legal-acceptance): from
+ * the first sign-up Lonvita processes people's data for them. The obec's admins act under the obec's
+ * contract. Only under access control, like guardReadOnlyObec.
+ */
+const requireOrganizerTerms: CollectionBeforeOperationHook = async ({ args, operation, req }) => {
+  const { data, overrideAccess } = args as { data?: { municipality?: unknown }; overrideAccess?: boolean }
+  if (operation !== 'create' || overrideAccess === true || !req.user || req.user.role === 'admin') return args
+  const municipalityId = relationId(data?.municipality)
+  // Not theirs to found an event in — the access check answers that.
+  if (!municipalityId || !(await getOrganizerMunicipalityIds(req.payload, req.user.id, req)).includes(municipalityId)) return args
+  if ((await getAdministeredMunicipalityIds(req.payload, req.user.id, req)).includes(municipalityId)) return args
+  if (!(await hasOrganizerAcceptance(req.payload, req.user.id, req))) {
+    throw new APIError(ORGANIZER_TERMS_REQUIRED_MESSAGE, 400, undefined, true)
+  }
+  return args
+}
+
+/**
  * Spolupořadatelé are organizations of the same obec or of its mikroregion (Organizations.ts,
  * lib/microregions) — "Kavárna NMNM", not its
  * owner, or the obec's own organization. Nobody becomes one without their own consent: whoever may
@@ -718,13 +725,9 @@ const resolveOrganizations: CollectionBeforeChangeHook = async ({ data, req, ope
   if (operation === 'create' && !data.coOrganizations) data.coOrganizations = []
   if (!data.coOrganizations) return data
 
-  const ids = [
-    ...new Set((data.coOrganizations as unknown[]).map(relationId).filter((id): id is string => id !== null)),
-  ]
+  const ids = [...new Set((data.coOrganizations as unknown[]).map(relationId).filter((id): id is string => id !== null))]
   const previousIds = new Set(
-    operation === 'update' && !municipalityChanged
-      ? ((originalDoc?.coOrganizations ?? []) as unknown[]).map(relationId)
-      : [],
+    operation === 'update' && !municipalityChanged ? ((originalDoc?.coOrganizations ?? []) as unknown[]).map(relationId) : [],
   )
   const organizations =
     ids.length > 0
@@ -865,8 +868,7 @@ const validateEventDates: CollectionBeforeChangeHook = ({ data, originalDoc, ope
   if (!start) return data
 
   const startMs = new Date(start).getTime()
-  const startChanged =
-    operation === 'create' || (originalDoc?.dateTime && startMs !== new Date(originalDoc.dateTime).getTime())
+  const startChanged = operation === 'create' || (originalDoc?.dateTime && startMs !== new Date(originalDoc.dateTime).getTime())
 
   if (startChanged && startMs < Date.now()) {
     throw new APIError('Akce nemůže začínat v minulosti. Vyberte prosím budoucí datum a čas.', 400)
@@ -903,12 +905,7 @@ const watchEventLocationRadius = deferredUntilCommit<Parameters<CollectionAfterC
  * was pending/approved. The event itself already vanishes from their views on its own: it
  * fails Events' own `notDeleted` read-access check, so it simply won't populate when their
  * registrations are fetched (see getMyRegistrationsWithEvents / queries.ts). */
-const notifyRegistrantsOnCancellation: CollectionAfterChangeHook = async ({
-  doc,
-  previousDoc,
-  operation,
-  req,
-}) => {
+const notifyRegistrantsOnCancellation: CollectionAfterChangeHook = async ({ doc, previousDoc, operation, req }) => {
   if (operation !== 'update') return doc
   if (previousDoc?.deletedAt || !doc.deletedAt) return doc
 
@@ -1019,7 +1016,9 @@ async function notifyOrganizersOfObecAction(
       req,
     })
     const neighbour = neighbourId
-      ? await payload.findByID({ collection: 'municipalities', id: neighbourId, depth: 0, overrideAccess: true }).catch(() => null)
+      ? await payload
+          .findByID({ collection: 'municipalities', id: neighbourId, depth: 0, overrideAccess: true })
+          .catch(() => null)
       : null
     const name = profile.docs[0]?.fullName || 'Spolupořadatel'
     const who = neighbour ? `${name} (obec ${neighbour.name})` : name
@@ -1111,9 +1110,14 @@ async function notifyOrganizersOfObecAction(
   )
 }
 
-const OWN_REQUEST_CONTEXTS = ['skipNotifications', 'coOrganizerConsent', 'coOrganizingApproved', 'deletingMunicipality', 'forceDelete']
-const isOwnRequest = (context: Record<string, unknown> | undefined) =>
-  OWN_REQUEST_CONTEXTS.some((key) => context?.[key])
+const OWN_REQUEST_CONTEXTS = [
+  'skipNotifications',
+  'coOrganizerConsent',
+  'coOrganizingApproved',
+  'deletingMunicipality',
+  'forceDelete',
+]
+const isOwnRequest = (context: Record<string, unknown> | undefined) => OWN_REQUEST_CONTEXTS.some((key) => context?.[key])
 
 const notifyOrganizersOnObecChange: CollectionAfterChangeHook = async ({ doc, previousDoc, operation, req, context }) => {
   if (operation !== 'update' || !previousDoc || isOwnRequest(context)) return doc
@@ -1392,8 +1396,7 @@ export const Events: CollectionConfig = {
         date: {
           pickerAppearance: 'dayAndTime',
         },
-        description:
-          'Brief §4 "Datum jako rozsah" — an event can span more than one day. Leave empty for a single-day event.',
+        description: 'Brief §4 "Datum jako rozsah" — an event can span more than one day. Leave empty for a single-day event.',
       },
     },
     {
@@ -1401,7 +1404,7 @@ export const Events: CollectionConfig = {
       type: 'text',
       required: true,
       admin: {
-        description: 'Human-readable label for the picked location (from the map picker\'s search result, editable).',
+        description: "Human-readable label for the picked location (from the map picker's search result, editable).",
       },
     },
     {
@@ -1428,8 +1431,7 @@ export const Events: CollectionConfig = {
         { label: 'WC pro invalidy', value: 'accessible_wc' },
       ],
       admin: {
-        description:
-          'Brief §4/§6 "Tag přístupnosti místa konání" — set by the organizer, shown to participants on the event.',
+        description: 'Brief §4/§6 "Tag přístupnosti místa konání" — set by the organizer, shown to participants on the event.',
       },
     },
     {
@@ -1470,8 +1472,7 @@ export const Events: CollectionConfig = {
       access: { create: () => false, update: () => false },
       admin: {
         readOnly: true,
-        description:
-          "The organization the organizer runs this event as — the obec's own one when its admin founded it.",
+        description: "The organization the organizer runs this event as — the obec's own one when its admin founded it.",
       },
     },
     {
@@ -1652,12 +1653,12 @@ export const Events: CollectionConfig = {
       admin: {
         readOnly: true,
         position: 'sidebar',
-        description: "The page the event was imported from (EventImportCandidates) — shown on the event as its source.",
+        description: 'The page the event was imported from (EventImportCandidates) — shown on the event as its source.',
       },
     },
   ],
   hooks: {
-    beforeOperation: [guardUpcomingDelete, guardReadOnlyEvents],
+    beforeOperation: [guardUpcomingDelete, guardReadOnlyEvents, requireOrganizerTerms],
     beforeChange: [
       stampImportedFrom,
       sealCancellation,

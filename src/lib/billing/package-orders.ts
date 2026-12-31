@@ -14,6 +14,7 @@ import {
   type BillingCatalog,
   type PackageKey,
 } from './catalog'
+import { creditCatalogFor } from './credit-basis'
 import { licencePeriodOf } from './period'
 import { isReadOnly, servicesHeld } from './status'
 
@@ -153,6 +154,7 @@ const OBEC_SELECT = {
   importAiEnabled: true,
   scrapingPackage: true,
   scrapingCreditUsdOverride: true,
+  aiCreditBasis: true,
   billingStatus: true,
   licencePeriodStart: true,
   licencePeriodEnd: true,
@@ -223,7 +225,10 @@ export async function requestPackageOrder(
       kind,
       fromPackage: kind === 'upgrade' ? pkgOf(service === 'sms' ? obec.smsPackage : obec.scrapingPackage) : null,
       toPackage: offer.toPackage,
-      creditUsd: kind === 'runs_topup' ? creditUsdForPrice(catalog, offer.priceCzk) : null,
+      creditUsd:
+        kind === 'runs_topup'
+          ? creditUsdForPrice(creditCatalogFor(catalog, obec.aiCreditBasis, period.key), offer.priceCzk)
+          : null,
       priceCzk: offer.priceCzk,
       periodKey: period.key,
       status: 'requested',
@@ -330,7 +335,12 @@ export async function decidePackageOrder(
           id: municipalityId,
           data: {
             [field]: order.toPackage,
-            ...raisedOverride(order.service, obec, order.toPackage, await getBillingCatalog(payload, req)),
+            ...raisedOverride(
+              order.service,
+              obec,
+              order.toPackage,
+              creditCatalogFor(await getBillingCatalog(payload, req), obec.aiCreditBasis, order.periodKey),
+            ),
           },
           overrideAccess: true,
           req,

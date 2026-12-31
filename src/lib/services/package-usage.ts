@@ -145,6 +145,7 @@ export async function getPackageUsage(
         importAiEnabled: true,
         scrapingPackage: true,
         scrapingCreditUsdOverride: true,
+        aiCreditBasis: true,
       },
     }),
     getBillingCatalog(payload),
@@ -322,7 +323,7 @@ export async function getPackageUsage(
     addMonth(r.month, 'sms', key, Number(r.parts))
   }
   const creditUsd = municipality.importAiEnabled
-    ? (await creditTotalsOf(payload, municipalityId, { start, end: to }, municipality, catalog)).totalUsd
+    ? (await creditTotalsOf(payload, municipalityId, { start, end: to, key: period.key }, municipality, catalog)).totalUsd
     : null
   const creditShare = (usd: number) => (creditUsd === null ? null : creditPercent(usd, creditUsd))
   /** USD per row — turned into shares of the credit only once summed. */

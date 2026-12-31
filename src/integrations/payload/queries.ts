@@ -4,6 +4,7 @@
  * data-fetching `useEffect` rewritten, not their JSX.
  */
 import { takenPlaces } from '@/lib/capacity'
+import { TERMS_VERSION } from '@/lib/legal'
 import { ORGANIZER_ROLE_KIND, VOLUNTEER_ACCESS_KIND, type OrganizerRequestKind } from '@/lib/organizer-request-kinds'
 import { buildQuery, buildWhereParams, del, get, patch, post, uploadFile, PayloadApiError } from './client'
 
@@ -1560,6 +1561,21 @@ export async function getMyOrganizerRequests(
 /** `reason` — the applicant's own words on why the obec should let them organize events there;
  * `organization` — who they'll organize as, created for them once the obec approves. */
 /** A message from the event's team to everyone signed up (POST /api/events/:id/message). */
+export type ResidentMessagesOverview = {
+  residents: number
+  left: number
+  messages: { id: string; title: string; message: string; createdAt: string; sentAt: string | null; recipients: number | null }[]
+}
+
+/** What the obec wrote to its residents (GET /api/municipalities/:id/messages). */
+export async function getResidentMessages(municipalityId: string): Promise<ResidentMessagesOverview> {
+  return get<ResidentMessagesOverview>(`/municipalities/${municipalityId}/messages`)
+}
+
+export async function sendResidentMessage(municipalityId: string, input: { title: string; message: string }): Promise<void> {
+  await post(`/municipalities/${municipalityId}/messages`, input, { idempotent: true })
+}
+
 export async function sendEventMessage(eventId: string, message: string): Promise<{ recipients: number }> {
   return post<{ recipients: number }>(`/events/${eventId}/message`, { message }, { idempotent: true })
 }
@@ -1567,6 +1583,16 @@ export async function sendEventMessage(eventId: string, message: string): Promis
 /** Takes back the signed-in user's own request while it still waits for the obec. */
 export async function withdrawOrganizerRequest(requestId: string): Promise<void> {
   await del(`/organizer-requests/${requestId}`)
+}
+
+/** Accepts what goes with organizing: the terms, the processing terms, and being 18 — confirmed by e-mail. */
+export async function acceptOrganizerTerms(): Promise<void> {
+  await post('/account/organizer-terms', { accept: true, adult: true })
+}
+
+/** Whether the signed-in user may found events as far as the terms go (the server checks too). */
+export async function hasOrganizerTerms(): Promise<boolean> {
+  return (await get<{ accepted: boolean }>('/account/organizer-terms')).accepted
 }
 
 export async function requestOrganizerRole(
@@ -1897,6 +1923,7 @@ export async function getPendingCoOrganizers(eventId: string): Promise<Organizat
 
 // --- Consents / notification preferences ------------------------------------------------
 
+/** The wording of the 15+ and marketing checkboxes; the terms have their own version (lib/legal). */
 const CONSENT_VERSION = '1.0'
 
 type PayloadConsent = { id: number; type: string; revokedAt?: string | null }
@@ -1963,7 +1990,7 @@ export async function declareAge15Plus(userId: string): Promise<void> {
 /** Records the user's acceptance of the platform terms (and, if they asked, marketing). */
 export async function acceptPlatformTerms(userId: string, { marketing = false } = {}): Promise<void> {
   const grantedAt = new Date().toISOString()
-  await post('/consents', { user: Number(userId), type: 'platform_terms', version: CONSENT_VERSION, grantedAt })
+  await post('/consents', { user: Number(userId), type: 'platform_terms', version: TERMS_VERSION, grantedAt })
   if (marketing) {
     await post('/consents', { user: Number(userId), type: 'marketing', version: CONSENT_VERSION, grantedAt })
   }

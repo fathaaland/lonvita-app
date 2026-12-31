@@ -5,13 +5,15 @@ import { getMunicipalityAdminUserIds, sendNotificationToMany } from '@/collectio
 import { emailDate } from '@/lib/email/event'
 import { composeEmail } from '@/lib/email/layout'
 
+import { creditCatalogFor } from './credit-basis'
 import { creditUsdForPrice, getBillingCatalog, isPackageKey, type BillingCatalog, type PackageKey } from './catalog'
 import { licencePeriodOf, type LicencePeriod } from './period'
 import { servicesHeld } from './status'
 
 /**
  * The AI credit an obec's scraping package gives it a licence year: a share of the package's price
- * (BillingSettings.scrapingAiSharePercent) in USD, or the platform's own amount for the obec, plus the
+ * (BillingSettings.scrapingAiSharePercent) in USD — by the rate and prices its licence year began with
+ * (credit-basis) — or the platform's own amount for the obec, plus the
  * top-ups it bought this year (package-orders). Every AI call made for the obec or its organizers takes
  * its real cost off it — the usage-events ledger, priced when the call was made (lib/providers/usage-pricing),
  * so a cheaper model or price makes the credit last longer. All obce share one API key: what is whose is
@@ -45,6 +47,7 @@ type CreditFields = {
   scrapingPackage?: string | null
   scrapingCreditUsdOverride?: number | null
   scrapingRunsAlertState?: string | null
+  aiCreditBasis?: unknown
   licencePeriodStart?: string | null
   licencePeriodEnd?: string | null
   licencePaidUntil?: string | null
@@ -63,6 +66,7 @@ const findCreditFields = (payload: Payload, municipalityId: number, req?: Payloa
       scrapingPackage: true,
       scrapingCreditUsdOverride: true,
       scrapingRunsAlertState: true,
+      aiCreditBasis: true,
       licencePeriodStart: true,
       licencePeriodEnd: true,
       licencePaidUntil: true,
@@ -114,10 +118,11 @@ async function topupUsdOf(
 export async function creditTotalsOf(
   payload: Payload,
   municipalityId: number,
-  { start, end }: { start: Date; end: Date },
-  fields: Pick<CreditFields, 'scrapingPackage' | 'scrapingCreditUsdOverride'>,
-  catalog: BillingCatalog,
+  { start, end, key }: { start: Date; end: Date; key: string },
+  fields: Pick<CreditFields, 'scrapingPackage' | 'scrapingCreditUsdOverride' | 'aiCreditBasis'>,
+  currentCatalog: BillingCatalog,
 ): Promise<{ baseUsd: number; topupUsd: number; totalUsd: number }> {
+  const catalog = creditCatalogFor(currentCatalog, fields.aiCreditBasis, key)
   const pkg = isPackageKey(fields.scrapingPackage) ? fields.scrapingPackage : 's'
   const baseUsd = fields.scrapingCreditUsdOverride ?? creditUsdForPrice(catalog, catalog.scrapingPackages[pkg].yearlyPriceCzk)
   const topupUsd = await topupUsdOf(payload, municipalityId, start, end, catalog)

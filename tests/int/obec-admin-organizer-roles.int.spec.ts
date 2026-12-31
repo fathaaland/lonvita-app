@@ -6,6 +6,7 @@ import config from '@/payload.config'
 import { describe, it, beforeAll, afterAll, expect } from 'vitest'
 
 import { GET as previewOwnDeletion, POST as deleteOwnAccount } from '@/app/api/account/delete/route'
+import { acceptOrganizerTerms } from '../helpers/organizerTerms'
 
 let payload: Payload
 
@@ -20,12 +21,15 @@ let organizerA: TestUser
 let organizerB: TestUser
 let participant: TestUser
 
-const createUser = (name: string) =>
-  payload.create({
+const createUser = async (name: string) => {
+  const user = (await payload.create({
     collection: 'users',
     data: { email: `roles-${name}-${STAMP}@test.local`, password: 'test1234', role: 'user' },
     overrideAccess: true,
-  }) as Promise<TestUser>
+  })) as TestUser
+  await acceptOrganizerTerms(payload, user.id)
+  return user
+}
 
 const grant = (user: TestUser, municipality: { id: number }, role: 'organizer' | 'municipality_admin') =>
   payload.create({
@@ -67,8 +71,12 @@ describe("The obec's admin manages the obec's organizers (Administrace obce → 
 
   afterAll(async () => {
     for (const user of [adminA, organizerA, organizerB, participant]) {
-      await payload.delete({ collection: 'user-roles', where: { user: { equals: user.id } }, overrideAccess: true }).catch(() => {})
-      await payload.delete({ collection: 'organizations', where: { owner: { equals: user.id } }, overrideAccess: true }).catch(() => {})
+      await payload
+        .delete({ collection: 'user-roles', where: { user: { equals: user.id } }, overrideAccess: true })
+        .catch(() => {})
+      await payload
+        .delete({ collection: 'organizations', where: { owner: { equals: user.id } }, overrideAccess: true })
+        .catch(() => {})
       await payload.delete({ collection: 'profiles', where: { user: { equals: user.id } }, overrideAccess: true }).catch(() => {})
       await payload.delete({ collection: 'users', id: user.id, overrideAccess: true }).catch(() => {})
     }
@@ -77,7 +85,7 @@ describe("The obec's admin manages the obec's organizers (Administrace obce → 
     }
   })
 
-  it("lists the organizers of the obec they administer", async () => {
+  it('lists the organizers of the obec they administer', async () => {
     const roles = await organizerRolesIn(obecA, adminA)
     expect(roles.docs.map((r) => (typeof r.user === 'object' ? r.user.id : r.user))).toEqual([organizerA.id])
   })
@@ -170,19 +178,23 @@ describe('An obec is never left without its admin', () => {
 
   afterAll(async () => {
     for (const user of [admin, secondAdmin, platformAdmin]) {
-      await payload.delete({ collection: 'user-roles', where: { user: { equals: user.id } }, overrideAccess: true }).catch(() => {})
+      await payload
+        .delete({ collection: 'user-roles', where: { user: { equals: user.id } }, overrideAccess: true })
+        .catch(() => {})
       await payload.delete({ collection: 'profiles', where: { user: { equals: user.id } }, overrideAccess: true }).catch(() => {})
       await payload.delete({ collection: 'users', id: user.id, overrideAccess: true }).catch(() => {})
     }
-    await payload.delete({ collection: 'organizations', where: { municipality: { equals: obec.id } }, overrideAccess: true }).catch(() => {})
+    await payload
+      .delete({ collection: 'organizations', where: { municipality: { equals: obec.id } }, overrideAccess: true })
+      .catch(() => {})
     await payload.delete({ collection: 'municipalities', id: obec.id, overrideAccess: true }).catch(() => {})
   })
 
   it("the only admin can't remove their own role", async () => {
     const [role] = await adminRolesOf(admin)
-    await expect(
-      payload.delete({ collection: 'user-roles', id: role.id, user: admin, overrideAccess: false }),
-    ).rejects.toThrow(/jediný admin/)
+    await expect(payload.delete({ collection: 'user-roles', id: role.id, user: admin, overrideAccess: false })).rejects.toThrow(
+      /jediný admin/,
+    )
     expect(await adminRolesOf(admin)).toHaveLength(1)
   })
 
@@ -280,7 +292,9 @@ describe('Asking for the organizer role', () => {
 
   afterAll(async () => {
     for (const user of [applicant, other]) {
-      await payload.delete({ collection: 'organizer-requests', where: { user: { equals: user.id } }, overrideAccess: true }).catch(() => {})
+      await payload
+        .delete({ collection: 'organizer-requests', where: { user: { equals: user.id } }, overrideAccess: true })
+        .catch(() => {})
       await payload.delete({ collection: 'profiles', where: { user: { equals: user.id } }, overrideAccess: true }).catch(() => {})
       await payload.delete({ collection: 'users', id: user.id, overrideAccess: true }).catch(() => {})
     }
@@ -301,7 +315,8 @@ describe('Asking for the organizer role', () => {
     ).rejects.toThrow()
     await payload.delete({ collection: 'organizer-requests', id: request.id, user: applicant, overrideAccess: false })
     expect(
-      (await payload.count({ collection: 'organizer-requests', where: { user: { equals: applicant.id } }, overrideAccess: true })).totalDocs,
+      (await payload.count({ collection: 'organizer-requests', where: { user: { equals: applicant.id } }, overrideAccess: true }))
+        .totalDocs,
     ).toBe(0)
   })
 })
